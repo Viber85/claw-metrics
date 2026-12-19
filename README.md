@@ -1,3 +1,13 @@
+## v0.3.0-rc.8 — Live editable overlay positioning
+
+The existing Layout → Position controls now work with overlays created in the
+Layout Builder. All eight anchors and X/Y offsets update the active document,
+so reopening the editor reflects the same position. Moving the overlay does
+not change its metrics, group structure or styling. Classic HUD settings and
+saved style slots remain independent. Existing launch options are unchanged.
+
+Older updaters may show `test.128` and report `0.3.0-rc.8` after installation.
+
 ## v0.3.0-rc.7 — Vulkan overlay for 32-bit games
 
 Includes the modified Vulkan overlay for both 32-bit and 64-bit game processes.

@@ -40,3 +40,55 @@ for(const hud_orientation of ['horizontal','vertical'])for(const supported of [f
  gap.props.onChange(15);assert.equal(updates.at(-1)[hud_orientation==='horizontal'?'group_gap_x':'vertical_category_gap'],15);
 }
 console.log('PASS classic options: both orientations, eight anchors, spacing callbacks and renderer availability. Mock UI only.');
+
+// The existing QAM position controls edit the live document when the builder is active.
+for(const supported of [false,true]){
+ const root={id:'root',children:[{id:'fps',token:'fps.value',color:'#ABCDEF'}]};
+ const original={schema:'claw-modular-layout',version:1,anchor:'top-center',x:16,y:20,root};
+ const settings={modular_enabled:true,modular_layout:original,hud_position:'bottom-right',offset_x:8,offset_y:9};
+ const updates=[];
+ const vm={settings,current:{current:settings},info:{layout_spacing_supported:supported},ready:true,toggleSection:()=>{},toggleLayoutPanel:()=>{}};
+ const save=(patch,slider=false)=>{updates.push({patch,slider});vm.current.current={...vm.current.current,...patch};vm.settings=vm.current.current};
+ vm.update=patch=>save(patch);vm.updateSlider=patch=>save(patch,true);
+ const render=()=>walk(module.exports.LayoutCard({vm}));
+ const anchor=(nodes,id)=>nodes.find(n=>n.props?.['data-anchor-position']===id);
+ const slider=(nodes,label)=>nodes.find(n=>n.type==='slider'&&n.props.label===label);
+ let nodes=render();
+ assert.equal(nodes.filter(n=>n.props?.['data-anchor-position']).length,8);
+ assert.equal(anchor(nodes,'top-center').props['aria-pressed'],true);
+ assert.equal(anchor(nodes,'bottom-right').props['aria-pressed'],false);
+ assert.equal(anchor(nodes,'top-center').props.disabled,!supported);
+ assert.equal(slider(nodes,'X offset (px)').props.value,16);
+ assert.equal(slider(nodes,'X offset (px)').props.disabled,!supported);
+ assert.equal(slider(nodes,'Y offset (px)').props.value,20);
+ assert.equal(slider(nodes,'Y offset (px)').props.disabled,!supported);
+ assert(!nodes.some(n=>n.props.label==='Superscript units'));
+ if(!supported)continue;
+ // Simulate slider events before a re-render: every patch must keep the latest other axis.
+ slider(nodes,'X offset (px)').props.onChange(41);
+ slider(nodes,'Y offset (px)').props.onChange(32);
+ assert.equal(updates.at(-1).slider,true);
+ assert.equal(vm.settings.modular_layout.x,41);
+ assert.equal(vm.settings.modular_layout.y,32);
+ anchor(nodes,'center-left').props.onClick();
+ nodes=render();
+ assert.equal(anchor(nodes,'center-left').props['aria-pressed'],true);
+ assert.equal(slider(nodes,'Y offset (px)').props.min,-2000);
+ assert.equal(vm.settings.modular_layout.y,0);
+ slider(nodes,'Y offset (px)').props.onChange(-17);
+ anchor(nodes,'bottom-right').props.onClick();
+ nodes=render();
+ assert.equal(vm.settings.modular_layout.y,0);
+ assert.equal(slider(nodes,'Y offset (px)').props.min,0);
+ nodes.find(n=>n.type==='ButtonItem'&&n.props.children==='Reset X / Y offsets').props.onClick();
+ assert.equal(vm.settings.modular_layout.x,0);
+ assert.equal(vm.settings.modular_layout.y,0);
+ assert.equal(vm.settings.modular_layout.root,root);
+ assert.equal(original.anchor,'top-center');
+ assert.equal(original.x,16);
+ assert.equal(vm.settings.hud_position,'bottom-right');
+ assert.equal(vm.settings.offset_x,8);
+ assert.equal(vm.settings.offset_y,9);
+ assert(updates.every(({patch})=>Object.keys(patch).join()==='modular_layout'));
+}
+console.log('PASS editable layout position: shared QAM anchors, live document offsets, rapid slider edits, reset, and classic isolation. Mock UI only.');

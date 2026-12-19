@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.3.0-rc.7 ZIP
+name: Build Claw Metrics v0.3.0-rc.8 ZIP
 on:
   push:
-    branches: [test/vulkan32-030-rc7]
+    branches: [test/editor-position-030-rc8]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.3.0-rc.7-vulkan32
+  group: claw-metrics-v0.3.0-rc.8-editor-position
   cancel-in-progress: true
 
 jobs:
@@ -339,7 +339,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.3.0-rc.7.zip')
+          archive=pathlib.Path('ClawMetrics-v0.3.0-rc.8.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -358,28 +358,28 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.3.0-rc.7', package['version']
+              assert package['version'] == '0.3.0-rc.8', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.3.0-rc.7
-          path: ClawMetrics-v0.3.0-rc.7.zip
+          name: ClawMetrics-v0.3.0-rc.8
+          path: ClawMetrics-v0.3.0-rc.8.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Bundles the modified Vulkan renderer for 32-bit and 64-bit game processes. This addresses missing overlay support for 32-bit DXVK games such as Red Faction Guerrilla Re-Mars-tered. Uses the existing Claw Metrics launch command.
+          The Layout card now exposes its existing eight screen anchors and X/Y offset controls when an editable overlay is active. The controls save the active layout document directly, preserving every metric, group and style and reflecting the new position when reopening the editor. Classic HUD settings are unchanged. The existing launcher and both Vulkan architectures remain supported.
 
-          Check game renderer now inspects only the current game's processes and reports their architecture. Mapped-library status explicitly distinguishes library loading from visible overlay drawing. CI verifies the actual launcher and Classic/Layout Builder drawing in 32-bit and 64-bit Vulkan processes. Testing on the user's SteamOS game is still required.
+          Automated tests cover the QAM callbacks, live document persistence and native renderer geometry; direct SteamOS controller and game verification is still required.
           EOF
-          gh release create v0.3.0-rc.7 ClawMetrics-v0.3.0-rc.7.zip \
+          gh release create v0.3.0-rc.8 ClawMetrics-v0.3.0-rc.8.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.3.0-rc.7 – Vulkan overlay for 32-bit games" \
+            --title "Claw Metrics v0.3.0-rc.8 – Live editable overlay positioning" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.3.0-rc.7.zip ClawMetrics-v0.2.4-test.127.zip
-          gh release create v0.2.4-test.127 ClawMetrics-v0.2.4-test.127.zip \
+          cp ClawMetrics-v0.3.0-rc.8.zip ClawMetrics-v0.2.4-test.128.zip
+          gh release create v0.2.4-test.128 ClawMetrics-v0.2.4-test.128.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.3.0-rc.7 – Update from older test builds" \
+            --title "Claw Metrics v0.3.0-rc.8 – Update from older test builds" \
             --notes-file release-notes.txt

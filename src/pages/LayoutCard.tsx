@@ -19,6 +19,19 @@ const { hudPositions, GraphStyleIcon, graphStyleChoices, GamepadGrid, defaults, 
 /** Standalone layout presentation; all mutable state is owned by the Decky controller. */
 export function LayoutCard({vm}:{vm:Core.ClawController}) {
   const { settings, info, layoutPanel, toggleLayoutPanel, openSection, toggleSection, ready, update, updateSlider, confirmAction, openColorPicker } = vm;
+  // The editable document is the single source of truth for its screen position.
+  // Read the latest controller snapshot so rapid X/Y changes cannot overwrite each other.
+  const editable = settings.modular_enabled && settings.modular_layout;
+  const moveEditable = (patch:{anchor?:Core.HudPosition;x?:number;y?:number}, slider=false) => {
+    const current=vm.current.current;
+    if(!current.modular_enabled||!current.modular_layout)return;
+    const doc=current.modular_layout;
+    const next={...doc,...patch};
+    if(patch.anchor && patch.anchor!==doc.anchor){
+      next.y=patch.anchor.startsWith("center-")?(doc.anchor.startsWith("center-")?doc.y:0):Math.max(0,doc.y);
+    }
+    (slider?updateSlider:update)({modular_layout:next});
+  };
   return (
 <AccordionCard id="layout" title="Layout" subtitle="Orientation, position, size and spacing"
           icon={<FaThLarge />} open={openSection === "layout"} onToggle={() => toggleSection("layout")}>
@@ -47,10 +60,11 @@ export function LayoutCard({vm}:{vm:Core.ClawController}) {
             <Field label="Vertical preview"
               description="Uses native Claw Stacked layout: FPS at top, compact two-column metric rows with automatic value wrapping and a frametime graph at the bottom. Stock MangoHud keeps its original three-column fallback. FPS scaling and graph styles are available in this native preview; Both orientations support all six graph modes; Vertical also has independent graph width and height."/>
           </PanelSectionRow>}
+          </>}
           <ControlGroup title="Position" summary="8 anchors · X / Y offsets"
             open={layoutPanel==="position"} onToggle={()=>toggleLayoutPanel("position")}>
         <PanelSectionRow><Field label="HUD position"
-          description="Choose a screen-edge anchor, including the vertical center of the left or right edge."/></PanelSectionRow>
+          description={editable?"Move the whole editable overlay without changing its design. Changes also appear in the editor.":"Choose a screen-edge anchor, including the vertical center of the left or right edge."}/></PanelSectionRow>
         {/* Steam's navigation tree must match the visual 3×3 anchor grid: column
             movement between horizontal rows, row movement within each.
             A single flow-children="row" prevents D-pad up/down navigation. */}
@@ -61,11 +75,11 @@ export function LayoutCard({vm}:{vm:Core.ClawController}) {
               gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:5,
               width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box"}}>
               {hudPositions.filter((anchor)=>anchor.id.startsWith(edge)).map((anchor)=>{
-                const selected=settings.hud_position===anchor.id;
+                const selected=editable?editable.anchor===anchor.id:settings.hud_position===anchor.id;
                 return <DialogButton key={anchor.id} className="claw-hud-anchor" data-anchor-position={anchor.id}
                   aria-label={anchor.label} aria-pressed={selected}
-                  disabled={!ready || (anchor.id.startsWith("center-") && !info?.layout_spacing_supported) || (settings.hud_orientation==="horizontal" && anchor.id.endsWith("center") && !info?.layout_spacing_supported)}
-                  onClick={()=>update({hud_position:anchor.id,center_horizontal:anchor.id.endsWith("center")})}
+                  disabled={!ready || (editable?!info?.layout_spacing_supported:((anchor.id.startsWith("center-") && !info?.layout_spacing_supported) || (settings.hud_orientation==="horizontal" && anchor.id.endsWith("center") && !info?.layout_spacing_supported)))}
+                  onClick={()=>editable?moveEditable({anchor:anchor.id}):update({hud_position:anchor.id,center_horizontal:anchor.id.endsWith("center")})}
                   style={{gridColumn:anchor.column,margin:0,padding:"4px 2px",minWidth:0,minHeight:54,
                     border:selected?"2px solid #31cefa":"1px solid #43607a",
                     borderRadius:8,background:selected?"#0b4c70":"#162b40",
@@ -81,6 +95,16 @@ export function LayoutCard({vm}:{vm:Core.ClawController}) {
             </Focusable>
           )}
         </Focusable>
+        {editable ? <>
+        <PanelSectionRow><div className="claw-layout-slider"><LayoutSliderField label="X offset (px)"
+          value={editable.x} min={0} max={2000} step={1} showValue disabled={!ready || !info?.layout_spacing_supported}
+          onChange={x=>moveEditable({x},true)}/></div></PanelSectionRow>
+        <PanelSectionRow><div className="claw-layout-slider"><LayoutSliderField label="Y offset (px)"
+          value={editable.y} min={editable.anchor.startsWith("center-")?-2000:0} max={2000} step={1} showValue
+          disabled={!ready || !info?.layout_spacing_supported} onChange={y=>moveEditable({y},true)}/></div></PanelSectionRow>
+        <PanelSectionRow><ButtonItem disabled={!ready || !info?.layout_spacing_supported} layout="below"
+          onClick={()=>moveEditable({x:0,y:0})}>Reset X / Y offsets</ButtonItem></PanelSectionRow>
+        </> : <>
         <PanelSectionRow><div className="claw-layout-slider"><LayoutSliderField label="X offset (px)"
           value={settings.offset_x} min={-1920} max={1920} step={1} showValue
           disabled={!ready || settings.hud_position.endsWith("center")}
@@ -91,7 +115,9 @@ export function LayoutCard({vm}:{vm:Core.ClawController}) {
         <PanelSectionRow><ButtonItem disabled={!ready} layout="below"
            onClick={()=>update({offset_x:0,offset_y:0})}>Reset X / Y offsets</ButtonItem></PanelSectionRow>
 
+        </>}
           </ControlGroup>
+          {!settings.modular_enabled && <>
           <ControlGroup title="Size & appearance" summary="Text · FPS scale · background"
             open={layoutPanel==="size"} onToggle={()=>toggleLayoutPanel("size")}>
         <PanelSectionRow><ToggleField label="Superscript units" checked={settings.unit_superscript}

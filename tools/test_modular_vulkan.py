@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as directory:
             if stop.wait(2):return
             atomic(transport,schema.encode_native(stress));settings(24,'dual_layer','radial')
             if stop.wait(2):return
-            docs['graph-focus']['anchor']='center-right'
+            docs['graph-focus'].update(anchor='center-right',x=42,y=-17)
             atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'line','radial')
         except Exception as error:errors.append(error)
     worker=threading.Thread(target=transitions);worker.start()
@@ -97,8 +97,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert {int(p[4]) for p in positions}=={6,7},('Both center edges were not drawn',positions)
     for w,h,sw,sh,anchor,x,y in positions:
         w,h,sw,sh,x,y=map(float,(w,h,sw,sh,x,y))
-        assert abs(y+h/2-sh/2+12)<.3,('Not centered after layout/font changes',positions)
-        assert abs(x-(16 if anchor=='6' else sw-w-16))<.3,('Wrong edge margin',positions)
+        assert abs(y+h/2-sh/2+(12 if anchor=='6' else 17))<.3,('Not centered after layout/font changes',positions)
+        assert abs(x-(16 if anchor=='6' else sw-w-42))<.3,('Wrong edge margin',positions)
     assert len({p[1] for p in positions if p[4]=='6'})>1,'Center anchor did not survive a height/font change'
     assert 'CLAW_EXTRA mode=0' in log,'Legacy fallback was not exercised'
     styles={int(x) for x in re.findall(r'CLAW_MODULAR .*? style=(\d+)',log)}

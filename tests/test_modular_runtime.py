@@ -168,6 +168,23 @@ class ModularRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((Path(directory)/'modular-layout-backup.json').is_file(),True)
             self.assertEqual(main.normalize(json.loads((Path(directory)/'settings.json').read_text()))['modular_layout']['root']['name'],'Saved named style')
 
+    async def test_qam_position_edit_preserves_design_and_publishes_live_transport(self):
+        plugin=main.Plugin()
+        with tempfile.TemporaryDirectory() as directory,patch.object(main,'BASE',Path(directory)),patch.object(main,'CONFIG',Path(directory)/'settings.json'),patch.object(main,'HUD',Path(directory)/'MangoHud.conf'),patch.object(main,'native_renderer_available',return_value=False):
+            original=main.normalize({'modular_layout':self.doc,'modular_enabled':True,'hud_position':'top-left','offset_x':8,'offset_y':9})
+            plugin._current_settings=original
+            main.publish_modular(original)
+            moved={**original['modular_layout'],'anchor':'center-right','x':42,'y':-17}
+            result=await plugin.save_settings({**original,'modular_layout':moved})
+            self.assertTrue(result['ok'])
+            saved=await plugin.get_settings()
+            self.assertEqual(saved['modular_layout'],moved)
+            self.assertEqual(saved['modular_layout']['root'],original['modular_layout']['root'])
+            self.assertEqual((saved['hud_position'],saved['offset_x'],saved['offset_y']),('top-left',8,9))
+            self.assertEqual((Path(directory)/'modular.layout').read_text(),modular.encode_native(moved))
+            self.assertEqual((Path(directory)/'modular.layout.enabled').read_text(),'1\n')
+            self.assertEqual(json.loads((Path(directory)/'overlay-design-previous.json').read_text())['modular_layout'],original['modular_layout'])
+
     def test_invalid_layout_is_rejected_before_settings_save(self):
         broken=copy.deepcopy(self.doc);broken['root']['children'][0]['id']=broken['root']['id']
         with self.assertRaises(ValueError):main.normalize({'modular_layout':broken,'modular_enabled':True})
