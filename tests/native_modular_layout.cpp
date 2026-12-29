@@ -23,6 +23,15 @@ int main(){
   const bool right=anchor==Anchor::TopRight||anchor==Anchor::BottomRight;
   assert(near(r.boxes[0].x,center?625:right?1190:20));assert(near(r.boxes[0].y,bottom?750:30));assert(!r.outside);
  }
+ // Free group bounding box includes child coordinates and each child's measured size.
+ nodes={root,a,b};nodes[0].free=true;nodes[0].overlay_padding_x=4;nodes[0].overlay_padding_y=5;
+ nodes[1].free_x=10;nodes[1].free_y=60;nodes[2].free_x=130;nodes[2].free_y=7;
+ r=run();assert(near(r.boxes[1].x,34)&&near(r.boxes[1].y,95));
+ assert(near(r.boxes[2].x,154)&&near(r.boxes[2].y,42));
+ assert(near(r.boxes[0].w,178)&&near(r.boxes[0].h,80));
+ nodes[2].visible=false;r=run();assert(!r.boxes[2].visible&&near(r.boxes[0].w,38));
+ nodes[2].visible=true;nodes[2].free_x=2000;r=run();assert(r.outside);
+ nodes={root,a,b};
  // Center-edge anchors track measured HUD height at both resolutions and
  // accept signed vertical offsets without changing the legacy six IDs.
  assert(int(Anchor::BottomRight)==5&&int(Anchor::CenterLeft)==6&&int(Anchor::CenterRight)==7);

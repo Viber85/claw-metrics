@@ -45,6 +45,12 @@ def validate_layout(value):
             out[key] = number(v.get(key, 0) if key == 'padding' and v['kind'] == 'group' else v.get(key), low, high)
         # Legacy scalar padding remains readable; explicit X/Y padding defaults to zero.
         out['padding'] = 0
+        if 'free' in v:
+            if v['kind'] != 'group' or type(v['free']) is not bool:
+                raise ValueError('Invalid free layout group')
+            out['free'] = v['free']
+        if depth > 0:
+            out.update({key:number(v[key],0,2000) for key in ('freeX','freeY') if key in v})
         if depth > 0:
             out.update({key:number(v[key],0,160) for key in ('paddingX', 'paddingY', *PADDING_SIDES) if key in v})
         if v['kind'] == 'metric' and v['token'] not in ('graph', 'graph.framegen', 'separator', 'tdp.value') and 'minWidth' in v:
@@ -93,9 +99,10 @@ def encode_native(value):
     flatten(layout['root'])
     def numeric(value):
         return format(value, '.17g')
-    extended = any(key in layout for key in PADDING_SIDES) or any(
+    free = any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
+    extended = free or any(key in layout for key in PADDING_SIDES) or any(
         any(key in node for key in (*PADDING_SIDES, 'minWidth')) for node, _ in nodes)
-    lines = ['CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    lines = ['CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
     for index, (n, children) in enumerate(nodes):
         fields = [n['id'].encode().hex() or '-', n['token'], str(int(n['kind'] == 'group')),
                   str(int(n['visible'])), str(int(n['axis'] == 'column')),
@@ -114,6 +121,8 @@ def encode_native(value):
             fields += [numeric(padding.get(key, padding.get('paddingX' if i < 2 else 'paddingY', 0)))
                        for i, key in enumerate(PADDING_SIDES)]
             fields.append(numeric(n.get('minWidth', 0)))
+        if free:
+            fields += [str(int(n.get('free',False))),numeric(n.get('freeX',0)),numeric(n.get('freeY',0))]
         fields += [str(child) for child in children]
         lines.append(' '.join(fields))
     encoded = '\n'.join(lines) + '\n'

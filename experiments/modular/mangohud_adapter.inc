@@ -147,7 +147,9 @@ bool ClawTryModular() {
         frame.framegen=framegen;
         const auto& box=frame.geometry.boxes[0];
         if(!box.visible||box.w<=0||box.h<=0)return true;
-        ClawModularBackground(ImVec4(box.x,box.y,box.w,box.h),p,!active->appearance[0].background.empty(),root_fill,active->appearance[0].outline);
+        // A free root is a transparent canvas by default, not one large HUD panel.
+        if(!active->nodes[0].free||!active->appearance[0].background.empty())
+            ClawModularBackground(ImVec4(box.x,box.y,box.w,box.h),p,!active->appearance[0].background.empty(),root_fill,active->appearance[0].outline||active->nodes[0].free);
         frame.graph_color=ImGui::ColorConvertFloat4ToU32(HUDElements.colors.frametime);
         const unsigned separator_rgb=p.horizontal_separator_color;
         frame.separator_color=IM_COL32((separator_rgb>>16)&255,(separator_rgb>>8)&255,separator_rgb&255,255);

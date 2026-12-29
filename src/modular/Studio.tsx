@@ -39,6 +39,7 @@ import {
   FaDesktop,
 } from 'react-icons/fa';
 import { catalog, find, flatten, group, metric, move, parent, preset, type Layout, type Node } from './model';
+import { enableFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
 import { previewFontCSS } from './preview-fonts';
 import { scene } from './scene';
 import { studioCSS } from './studio-css';
@@ -159,7 +160,14 @@ export function Studio(p: StudioProps) {
   const [fit, fitMode] = useState(true);
   // Reordering is a draft within the draft. Confirming creates one undo step.
   const [previewOrder, stageOrder] = useState<Layout | null>(null);
-  const draft = reorder && previewOrder ? previewOrder : layout;
+  const previewRef=useRef<HTMLDivElement>(null);
+  const [dragDoc,setDragDoc]=useState<Layout|null>(null);
+  const [guides,setGuides]=useState<{x?:number;y?:number}>({});
+  const [snap,setSnap]=useState(true);
+  type Drag={id:string;pointer:number;sx:number;sy:number;raw:Box;peers:Box[];originX:number;originY:number;zoom:number;next:Layout|null;target:string};
+  const drag=useRef<Drag|null>(null);
+  const draft = dragDoc || (reorder && previewOrder ? previewOrder : layout);
+  const movePrecise=(id:string,dx:number,dy:number)=>stageOrder(nudgeFree(draft,id,dx,dy));
   const root = draft.root;
   const finishMove = (accept: boolean) => {
     if (accept && previewOrder) p.commit(previewOrder);
@@ -176,7 +184,7 @@ export function Studio(p: StudioProps) {
     ? p.styleStore.names[p.currentSlot] || 'Style ' + p.currentSlot
     : designName(layout);
   const summaries = {
-    layout: root.axis === 'column' ? 'Vertical' : 'Horizontal',
+    layout: root.free ? 'Free Layout' : root.axis === 'column' ? 'Vertical' : 'Horizontal',
     metrics: root.children.filter((n) => n.visible).length + ' visible',
     colors: (s.sans ? 'Barlow' : 'Claw Sans') + ' · ' + s.fontsize + ' px',
     background: s.opacity + '%',
@@ -234,7 +242,9 @@ export function Studio(p: StudioProps) {
     if (!inspect) rootSelect();
     open('add');
   };
-  const fitZoom = Math.min(
+  const virtualWidth=typeof window!=='undefined'&&window.screen.width>0?window.screen.width:1280;
+  const virtualHeight=typeof window!=='undefined'&&window.screen.height>0?window.screen.height:800;
+  const fitZoom = layout.root.free ? Math.min(1,Math.max(.01,Math.min((p.previewViewport.width-22)/virtualWidth,(p.previewViewport.height-22)/virtualHeight))) : Math.min(
     1,
     Math.max(
       0.01,
@@ -305,6 +315,43 @@ export function Studio(p: StudioProps) {
     Object.assign(find(doc.root, n.id)!, values);
     p.commit(doc);
   };
+  const beginDrag=(event:React.PointerEvent<HTMLDivElement>)=>{
+    if(reorder||p.saveOpen||event.button!==0||drag.current)return;
+    const target=(event.target as Element).closest<HTMLElement>('.hud-node[data-node-id]');
+    if(!target)return;
+    const targetId=target.dataset.nodeId!;
+    let n=find(layout.root,targetId),owner=n&&parent(layout.root,n.id);
+    while(n&&owner&&!owner.free){n=owner;owner=parent(layout.root,n.id)}
+    if(!n||!owner?.free)return;
+    const boxes=readFreeBoxes(previewRef.current,p.zoom), box=boxes[n.id],host=boxes[owner.id];
+    if(!box||!host)return;
+    const pad=owner.id===layout.root.id?layout:owner;
+    const ox=host.x+(pad.paddingLeft??pad.paddingX??0),oy=host.y+(pad.paddingTop??pad.paddingY??0);
+    const win=event.currentTarget.getBoundingClientRect();
+    drag.current={id:n.id,pointer:event.pointerId,sx:event.clientX,sy:event.clientY,raw:{x:n.freeX??0,y:n.freeY??0,width:box.width,height:box.height},
+      peers:owner.children.filter(c=>c.id!==n!.id&&boxes[c.id]).map(c=>({...boxes[c.id],x:boxes[c.id].x-ox,y:boxes[c.id].y-oy})),
+      originX:ox*p.zoom-win.left,originY:oy*p.zoom-win.top,zoom:p.zoom,next:null,target:targetId};
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();event.stopPropagation();
+  };
+  const dragMove=(event:React.PointerEvent<HTMLDivElement>)=>{
+    const d=drag.current;if(!d||event.pointerId!==d.pointer)return;
+    const dx=event.clientX-d.sx,dy=event.clientY-d.sy;
+    if(!d.next&&Math.hypot(dx,dy)<3)return;
+    fitMode(false);
+    const raw={...d.raw,x:d.raw.x+dx/d.zoom,y:d.raw.y+dy/d.zoom};
+    const placed=snap?snapFree(raw,d.peers):{x:raw.x,y:raw.y,guideX:undefined,guideY:undefined};
+    d.next=placeFree(layout,d.id,placed.x,placed.y);setDragDoc(d.next);focusMetric(d.id);
+    setGuides({x:placed.guideX===undefined?undefined:d.originX+placed.guideX*d.zoom,y:placed.guideY===undefined?undefined:d.originY+placed.guideY*d.zoom});
+    event.preventDefault();
+  };
+  const endDrag=(event:React.PointerEvent<HTMLDivElement>,accept:boolean)=>{
+    const d=drag.current;if(!d||event.pointerId!==d.pointer)return;
+    drag.current=null;setDragDoc(null);setGuides({});
+    if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
+    if(accept){if(d.next)p.commit(d.next);else reveal(d.target)}
+    event.preventDefault();event.stopPropagation();
+  };
   const shift = (n: Node, delta: number) => {
     const container = parent(root, n.id);
     if (!container) return;
@@ -337,18 +384,17 @@ export function Studio(p: StudioProps) {
           onGamepadDirection={(event) => {
             if (reorder !== n.id) return;
             const key = event.detail.button;
-            if (key !== GamepadButton.DIR_DOWN && key !== GamepadButton.DIR_UP) return;
-            event.preventDefault();
-            event.stopPropagation();
-            shift(n, key === GamepadButton.DIR_UP ? -1 : 1);
+            const isFree=parent(root,n.id)?.free;
+            const dx=key===GamepadButton.DIR_LEFT?-1:key===GamepadButton.DIR_RIGHT?1:0;
+            const dy=key===GamepadButton.DIR_UP?-1:key===GamepadButton.DIR_DOWN?1:0;
+            if(!dy&&(!isFree||!dx))return;
+            event.preventDefault();event.stopPropagation();
+            if(isFree)movePrecise(n.id,dx,dy);else shift(n,dy);
           }}
           onKeyDown={(event) => {
             if (reorder !== n.id) return;
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              event.stopPropagation();
-              shift(n, event.key === 'ArrowUp' ? -1 : 1);
-            }
+            const dx=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0,dy=event.key==='ArrowUp'?-1:event.key==='ArrowDown'?1:0;
+            if(dy||(dx&&parent(root,n.id)?.free)){event.preventDefault();event.stopPropagation();if(parent(root,n.id)?.free)movePrecise(n.id,dx,dy);else shift(n,dy);}
           }}
         >
           <DialogButton
@@ -389,14 +435,15 @@ export function Studio(p: StudioProps) {
         </Focusable>
         {reorder === n.id && (
           <Focusable flow-children="row" className="claw-builder-tools">
+            {parent(root,n.id)?.free&&<span className="cm-free-coords">{n.freeX??0}, {n.freeY??0} px · D-pad 1 px</span>}
             <DialogButton disabled={parent(root, n.id)?.children[0] === n} onClick={() => shift(n, -1)}>
-              Move up
+              {parent(root,n.id)?.free?'Backward':'Move up'}
             </DialogButton>
             <DialogButton
               disabled={parent(root, n.id)?.children.slice(-1)[0] === n}
               onClick={() => shift(n, 1)}
             >
-              Move down
+              {parent(root,n.id)?.free?'Forward':'Move down'}
             </DialogButton>
             <DialogButton onClick={() => finishMove(true)}>Done</DialogButton>
           </Focusable>
@@ -433,6 +480,8 @@ export function Studio(p: StudioProps) {
       case 'layout':
         return (
           <>
+            <DialogButton disabled={!!reorder} onClick={()=>{p.commit(enableFree(layout,root.id,readFreeBoxes(previewRef.current,p.zoom)));fitMode(true)}}>{root.free?'Switch to Structured Layout':'Switch to Free Layout'}</DialogButton>
+            {root.free&&<><ToggleField label="Snap / smart guides" checked={snap} onChange={setSnap}/><small>Drag a reading or group. Y + D-pad moves 1 px. Layers: Backward / Forward.</small></>}
             <DialogButton onClick={() => reveal(root.id)}>Edit overlay group</DialogButton>
             {root.children.map((n) => row(n, 0, true))}
             <DialogButton
@@ -495,9 +544,10 @@ export function Studio(p: StudioProps) {
       case 'background':
         return (
           <>
+            {root.free&&<small>Free Layout uses a transparent canvas. Set individual group backgrounds in Metrics; global background applies in Structured Layout.</small>}
             {root.background && (
               <DialogButton onClick={() => stamp(root, { background: '' })}>
-                Remove group fill to use global background
+                {root.free?'Remove canvas fill':'Remove group fill to use global background'}
               </DialogButton>
             )}
             <LayoutSliderField
@@ -726,10 +776,18 @@ export function Studio(p: StudioProps) {
           </Focusable>
           <div
             className="cm-preview"
+            ref={previewRef}
+            onPointerDownCapture={beginDrag}
+            onPointerMoveCapture={dragMove}
+            onPointerUpCapture={e=>endDrag(e,true)}
+            onPointerCancelCapture={e=>endDrag(e,false)}
             data-scene={scenes[backdrop]}
-            style={{ backgroundImage: backdrop === 0 ? 'url(' + scene + ')' : undefined }}
+            data-free-root={!!draft.root.free}
+            style={{ backgroundImage: backdrop === 0 && !draft.root.free ? 'url(' + scene + ')' : undefined, '--cm-game-bg': backdrop===0?'url('+scene+')':undefined } as React.CSSProperties}
           >
-            {p.preview(reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
+            {p.preview(drag.current?.id || reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
+            {guides.x!==undefined&&<span className="cm-guide cm-guide-x" style={{left:guides.x}}/>}
+            {guides.y!==undefined&&<span className="cm-guide cm-guide-y" style={{top:guides.y}}/>}
           </div>
           <Focusable flow-children="row" className="cm-preview-foot">
             <DialogButton disabled={!p.canUndo || !!reorder} onClick={p.undo}>

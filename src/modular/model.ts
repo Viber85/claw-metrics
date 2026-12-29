@@ -2,7 +2,7 @@ export type Axis='row'|'column';
 export type FontWeight='light'|'regular'|'semibold'|'bold';
 type Padding={paddingX?:number;paddingY?:number;paddingLeft?:number;paddingRight?:number;paddingTop?:number;paddingBottom?:number};
 export const paddingSides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
-export type Node=Padding & {id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;separatorOpacity?:number;fontWeight?:FontWeight;children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;separatorOpacity?:number;fontWeight?:FontWeight;children:Node[];token:string;width:number;height:number};
 export type Layout=Padding & {schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
 export const catalog:Record<string,string>={
@@ -24,7 +24,7 @@ export function parent(root:Node,id:string):Node|undefined{if(root.children.some
 // and the FPS column beside it without changing the selected group.
 export function spacingAncestors(root:Node,id:string):Node[]{
  const out:Node[]=[];let n=parent(root,id);
- while(n){if(n.children.filter(child=>child.visible).length>1)out.push(n);n=parent(root,n.id)}
+ while(n){if(!n.free&&n.children.filter(child=>child.visible).length>1)out.push(n);n=parent(root,n.id)}
  return out;
 }
 export function flatten(root:Node):Node[]{return [root,...root.children.flatMap(flatten)]}
@@ -49,6 +49,7 @@ export function duplicateElement(layout:Layout,id:string):{layout:Layout;id:stri
  };
  const copied=makeCopy(source);
  copied.name=(source.name.slice(0,75)+' copy').slice(0,80);
+ if(target.free){copied.freeX=Math.min(2000,(source.freeX??0)+16);copied.freeY=Math.min(2000,(source.freeY??0)+16)}
  const index=target.children.findIndex(n=>n.id===id);
  target.children.splice(index+1,0,copied);
  return {layout:validate(next),id:copied.id};
@@ -56,7 +57,7 @@ export function duplicateElement(layout:Layout,id:string):{layout:Layout;id:stri
 export function move(layout:Layout,id:string,targetId:string,index?:number):Layout{
  const out=structuredClone(layout),item=find(out.root,id),target=find(out.root,targetId),from=parent(out.root,id);
  if(!item||!target||!from||target.kind!=='group'||find(item,targetId))return layout;
- from.children=from.children.filter(n=>n.id!==id);target.children.splice(index??target.children.length,0,item);return out;
+ from.children=from.children.filter(n=>n.id!==id);if(target.free&&from.id!==target.id){item.freeX=0;item.freeY=Math.min(2000,target.children.length*40)}target.children.splice(index??target.children.length,0,item);return out;
 }
 // Keep the readings in their existing row while giving the graph its own row.
 export function placeGraphBelow(layout:Layout,id:string):Layout{
@@ -131,6 +132,8 @@ export function validate(input:any):Layout{
   ids.add(v.id);if(v.kind==='metric'&&(!catalog[v.token]||v.children.length))throw new Error('Invalid metric.');
   number(v.padding===undefined&&v.kind==='group'?0:v.padding,0,80); // Validate legacy scalar; new X/Y defaults are zero.
   const extras:Partial<Node>={};
+  if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
+  if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,2000);
   if(depth>0)for(const key of ['paddingX','paddingY',...paddingSides] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,160);
   if(v.kind==='metric'&&!isGraph(v.token)&&!['separator','tdp.value'].includes(v.token)&&v.minWidth!==undefined)extras.minWidth=number(v.minWidth,0,240);
   for(const key of ['outlineWidth','outlineOpacity'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,key==='outlineWidth'?12:100);

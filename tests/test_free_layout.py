@@ -1,0 +1,28 @@
+import copy
+import json
+from pathlib import Path
+import unittest
+import claw_modular
+import main
+
+class FreeLayoutTests(unittest.TestCase):
+    def setUp(self):
+        self.layout=json.loads(Path('experiments/modular/two-rows.json').read_text())
+    def test_roundtrip(self):
+        d=self.layout
+        d['root']['free']=True
+        d['root']['children'][0].update(freeX=22,freeY=91)
+        d['root']['children'][1].update(freeX=500,freeY=220,free=True)
+        result=claw_modular.validate_layout(d)
+        self.assertEqual(claw_modular.load_layout(json.dumps(result)),result)
+        self.assertEqual(main.normalize({'modular_layout':d})['modular_layout'],result)
+        self.assertTrue(claw_modular.encode_native(result).startswith('CLAW_MODULAR_V8\n'))
+        self.assertEqual(result['root']['children'][0]['freeY'],91)
+    def test_legacy_and_invalid(self):
+        self.assertTrue(claw_modular.encode_native(self.layout).startswith('CLAW_MODULAR_V6\n'))
+        for value in [-1,2001,True,float('inf'),'x']:
+            d=copy.deepcopy(self.layout)
+            d['root']['children'][0]['freeX']=value
+            with self.assertRaises(ValueError):claw_modular.validate_layout(d)
+        d=copy.deepcopy(self.layout);d['root']['free']='yes'
+        with self.assertRaises(ValueError):claw_modular.validate_layout(d)

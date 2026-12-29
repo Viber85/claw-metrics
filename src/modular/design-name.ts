@@ -3,6 +3,7 @@ export const anchorName = (anchor: string) =>
   anchor.charAt(0).toUpperCase() + anchor.slice(1).replace('-', ' ');
 export function designName({ root }: Layout) {
   if (root.name && root.name !== 'Overlay') return root.name;
+  if (root.free) return 'Free layout';
   if (!root.children.length) return 'Blank overlay';
   if (root.axis === 'row') return 'Horizontal';
   const names = root.children.map((n) => n.name).join('/');

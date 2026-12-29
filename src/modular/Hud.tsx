@@ -90,7 +90,7 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   if(!alive)return;
   const next:Record<string,number>={};
   for(const graph of Array.from(element.querySelectorAll<HTMLElement>('[data-auto-width="true"]'))){
-   const parent=graph.parentElement;if(!parent)continue;
+   const parent=graph.parentElement;if(!parent||parent.dataset?.free==='true')continue;
    const siblingWidth=Math.max(0,...Array.from(parent.children).filter(child=>child!==graph).map(child=>(child as HTMLElement).offsetWidth));
    if(siblingWidth>0){const id=graph.dataset.nodeId;if(id)next[id]=Math.max(1,siblingWidth-(Number(graph.dataset.padding)||0));}
   }
@@ -105,7 +105,7 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
  const remaining=batteryTime(d.batteryCount??1,d.batteryStatus??'Discharging',d.batteryHours??2.25,d.batteryPlugged??false);
  const values:any={'fps.value':d.fps,'fps.ms':`${d.ms} ms`,'fps.average':`AVG ${d.average}`,'fps.low1':`1% LOW ${d.low1}`,'fps.game':`GAME ${Math.round(d.fps/2)}`,'fps.generated':`FG ${d.fps-Math.round(d.fps/2)}`,'fps.output':`OUT ${d.fps}`,'cpu.load':`${d.cpu}%`,'cpu.temp':`${d.cpuTemp}°C`,'cpu.clock':`${d.cpuClock} MHz`,'cpu.power':`${d.cpuPower} W`,'gpu.load':`${d.gpu}%`,'gpu.temp':`${d.gpuTemp}°C`,'gpu.clock':`${d.gpuClock} MHz`,'gpu.power':`${d.gpuPower} W`,'gpu.junction':'68°C','gpu.fan':'2800 RPM','gpu.voltage':'850 mV','ram.value':`${d.ram} GiB`,'ram.game':`GAME ${d.gameRam} GiB`,'ram.swap':`SWAP ${d.swap} GiB`,'vram.value':`${d.vram} GiB`,'vram.temp':'58°C','vram.clock':'900 MHz','battery.value':`${d.battery}%`,'battery.time':remaining.text,'battery.power':`${s.custom_labels?.draw||'DRAW'} ${d.draw} W`,'tdp.value':`${s.custom_labels?.tdp||'TDP'} ${d.tdp} W`,'tdp.reading':`${d.tdp} W`,'time.value':'22:15'};
  const labels:any={fps:'FPS',cpu:'CPU',gpu:'GPU',ram:'RAM',vram:'VRAM',battery:'BATT',tdp:'TDP'};
- function render(n:Node,root=false,parentAlignment:'start'|'center'|'end'='start',parentAxis:'row'|'column'='row',inheritedWeight?:string):React.ReactNode{
+ function render(n:Node,root=false,parentAlignment:'start'|'center'|'end'='start',parentAxis:'row'|'column'='row',inheritedWeight?:string,freeChild=false):React.ReactNode{
   if(!n.visible)return null;
   const [category,part]=n.token.split('.');
   const override=n.fontWeight||inheritedWeight;
@@ -117,10 +117,10 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const padding=root?layout:n;
   const left=padding.paddingLeft??padding.paddingX??0,right=padding.paddingRight??padding.paddingX??0;
   const top=padding.paddingTop??padding.paddingY??0,bottom=padding.paddingBottom??padding.paddingY??0;
-  const base:React.CSSProperties={position:'relative',flexShrink:0,display:'flex',alignSelf:n.selfAlign==='start'?'flex-start':n.selfAlign==='end'?'flex-end':n.selfAlign==='center'?'center':undefined,alignItems:n.align==='start'?'flex-start':n.align==='end'?'flex-end':'center',gap:n.gap,padding:0,paddingLeft:left,paddingRight:right,paddingTop:top,paddingBottom:bottom,fontSize:`${n.scale/100}em`,borderRadius:root?s.rounding:n.kind==='group'?(n.cornerRadius??(n.outline?6:0)):6,fontWeight:n.kind==='metric'?fontWeight:undefined,...(root?backgroundStyle(s):{}),...(n.background?{background:rgba(n.background,n.opacity)}:{}),...(n.outline?{boxShadow:`inset 0 0 0 ${n.outlineWidth??1}px ${rgba(n.outlineColor||'#8fb8d9',n.outlineOpacity??100)}`} :{}),outline:editing&&selected===n.id?'2px solid #959fff':undefined,outlineOffset:0};
-  const graphWidth=n.width===0?(fitWidths[n.id]??180):n.width;
+  const base:React.CSSProperties={position:'relative',flexShrink:0,display:'flex',alignSelf:n.selfAlign==='start'?'flex-start':n.selfAlign==='end'?'flex-end':n.selfAlign==='center'?'center':undefined,alignItems:n.align==='start'?'flex-start':n.align==='end'?'flex-end':'center',gap:n.gap,padding:0,paddingLeft:left,paddingRight:right,paddingTop:top,paddingBottom:bottom,fontSize:`${n.scale/100}em`,borderRadius:root?s.rounding:n.kind==='group'?(n.cornerRadius??(n.outline?6:0)):6,fontWeight:n.kind==='metric'?fontWeight:undefined,...(root&&!n.free?backgroundStyle(s):{}),...(n.background?{background:rgba(n.background,n.opacity)}:{}),...(n.outline?{boxShadow:`inset 0 0 0 ${n.outlineWidth??1}px ${rgba(n.outlineColor||'#8fb8d9',n.outlineOpacity??100)}`} :{}),outline:editing&&selected===n.id?'2px solid #959fff':undefined,outlineOffset:0,...(freeChild?{gridArea:'1 / 1',marginLeft:n.freeX??0,marginTop:n.freeY??0,alignSelf:'start',justifySelf:'start'}:{})};
+  const graphWidth=n.width===0?(freeChild?180:fitWidths[n.id]??180):n.width;
   const props:any={'data-node-id':n.id,...(isGraph(n.token)&&n.width===0?{'data-auto-width':'true','data-padding':left+right}:{}),onClick:(e:React.MouseEvent)=>{if(editing){e.stopPropagation();onSelect(n.id)}},style:base};
-  if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" style={{...base,flexDirection:n.axis}}>{n.children.map(c=>render(c,false,n.axis==='column'?n.align:'start',n.axis,override))}{editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
+  if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free))}{editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
   const value=part==='label'?(s.custom_labels?.[category]||labels[category]):values[n.token]??'--';
   const alignment=parentAxis==='column'&&n.selfAlign!=='auto'?n.selfAlign:parentAlignment;
   const justifyContent=alignment==='center'?'center':alignment==='end'?'flex-end':'flex-start';

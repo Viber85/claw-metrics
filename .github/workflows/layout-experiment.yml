@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.4.0 ZIP
+name: Build Claw Metrics v0.4.1 ZIP
 on:
   push:
-    branches: [test/graphite-040]
+    branches: [test/free-layout-041]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.0-fullscreen-editor
+  group: claw-metrics-v0.4.1-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -71,6 +71,7 @@ jobs:
           node tests/modular_preview.test.mjs
           node tests/classic_layout.test.mjs
           node tests/fullscreen_editor.test.cjs
+          node tests/free_layout.test.mjs
           node tests/overlay_design.test.mjs
           npm run build:devlab
           node devlab/verify.mjs
@@ -328,7 +329,7 @@ jobs:
       - name: Package isolated experimental Decky ZIP
         run: |
           mkdir -p artifact/ClawMetrics
-          cp plugin.json package.json main.py sensors.py diagnostics.py claw_modular.py claw_design.py README.md artifact/ClawMetrics/
+          cp plugin.json package.json main.py sensors.py diagnostics.py claw_modular.py claw_design.py README.md LICENSE THIRD_PARTY_NOTICES.md artifact/ClawMetrics/
           mkdir -p artifact/ClawMetrics/py_modules
           cp updates.py artifact/ClawMetrics/py_modules/updates.py
           cp framegen_setup.py artifact/ClawMetrics/py_modules/framegen_setup.py
@@ -336,18 +337,25 @@ jobs:
           cp claw_modular.py artifact/ClawMetrics/py_modules/claw_modular.py
           cp claw_design.py artifact/ClawMetrics/py_modules/claw_design.py
           cp -r dist assets native64 native32 framegen artifact/ClawMetrics/
+          mkdir -p artifact/ClawMetrics/licenses
+          cp node_modules/react-icons/LICENSE artifact/ClawMetrics/licenses/react-icons.txt
+          cp node_modules/@decky/api/LICENSE artifact/ClawMetrics/licenses/decky-api.txt
+          cp node_modules/@decky/ui/LICENSE artifact/ClawMetrics/licenses/decky-ui.txt
+          cp node_modules/tslib/LICENSE.txt artifact/ClawMetrics/licenses/tslib.txt
+          cp node_modules/react/LICENSE artifact/ClawMetrics/licenses/react.txt
+          cp node_modules/react-dom/LICENSE artifact/ClawMetrics/licenses/react-dom.txt
           cp experiments/framegen/manage_bridge.py artifact/ClawMetrics/framegen/
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.0.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.1.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
                       out.write(f, str(f.relative_to(root)))
           with zipfile.ZipFile(archive) as z:
               assert z.testzip() is None
-              for p in ['claw_design.py','py_modules/claw_design.py','assets/overlay-design-rules.json','claw_modular.py','py_modules/claw_modular.py','assets/modular/two-rows.json','assets/modular/graph-focus.json','assets/modular/horizontal.json','assets/modular/vertical.json','main.py','diagnostics.py','py_modules/diagnostics.py','py_modules/updates.py','py_modules/framegen_setup.py','plugin.json','dist/index.js','native64/libMangoHud.so','native32/libMangoHud.so','native64/libMangoHud_opengl.so','native64/libMangoHud_shim.so','framegen/amd_fidelityfx_framegeneration_dx12.dll','framegen/manage_bridge.py',
+              for p in ['LICENSE','THIRD_PARTY_NOTICES.md','assets/MANGOHUD-LICENSE.txt','licenses/react-icons.txt','licenses/decky-api.txt','licenses/decky-ui.txt','licenses/tslib.txt','licenses/react.txt','licenses/react-dom.txt','claw_design.py','py_modules/claw_design.py','assets/overlay-design-rules.json','claw_modular.py','py_modules/claw_modular.py','assets/modular/two-rows.json','assets/modular/graph-focus.json','assets/modular/horizontal.json','assets/modular/vertical.json','main.py','diagnostics.py','py_modules/diagnostics.py','py_modules/updates.py','py_modules/framegen_setup.py','plugin.json','dist/index.js','native64/libMangoHud.so','native32/libMangoHud.so','native64/libMangoHud_opengl.so','native64/libMangoHud_shim.so','framegen/amd_fidelityfx_framegeneration_dx12.dll','framegen/manage_bridge.py',
                         'assets/ClawSans.ttf.gz.b64','assets/FONT-LICENSE.txt','assets/INTER-OFL.txt',
                         'assets/fonts/BarlowSemiCondensed-Light.ttf',
                         'assets/fonts/BarlowSemiCondensed-Regular.ttf',
@@ -359,28 +367,28 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.0', package['version']
+              assert package['version'] == '0.4.1', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.0
-          path: ClawMetrics-v0.4.0.zip
+          name: ClawMetrics-v0.4.1
+          path: ClawMetrics-v0.4.1.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Graphite Quick Access and fullscreen editor with colored metric icons, linked row and preview focus, compact section values and a draft indicator. Change preview backgrounds without editing the overlay. Use the grip or Y on a row to move it, then confirm or cancel. Quick Access keeps Position and puts JSON and restore actions under the three dots. Steam launch commands and the native renderer are unchanged.
+          GPL-3.0-only for Claw Metrics original code; existing third-party notices preserved. Free Layout lets you position metrics and groups in physical pixels, with drag, snap guides, exact X/Y, controller nudging and layer order. Structured Layout and prior saved layouts remain supported. Native V8 transport supports free placement while reading V1–V7. Uses the existing MangoHud renderer and launch command.
 
-          Preview readings are simulated. Physical controller navigation and on-device rendering still need handheld verification.
+          Simulated preview readings and automated native/browser tests do not replace physical handheld verification. Restart the game after updating to load the new renderer.
           EOF
-          gh release create v0.4.0 ClawMetrics-v0.4.0.zip \
+          gh release create v0.4.1 ClawMetrics-v0.4.1.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.0 – Graphite overlay editor" \
+            --title "Claw Metrics v0.4.1 – Free Layout editor" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.0.zip ClawMetrics-v0.2.4-test.130.zip
-          gh release create v0.2.4-test.130 ClawMetrics-v0.2.4-test.130.zip \
+          cp ClawMetrics-v0.4.1.zip ClawMetrics-v0.2.4-test.131.zip
+          gh release create v0.2.4-test.131 ClawMetrics-v0.2.4-test.131.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.0 – Update from older test builds" \
+            --title "Claw Metrics v0.4.1 – Update from older test builds" \
             --notes-file release-notes.txt

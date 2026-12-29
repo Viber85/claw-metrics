@@ -186,7 +186,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
         }
         if(n.group){for(auto child:n.children){
             const auto& item=frame.nodes[child];
-            const Align alignment=n.axis==Axis::Column&&item.self_align!=SelfAlign::Auto?
+            const Align alignment=n.free?Align::Start:n.axis==Axis::Column&&item.self_align!=SelfAlign::Auto?
                 item.self_align==SelfAlign::Start?Align::Start:item.self_align==SelfAlign::Center?Align::Center:Align::End:
                 n.axis==Axis::Column?n.align:Align::Start;
             visit(child,scale,alignment);

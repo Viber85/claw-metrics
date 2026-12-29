@@ -99,7 +99,31 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.equal(window.applied.doc.root.children[0].name, 'CPU');
     assert.equal(window.applied.doc.root.axis, 'column');
     assert.equal(window.applied.appearance.opacity, 87);
-    console.log('Fullscreen editor draft, visibility, history, order, templates, save and apply passed');
+    const previous=structuredClone(window.applied.doc);
+    const heading=Array.from(window.document.querySelectorAll('.cm-heading')).find(b=>b.textContent.includes('Layout'));
+    heading.click();await settle();
+    await click('Switch to Free Layout');
+    assert.equal(q('.modular-hud > .hud-group-node').dataset.free,'true');
+    const before=Number.parseFloat(q('.modular-hud > .hud-group-node > .hud-node').style.marginLeft);
+    await click('Reorder CPU');
+    const grip=find('Reorder CPU');
+    grip.dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+    await settle();
+    assert.equal(Number.parseFloat(q('.modular-hud > .hud-group-node > .hud-node').style.marginLeft),before+1);
+    await click('B Cancel');
+    assert.equal(Number.parseFloat(q('.modular-hud > .hud-group-node > .hud-node').style.marginLeft),before);
+    await click('Reorder CPU');
+    find('Reorder CPU').dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+    await settle();
+    await click('Reorder CPU');
+    await click('Apply layout');
+    assert.equal(window.applied.doc.root.free,true);
+    assert.equal(window.applied.doc.root.children[0].freeX,before+1);
+    assert.equal(window.applied.doc.root.children[0].id,previous.root.children[0].id);
+    await click('Switch to Structured Layout');
+    await click('Apply layout');
+    assert.equal(window.applied.doc.root.free,false);
+    console.log('Fullscreen editor draft, visibility, history, order, templates, save/apply and free layout movement/cancel passed');
   } finally {
     window.close();
   }

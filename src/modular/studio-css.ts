@@ -56,12 +56,21 @@ export const studioCSS=`
 .cm-preview-head output{width:3.3em;text-align:center;font-variant-numeric:tabular-nums}
 .cm-studio .cm-preview-head button{padding:.25em .52em!important}
 .cm-studio .cm-scene{margin-right:.8em!important;min-width:8em!important;justify-content:space-between}
-.cm-preview{border-radius:5px;overflow:hidden;flex:1;min-height:0;background-size:cover;background-position:center;background-color:#131416}
+.cm-preview{position:relative;border-radius:5px;overflow:hidden;flex:1;min-height:0;background-size:cover;background-position:center;background-color:#131416}
 .cm-preview[data-scene="Light"]{background:#e6e7ea}
 .cm-preview[data-scene="Grid"]{background:repeating-conic-gradient(#28292c 0 25%,#3a3b3e 0 50%) 0 0/24px 24px}
 .cm-studio .claw-builder-stage{height:100%;width:100%;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;scrollbar-width:thin;scrollbar-color:#74767c transparent}
 .cm-studio .claw-builder-screen{position:relative}
+.cm-preview[data-free-root="true"]{background:#101113}
+.cm-preview[data-free-root="true"] .claw-builder-screen{margin-inline:auto}
+.cm-preview[data-free-root="true"] .claw-builder-game-screen{background-image:var(--cm-game-bg);background-color:#16171a;background-position:center;background-size:cover;outline:1px solid #6d7988}
+.cm-preview[data-free-root="true"][data-scene="Light"] .claw-builder-game-screen{background:#e6e7ea}
+.cm-preview[data-free-root="true"][data-scene="Grid"] .claw-builder-game-screen{background:repeating-conic-gradient(#28292c 0 25%,#3a3b3e 0 50%) 0 0/24px 24px}
 .cm-studio .modular-hud{width:max-content}.cm-studio .hud-node{white-space:nowrap;cursor:pointer}
+.cm-studio .hud-group-node[data-free="true"] > .hud-node{touch-action:none;cursor:grab}
+.cm-guide{position:absolute;pointer-events:none;background:#80d2ff;z-index:5}
+.cm-guide-x{top:0;bottom:0;width:1px}.cm-guide-y{left:0;right:0;height:1px}
+.cm-free-coords{font-size:.8em;color:#a6c8dc}
 .cm-preview-foot{font-size:.94em}
 .cm-preview-foot button:last-child{margin-left:auto!important}
 .cm-footer{border-top:1px solid var(--line);border-bottom:0;padding:.6em 1em;gap:1em}

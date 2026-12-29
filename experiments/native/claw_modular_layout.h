@@ -17,7 +17,8 @@ enum class SelfAlign { Auto, Start, Center, End };
 enum class Anchor { TopLeft, TopCenter, TopRight, BottomLeft, BottomCenter, BottomRight, CenterLeft, CenterRight };
 struct Node {
     std::string id,token;
-    bool group=true,visible=true;
+    bool group=true,visible=true,free=false;
+    float free_x=0,free_y=0;
     int font_weight=0; // 0 inherits the group/plugin; 1..4 are bundled faces.
     Axis axis=Axis::Row;
     Align align=Align::Center;
@@ -60,6 +61,7 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
            (n.axis!=Axis::Row&&n.axis!=Axis::Column)||
            (n.align!=Align::Start&&n.align!=Align::Center&&n.align!=Align::End)||
            (n.self_align!=SelfAlign::Auto&&n.self_align!=SelfAlign::Start&&n.self_align!=SelfAlign::Center&&n.self_align!=SelfAlign::End)||
+           (n.free&&!n.group)||!range(n.free_x,0,2000)||!range(n.free_y,0,2000)||
            (n.font_weight<0||n.font_weight>4)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
            !range(n.min_width,0,240)||
            !range(n.gap,0,n.group?240.f:80.f)||!range(n.padding,0,80)||!range(n.scale,.5,2.5)||
@@ -99,16 +101,22 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
             // A graph with width=0 follows the widest sibling in a vertical group.
             // This keeps it aligned with the readings row instead of overshooting it.
             for(auto child:children)if(!nodes[child].group&&is_graph(nodes[child].token)&&nodes[child].width==0){
-                const float target=n.axis==Axis::Column&&widest_non_auto_graph>0?std::max(widest_non_auto_graph,horizontal_insets(nodes[child])+1.f):180.f+horizontal_insets(nodes[child]);
+                const float target=!n.free&&n.axis==Axis::Column&&widest_non_auto_graph>0?std::max(widest_non_auto_graph,horizontal_insets(nodes[child])+1.f):180.f+horizontal_insets(nodes[child]);
                 sizes[child].w=target;
             }
-            if(n.axis==Axis::Column){
+            if(n.free){
+                out={};
+                for(auto child:children){
+                    out.w=std::max(out.w,nodes[child].free_x+sizes[child].w);
+                    out.h=std::max(out.h,nodes[child].free_y+sizes[child].h);
+                }
+            }else if(n.axis==Axis::Column){
                 // Recompute after resolving auto-width graph children so their
                 // own default padding cannot make the parent wider than readings.
                 out.w=0;for(auto child:children)out.w=std::max(out.w,sizes[child].w);
             }else{out.w=0;for(auto child:children)out.w+=sizes[child].w;}
             const float gaps=count?float(count-1)*n.gap:0;
-            if(n.axis==Axis::Row)out.w+=gaps;else out.h+=gaps;
+            if(!n.free){if(n.axis==Axis::Row)out.w+=gaps;else out.h+=gaps;}
         }
         out.w+=horizontal_insets(n);out.h+=vertical_insets(n);
         sizes[i]=out;return out;
@@ -128,6 +136,10 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
         for(auto child:n.children) {
             if(!nodes[child].visible)continue;
             const auto c=sizes[child];
+            if(n.free){
+                place(child,px+px_inset+nodes[child].free_x,py+py_inset+nodes[child].free_y);
+                continue;
+            }
             float cross=n.axis==Axis::Row?s.h-vertical_insets(n)-c.h:s.w-horizontal_insets(n)-c.w;
             const auto alignment=nodes[child].self_align==SelfAlign::Auto?n.align:
                 nodes[child].self_align==SelfAlign::Start?Align::Start:

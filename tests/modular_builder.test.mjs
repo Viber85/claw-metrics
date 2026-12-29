@@ -7,12 +7,14 @@ const ui=Object.fromEntries(['ConfirmModal','ModalRoot','DialogButton','Dropdown
 ui.showModal=value=>{picker=value;return {Close(){},ClosedPromise:Promise.resolve()}};
 function load(path,require=()=>{throw Error('Unexpected import')}){const module={exports:{}};runInNewContext(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require,structuredClone,console});return module.exports}
 const model=load('src/modular/model.ts');
+const free=load('src/modular/free-layout.ts',name=>name==='./model'?model:{});
 const styles=load('src/style-presets.ts');
 const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  if(name==='react')return {useEffect:()=>{},useRef:initial=>({current:initial??null}),useState:initial=>{const i=cursor++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return[state[i],next=>state[i]=typeof next==='function'?next(state[i]):next]}};
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
  if(name==='@decky/ui')return ui;
  if(name==='./model')return model;
+ if(name==='./free-layout')return free;
  if(name==='../style-presets')return styles;
  if(name==='./Hud')return {ModularHud:'preview',initialData:{}};
  if(name==='./preview-fonts')return {previewFontCSS:'@font-face{font-family:ClawPreviewBarlow}'};

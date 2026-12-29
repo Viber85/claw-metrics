@@ -48,6 +48,11 @@ with tempfile.TemporaryDirectory() as directory:
         if node['token']=='graph':node['color']=color
         for child in node['children']:set_graph_color(child,color)
     for document in docs.values():set_graph_color(document['root'],'#FF00FF')
+    free=copy.deepcopy(docs['two-rows'])
+    free.update(anchor='top-left',x=0,y=0)
+    free['root'].update(id='free-test-root',free=True)
+    free['root']['children'][0].update(freeX=12,freeY=6)
+    free['root']['children'][1].update(freeX=30,freeY=180)
     stress['x']=0
     docs['two-rows']['x']=0
     settings();atomic(transport,schema.encode_native(docs['two-rows']))
@@ -73,6 +78,8 @@ with tempfile.TemporaryDirectory() as directory:
             if stop.wait(2):return
             atomic(transport,schema.encode_native(stress));settings(24,'dual_layer','radial')
             if stop.wait(2):return
+            atomic(transport,schema.encode_native(free));settings(24,'line','radial')
+            if stop.wait(2):return
             docs['graph-focus'].update(anchor='center-right',x=42,y=-17)
             atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'line','radial')
         except Exception as error:errors.append(error)
@@ -92,6 +99,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert any(k==first and 150<=int(f)<=240 for _,k,_,_,_,f in matches),('Invalid import displaced active layout',matches)
     assert any(k==second and int(f)>400 for _,k,_,_,_,f in matches),('Active modular draw did not survive font reload',matches)
     assert any(k=='stress-root' and int(v)>65535 for _,k,_,v,_,_ in matches),('Large-mesh path not exercised',matches)
+    assert any(k=='free-test-root' for _,k,_,_,_,_ in matches),('V8 Free Layout did not render',matches)
     assert matches[-1][1]==second,('Did not re-enable modular rendering',matches)
     positions=re.findall(r'CLAW_MODULAR .*? width=([\d.]+) height=([\d.]+) screen=([\d.]+)x([\d.]+).*? anchor=([67]) x=([\d.-]+) y=([\d.-]+)',log)
     assert {int(p[4]) for p in positions}=={6,7},('Both center edges were not drawn',positions)

@@ -46,7 +46,7 @@ inline Document decode(const std::string& bytes){
     std::string magic;int anchor=0,count=0;Document doc;
     const std::string prefix="CLAW_MODULAR_V";
     if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||magic.size()!=prefix.size()+1||
-       magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'7'||
+       magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'8'||
        anchor<0||anchor>7||count<1||count>96)
         throw std::invalid_argument("Invalid transport header");
     const int version=magic.back()-'0';
@@ -84,6 +84,13 @@ inline Document decode(const std::string& bytes){
                !range(n.padding_top,0,160)||!range(n.padding_bottom,0,160)||!range(n.min_width,0,240)||
                (n.min_width>0&&(n.group||is_graph(n.token)||n.token=="separator"||n.token=="tdp.value")))
                 throw std::invalid_argument("Invalid metric width or edge padding");
+        }
+        if(version>=8){
+            int free;
+            if(!(input>>free>>n.free_x>>n.free_y)||free<0||free>1||(free&&!n.group)||
+                !range(n.free_x,0,2000)||!range(n.free_y,0,2000))
+                throw std::invalid_argument("Invalid free placement");
+            n.free=free!=0;
         }
         if(version<6&&n.token=="separator")n.axis=Axis::Row;
         if(style.color=="-")style.color.clear();
