@@ -6,7 +6,8 @@ const jsx=(type,props)=>({type,props:props||{}}),state=[];let cursor=0,applied,a
 const ui=Object.fromEntries(['ConfirmModal','ModalRoot','DialogButton','DropdownItem','Focusable','TextField','ToggleField'].map(k=>[k,p=>jsx(k,p)]));
 ui.showModal=value=>{picker=value;return {Close(){},ClosedPromise:Promise.resolve()}};
 function load(path,require=()=>{throw Error('Unexpected import')}){const module={exports:{}};runInNewContext(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require,structuredClone,console});return module.exports}
-const model=load('src/modular/model.ts');
+const iconData=load('src/modular/icon-data.ts',name=>name==='./metric-icons.json'?{default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))}:{});
+const model=load('src/modular/model.ts',name=>name==='./icon-data'?iconData:{});
 const free=load('src/modular/free-layout.ts',name=>name==='./model'?model:{});
 const styles=load('src/style-presets.ts');
 const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{

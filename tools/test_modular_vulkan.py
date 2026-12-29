@@ -53,6 +53,10 @@ with tempfile.TemporaryDirectory() as directory:
     free['root'].update(id='free-test-root',free=True)
     free['root']['children'][0].update(freeX=12,freeY=6)
     free['root']['children'][1].update(freeX=30,freeY=180)
+    icon=copy.deepcopy(metric);icon.update(id='free-cpu-icon',token='icon.cpu',name='CPU icon',width=36,height=36,color='#00FFFF',freeX=5,freeY=310)
+    free['root']['children'].append(icon)
+    def count(n):return 1+sum(count(c) for c in n['children'])
+    expected_counts={count(x['root']) for x in [*docs.values(),stress,free]}
     stress['x']=0
     docs['two-rows']['x']=0
     settings();atomic(transport,schema.encode_native(docs['two-rows']))
@@ -92,13 +96,14 @@ with tempfile.TemporaryDirectory() as directory:
     assert result.returncode==0,('Vulkan process failed',result.returncode)
     matches=re.findall(r'CLAW_MODULAR nodes=(\d+) root=(\S+) fps=([\d.]+) vertices=(\d+) outside=(\d+) frame=(\d+)',log)
     assert matches,'Modular path never drew'
-    assert {int(m[0]) for m in matches}=={23,28,37},matches
+    assert {int(m[0]) for m in matches}==expected_counts,matches
     for count,key,fps,vertices,outside,frame in matches:
         assert float(fps)>0 and int(vertices)>100 and outside=='0',matches
     first=docs['two-rows']['root']['id'];second=docs['graph-focus']['root']['id']
     assert any(k==first and 150<=int(f)<=240 for _,k,_,_,_,f in matches),('Invalid import displaced active layout',matches)
     assert any(k==second and int(f)>400 for _,k,_,_,_,f in matches),('Active modular draw did not survive font reload',matches)
     assert any(k=='stress-root' and int(v)>65535 for _,k,_,v,_,_ in matches),('Large-mesh path not exercised',matches)
+    assert re.search(r'CLAW_METRIC_ICON token=icon.cpu color=ffffff00 vertices=[1-9]\d+ rgb_ok=1',log),'Native icon was not painted with its own color'
     assert any(k=='free-test-root' for _,k,_,_,_,_ in matches),('V8 Free Layout did not render',matches)
     assert matches[-1][1]==second,('Did not re-enable modular rendering',matches)
     positions=re.findall(r'CLAW_MODULAR .*? width=([\d.]+) height=([\d.]+) screen=([\d.]+)x([\d.]+).*? anchor=([67]) x=([\d.-]+) y=([\d.-]+)',log)

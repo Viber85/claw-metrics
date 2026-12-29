@@ -22,7 +22,7 @@ int main(int argc,char**argv){
  std::ifstream layout_file(argv[5]);
  std::string bytes((std::istreambuf_iterator<char>(layout_file)),{});
  auto document=decode(bytes);auto nodes=document.nodes;std::map<std::string,Text> values;
- for(const auto& n:nodes)if(!n.group&&n.token!="graph")values[n.token]={reading(n.token),n.token=="fps.value"?large:font,color(n.token)};
+ for(const auto& n:nodes)if(!n.group&&n.token!="graph"&&!is_icon(n.token))values[n.token]={reading(n.token),n.token=="fps.value"?large:font,color(n.token)};
  std::vector<Style> styles(nodes.size());styles[0].fill=IM_COL32(16,24,38,240);styles[0].outline=IM_COL32(107,126,153,150);styles[0].rounding=argc==8&&std::string(argv[7])=="pill"?1000:10;
  for(size_t i=0;i<nodes.size();++i){
   const auto& appearance=document.appearance[i];
@@ -302,6 +302,20 @@ int main(int argc,char**argv){
  const float left=draw_alignment(Align::Start),center=draw_alignment(Align::Center),right=draw_alignment(Align::End);
  assert(left+1<center&&center+1<right);
  assert(std::abs(draw_alignment(Align::Center,SelfAlign::Start)-left)<1);
+ for(size_t i=0;i<nodes.size();++i)if(const auto* icon=find_icon(nodes[i].token)){
+    assert(!frame.node_readings[i].font);
+    const auto& b=frame.geometry.boxes[i];
+    assert(std::abs(b.w-horizontal_insets(nodes[i])-nodes[i].width)<.01f);
+    assert(std::abs(b.h-vertical_insets(nodes[i])-nodes[i].height)<.01f);
+    ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();
+    const auto color=IM_COL32(0xAB,0xCD,0xEF,255);
+    paint_metric_icon(&ink,*icon,ImVec2(b.x,b.y),{nodes[i].width,nodes[i].height},color);
+    assert(ink.VtxBuffer.Size>10);
+    for(const auto& v:ink.VtxBuffer){
+      assert((v.col&0xffffff)==(color&0xffffff));
+      assert(v.pos.x>=b.x-1&&v.pos.x<=b.x+b.w+1&&v.pos.y>=b.y-1&&v.pos.y<=b.y+b.h+1);
+    }
+ }
  paint(frame,ImGui::GetBackgroundDrawList());ImGui::Render();
  auto* data=ImGui::GetDrawData();assert(data->TotalVtxCount>0);
  std::ofstream out(std::string(argv[4])+".json");out<<"{\"width\":"<<width<<",\"height\":"<<height<<",\"lists\":[";

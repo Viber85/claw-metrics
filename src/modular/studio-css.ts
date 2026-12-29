@@ -112,4 +112,11 @@ export const studioCSS=`
 .cm-resize-size{position:absolute;top:calc(100% + 24px);left:0;padding:2px 6px;border-radius:3px;background:#171c31;color:#f0f3ff;font:600 11px/1.4 sans-serif;white-space:nowrap;pointer-events:none}
 .cm-transform{display:flex;flex-direction:column;gap:.55em}
 .cm-transform input{width:7em}
+
+.cm-icon-heading{margin-top:.65em;font-size:1.04em;font-weight:650}
+.cm-icon-grid{display:flex;flex-direction:column;gap:.35em}
+.cm-icon-grid-row{display:flex;gap:.35em}
+.cm-studio .cm-icon-grid-row button{flex:1;min-width:0!important;min-height:4.7em!important;flex-direction:column;gap:.26em;padding:.35em .15em!important;font-size:.81em!important;line-height:1.16!important}
+.cm-icon-grid-row span{text-align:center}
+.cm-studio .cm-icon-grid-row button [data-metric-icon],.cm-studio .cm-row [data-metric-icon]{stroke-width:1.7}
 `;

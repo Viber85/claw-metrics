@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Resize the saved geometry, not a raster or CSS transform. The same v1
 // document continues to be rendered by both Native and Advanced.
-import {MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE,find,flatten,isGraph,parent,type Layout,type Node} from './model';
+import {MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE,find,flatten,isGraph,isIcon,parent,type Layout,type Node} from './model';
 import type {Box} from './free-layout';
 
 export type Handle='nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w';
@@ -10,7 +10,7 @@ export type Boxes=Record<string,Box>;
 export type ResizeFactors={x:number;y:number};
 const bounded=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(value)));
 const factor=(v:number)=>Number.isFinite(v)?Math.max(.05,Math.min(10,v)):1;
-const graphical=(n:Node)=>n.kind==='metric'&&(isGraph(n.token)||n.token==='separator');
+const graphical=(n:Node)=>n.kind==='metric'&&(isGraph(n.token)||isIcon(n.token)||n.token==='separator');
 const text=(n:Node)=>n.kind==='metric'&&!graphical(n);
 const hasText=(n:Node)=>flatten(n).some(text);
 const nearly=(a:number,b:number)=>Math.abs(a-b)<.00001;
@@ -78,9 +78,9 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    if(n.id!==id){bound(n.freeX,0,2000);bound(n.freeY,0,2000)}
    if(n.kind==='group')bound(n.gap,0,240);
    else if(graphical(n)){
-    if(n.width!==0)bound(n.width,isGraph(n.token)?1:4,1000);
+    if(n.width!==0)bound(n.width,isIcon(n.token)?8:isGraph(n.token)?1:4,isIcon(n.token)?240:1000);
     else if(n.id===id||parent(layout.root,n.id)?.free)bound(Math.max(1,(boxes[n.id]?.width??180)-pad(n,0)-pad(n,1)),1,1000);
-    bound(n.height,isGraph(n.token)?16:1,240);
+    bound(n.height,isIcon(n.token)?8:isGraph(n.token)?16:1,240);
    }else bound(n.minWidth,0,240);
   }
   x=y=Math.max(low,Math.min(high,y));
@@ -103,7 +103,7 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    if(!nearly(f,1))n.gap=scaled(source.gap,f,0,240);
    source.children.forEach((c,i)=>walk(n.children[i],c,false));
   }else if(graphical(source)){
-   const graph=isGraph(source.token),vertical=!graph&&source.axis==='column';
+   const graph=isGraph(source.token),icon=isIcon(source.token),vertical=!graph&&!icon&&source.axis==='column';
    const wx=vertical?y:x,hy=vertical?x:y;
    if(!nearly(wx,1)){
     if(source.width===0&&graph){
@@ -113,9 +113,9 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
       const measured=boxes[source.id]?.width;
       n.width=scaled(measured?Math.max(1,measured-pad(old,0)-pad(old,1)):180,wx,1,1000);
      }
-    }else n.width=scaled(source.width,wx,graph?1:4,1000);
+    }else n.width=scaled(source.width,wx,icon?8:graph?1:4,icon?240:1000);
    }
-   if(!nearly(hy,1))n.height=scaled(source.height,hy,graph?16:1,240);
+   if(!nearly(hy,1))n.height=scaled(source.height,hy,icon?8:graph?16:1,240);
   }else if(text(source)){
    if(uniform){
     if(source.minWidth!==undefined&&!nearly(x,1))n.minWidth=scaled(source.minWidth,x,0,240);

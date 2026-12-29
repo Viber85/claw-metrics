@@ -1,3 +1,5 @@
+import {isIcon,iconCatalog} from './icon-data';
+export {isIcon,iconCatalog} from './icon-data';
 export const MIN_ELEMENT_SCALE=50, MAX_ELEMENT_SCALE=300;
 export type Axis='row'|'column';
 export type FontWeight='light'|'regular'|'semibold'|'bold';
@@ -12,12 +14,12 @@ export const catalog:Record<string,string>={
  'cpu.label':'CPU label','cpu.load':'CPU load','cpu.temp':'CPU temperature','cpu.clock':'CPU clock','cpu.power':'CPU power',
  'gpu.label':'GPU label','gpu.load':'GPU load','gpu.temp':'GPU temperature','gpu.clock':'GPU clock','gpu.power':'GPU power','gpu.junction':'GPU junction','gpu.fan':'GPU fan','gpu.voltage':'GPU voltage',
  'ram.label':'RAM label','ram.value':'RAM usage','ram.game':'Game RAM','ram.swap':'SWAP','vram.label':'VRAM label','vram.value':'VRAM usage','vram.temp':'VRAM temperature','vram.clock':'VRAM clock',
- 'battery.label':'Battery label','battery.value':'Battery charge','battery.time':'Battery time','battery.power':'Power draw','time.value':'Clock','tdp.label':'TDP label','tdp.reading':'TDP reading','tdp.value':'TDP (legacy combined)','graph':'Frametime graph','separator':'Separator line'};
+ 'battery.label':'Battery label','battery.value':'Battery charge','battery.time':'Battery time','battery.power':'Power draw','time.value':'Clock','tdp.label':'TDP label','tdp.reading':'TDP reading','tdp.value':'TDP (legacy combined)','graph':'Frametime graph','separator':'Separator line',...iconCatalog};
 export const isGraph=(token:string)=>token==='graph'||token==='graph.framegen';
 let serial=0;
 export const uid=()=>`n-${Date.now().toString(36)}-${++serial}`;
 export function node(kind:Node['kind'],name:string,extra:Partial<Node>={}):Node{return {id:uid(),kind,name,visible:true,axis:'row',gap:8,padding:0,align:'center',selfAlign:'auto',scale:100,color:'',background:'',opacity:85,outline:false,children:[],token:'fps.value',width:180,height:44,...extra}}
-export const metric=(token:string,extra:Partial<Node>={})=>node('metric',catalog[token]||token,{token,...(token==='separator'?{width:160,height:2}:{}),...extra});
+export const metric=(token:string,extra:Partial<Node>={})=>node('metric',catalog[token]||token,{token,...(token==='separator'?{width:160,height:2}:isIcon(token)?{width:22,height:22}:{}),...extra});
 export const group=(name:string,children:Node[],extra:Partial<Node>={})=>node('group',name,{children,...extra,padding:0});
 export function find(root:Node,id:string):Node|undefined{if(root.id===id)return root;for(const c of root.children){const found=find(c,id);if(found)return found}}
 export function parent(root:Node,id:string):Node|undefined{if(root.children.some(c=>c.id===id))return root;for(const c of root.children){const found=parent(c,id);if(found)return found}}
@@ -136,14 +138,14 @@ export function validate(input:any):Layout{
   if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
   if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,2000);
   if(depth>0)for(const key of ['paddingX','paddingY',...paddingSides] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,160);
-  if(v.kind==='metric'&&!isGraph(v.token)&&!['separator','tdp.value'].includes(v.token)&&v.minWidth!==undefined)extras.minWidth=number(v.minWidth,0,240);
+  if(v.kind==='metric'&&!isGraph(v.token)&&!isIcon(v.token)&&!['separator','tdp.value'].includes(v.token)&&v.minWidth!==undefined)extras.minWidth=number(v.minWidth,0,240);
   for(const key of ['outlineWidth','outlineOpacity'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,key==='outlineWidth'?12:100);
   if(v.outlineColor!==undefined)extras.outlineColor=color(v.outlineColor);
   if(depth>0&&(v.kind==='group'||v.token==='separator')&&v.cornerRadius!==undefined)extras.cornerRadius=number(v.cornerRadius,0,1000);
   if(v.kind==='metric'&&v.token==='separator'&&v.separatorOpacity!==undefined)extras.separatorOpacity=number(v.separatorOpacity,0,100);
   if(v.fontWeight!==undefined){if(!['light','regular','semibold','bold'].includes(v.fontWeight))throw new Error('Invalid font weight.');extras.fontWeight=v.fontWeight;}
-  const widthMin=v.kind==='metric'?(isGraph(v.token)?0:v.token==='separator'?4:40):40;
-  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,1000),height:number(v.height,v.token==='separator'?1:16,240),children:v.children.map((c:any)=>visit(c,depth+1))};
+  const icon=v.kind==='metric'&&isIcon(v.token);const widthMin=v.kind==='metric'?(icon?8:isGraph(v.token)?0:v.token==='separator'?4:40):40;
+  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,icon?8:v.token==='separator'?1:16,240),children:v.children.map((c:any)=>visit(c,depth+1))};
  };
  const root=visit(input.root,0);if(root.kind!=='group')throw new Error('Root must be a group.');
  return {schema:'claw-modular-layout',version:1,anchor:input.anchor,x:number(input.x,0,2000),y:number(input.y,input.anchor.startsWith('center-')?-2000:0,2000),...Object.fromEntries(['paddingX','paddingY',...paddingSides].filter(key=>input[key]!==undefined).map(key=>[key,number(input[key],0,160)])),root};

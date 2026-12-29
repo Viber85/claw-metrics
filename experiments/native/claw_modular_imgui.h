@@ -166,6 +166,24 @@ inline void paint_plug(ImDrawList* draw,ImVec2 top,float size,ImU32 color){
     draw->AddLine(p(.4f,.6f),p(.4f,.84f),color,stroke);
     draw->AddLine(p(.4f,.84f),p(.68f,.84f),color,stroke);
 }
+// Device-pixel polyline rendering shares the exact SVG coordinates. 24-unit
+// viewBox meets (never stretches) rectangular icon boxes.
+inline void paint_metric_icon(ImDrawList* draw,const IconShape& icon,ImVec2 top,Size box,ImU32 color){
+    const float size=std::min(box.w,box.h),ratio=size/24.f;
+    if(size<=0)return;
+    const ImVec2 origin(top.x+(box.w-size)*.5f,top.y+(box.h-size)*.5f);
+    const float stroke=std::max(.65f,ratio*1.7f);
+    for(const auto& path:icon.paths){
+        if(path.size()<2||path.size()>32)continue;
+        std::array<ImVec2,32> points{};
+        for(size_t i=0;i<path.size();++i)points[i]=ImVec2(origin.x+path[i].x*ratio,origin.y+path[i].y*ratio);
+        // Fixed scratch storage and bounded vertex batches; no icon font.
+        // ImGui's default polyline joins are mitered and can overshoot the
+        // viewBox on sharp turns. Match the SVG's actual round joins/caps.
+        for(size_t i=1;i<path.size();++i)draw->AddLine(points[i-1],points[i],color,stroke);
+        for(size_t i=0;i<path.size();++i)draw->AddCircleFilled(points[i],stroke*.5f,color,12);
+    }
+}
 inline void paint(const Frame& frame,ImDrawList* draw) {
     if(!draw)throw std::invalid_argument("Missing draw list");
     draw->PushClipRect(ImVec2(0,0),ImVec2(frame.screen.w,frame.screen.h),true);
@@ -191,6 +209,18 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
                 n.axis==Axis::Column?n.align:Align::Start;
             visit(child,scale,alignment);
         }return;}
+        if(const auto* icon=find_icon(n.token)){
+            const auto reading=frame.readings.find(icon->reading);
+            const ImU32 inherited=std::string(icon->reading)=="graph"?frame.graph_color:reading!=frame.readings.end()?reading->second.color:IM_COL32(240,242,245,255);
+            const auto ink=style.text?style.text:inherited;const int first=draw->VtxBuffer.Size;
+            paint_metric_icon(draw,*icon,ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
+                {box.w-horizontal_insets(n),box.h-vertical_insets(n)},ink);
+            if(std::getenv("CLAW_METRICS_VERIFY")&&ImGui::GetFrameCount()%60==0){
+                bool rgb_ok=true;for(int j=first;j<draw->VtxBuffer.Size;++j)rgb_ok&=(draw->VtxBuffer[j].col&0xffffff)==(ink&0xffffff);
+                std::fprintf(stderr,"CLAW_METRIC_ICON token=%s color=%08x vertices=%d rgb_ok=%d\n",n.token.c_str(),ink,draw->VtxBuffer.Size-first,rgb_ok?1:0);
+            }
+            return;
+        }
         if(n.token=="separator"){
             const ImU32 rgb=style.text?style.text:frame.separator_color;
             const auto alpha=static_cast<ImU32>(std::round(style.separator_opacity*255.f/100.f));

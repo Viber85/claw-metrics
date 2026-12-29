@@ -24,6 +24,9 @@ with tempfile.TemporaryDirectory() as directory:
         from copy import deepcopy
         # The editor can split a legacy TDP metric into these two tokens.
         # The native decoder must accept both or reject the entire edited HUD.
+        icon=deepcopy(last)
+        icon.update(id='cpu-icon-v7',token='icon.cpu',width=22,height=22,color='#ABCDEF')
+        doc['root']['children'].append(icon)
         for token in ('tdp.label', 'tdp.reading'):
             metric = deepcopy(last)
             metric.update(id=token, token=token, minWidth=72, paddingLeft=6, paddingRight=3)

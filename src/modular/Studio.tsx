@@ -38,6 +38,8 @@ import {
   FaLayerGroup,
   FaDesktop,
 } from 'react-icons/fa';
+import { MetricIcon } from './MetricIcon';
+import { metricIcons,isIcon } from './icon-data';
 import { catalog, find, flatten, group, metric, move, parent, preset, type Layout, type Node } from './model';
 import { enableFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
 import { useResizeEditor } from './ResizeEditor';
@@ -408,7 +410,7 @@ export function Studio(p: StudioProps) {
             <FaGripVertical />
           </DialogButton>
           <DialogButton className="cm-name" onClick={() => (reorder ? finishMove(true) : reveal(n.id))}>
-            <Icon style={{ color }} />
+            {n.kind==='metric'&&isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color={n.color||'#c5c9d5'}/>:<Icon style={{ color }} />}
             <span>{n.name}</span>
           </DialogButton>
           <DialogButton
@@ -733,11 +735,18 @@ export function Studio(p: StudioProps) {
                       <DropdownItem
                         label="Reading"
                         selectedOption={reading}
-                        rgOptions={Object.entries(catalog).map(([data, label]) => ({ data, label }))}
+                        rgOptions={Object.entries(catalog).filter(([token])=>!isIcon(token)).map(([data, label]) => ({ data, label }))}
                         onChange={(o) => selectReading(String(o.data))}
                       />
                       <DialogButton onClick={() => p.add('metric', reading)}>Add reading</DialogButton>
                       <DialogButton onClick={() => p.add('group')}>Add group</DialogButton>
+                      <strong className="cm-icon-heading">Metric icons</strong>
+                      <small>Separate vector elements · choose an icon to add it.</small>
+                      <Focusable flow-children="column" className="cm-icon-grid">
+                        {Array.from({length:Math.ceil(Object.keys(metricIcons).length/3)},(_,row)=><Focusable key={row} flow-children="row" className="cm-icon-grid-row">
+                          {Object.entries(metricIcons).slice(row*3,row*3+3).map(([token,icon])=>isIcon(token)&&<DialogButton key={token} aria-label={'Add '+icon.label+' icon'} onClick={()=>p.add('metric',token)}><MetricIcon token={token} width="1.7em" height="1.7em" color="#e2e4ee"/><span>{icon.label}</span></DialogButton>)}
+                        </Focusable>)}
+                      </Focusable>
                     </>
                   )}
                 </Focusable>

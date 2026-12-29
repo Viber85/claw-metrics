@@ -1,4 +1,5 @@
 #pragma once
+#include "claw_metric_icons.h"
 // Experimental geometry engine. No Vulkan, global HUD state or config watcher access.
 #include <algorithm>
 #include <cmath>
@@ -65,7 +66,7 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
            (n.font_weight<0||n.font_weight>4)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
            !range(n.min_width,0,240)||
            !range(n.gap,0,n.group?240.f:80.f)||!range(n.padding,0,80)||!range(n.scale,.5,3.0)||
-           !range(n.width,!n.group&&(is_graph(n.token)?0.f:n.token=="separator"?4.f:40.f),1000)||!range(n.height,n.token=="separator"?1.f:16.f,240)||(!n.group&&!n.children.empty())||
+           !range(n.width,!n.group&&(is_icon(n.token)?8.f:is_graph(n.token)?0.f:n.token=="separator"?4.f:40.f),is_icon(n.token)?240.f:1000.f)||!range(n.height,is_icon(n.token)?8.f:n.token=="separator"?1.f:16.f,240)||(!n.group&&!n.children.empty())||
            (!n.group&&n.token.empty()))throw std::invalid_argument("Invalid node");
         ids.push_back(n.id);
         for(auto child:n.children)validate(child,depth+1);
@@ -81,7 +82,7 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
             // Graph dimensions are CSS/device pixels, like DevLab's SVG attributes.
             if(n.token=="separator")
                 out=n.axis==Axis::Column?Size{n.height,n.width}:Size{n.width,n.height};
-            else if(is_graph(n.token))
+            else if(is_graph(n.token)||is_icon(n.token))
                 out={n.width,n.height};
             else
                 out=node_measure?node_measure(i,n.token,font*scale):measure(n.token,font*scale);

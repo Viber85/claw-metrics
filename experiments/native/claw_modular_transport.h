@@ -61,7 +61,7 @@ inline Document decode(const std::string& bytes){
            !(input>>n.gap>>n.padding>>n.scale>>n.width>>n.height>>style.color>>style.background>>style.opacity>>outline>>children)||
            group<0||group>1||visible<0||visible>1||axis<0||axis>1||align<0||align>2||outline<0||outline>1||children<0||children>96||
            self_align<0||self_align>3||
-           !range(style.opacity,0,100)||!valid_color(style.color)||!valid_color(style.background)||tokens.find(" "+n.token+" ")==std::string::npos)
+           !range(style.opacity,0,100)||!valid_color(style.color)||!valid_color(style.background)||(tokens.find(" "+n.token+" ")==std::string::npos&&!is_icon(n.token)))
             throw std::invalid_argument("Invalid transport record");
         n.id=decode_id(id);n.group=group;n.visible=visible;n.axis=static_cast<Axis>(axis);n.align=static_cast<Align>(align);n.self_align=static_cast<SelfAlign>(self_align);style.outline=outline;
         if(version>=4){
@@ -82,7 +82,7 @@ inline Document decode(const std::string& bytes){
             if(!(input>>n.padding_left>>n.padding_right>>n.padding_top>>n.padding_bottom>>n.min_width)||
                !range(n.padding_left,0,160)||!range(n.padding_right,0,160)||
                !range(n.padding_top,0,160)||!range(n.padding_bottom,0,160)||!range(n.min_width,0,240)||
-               (n.min_width>0&&(n.group||is_graph(n.token)||n.token=="separator"||n.token=="tdp.value")))
+               (n.min_width>0&&(n.group||is_graph(n.token)||is_icon(n.token)||n.token=="separator"||n.token=="tdp.value")))
                 throw std::invalid_argument("Invalid metric width or edge padding");
         }
         if(version>=8){
