@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {useLayoutEffect,useRef,useState,type RefObject} from 'react';
+import {DialogButton,Focusable,TextField,ToggleField,GamepadButton} from '@decky/ui';
+import {find,parent,type Layout} from './model';
+import {readFreeBoxes,type Box} from './free-layout';
+import {anchorResize,dimensionFactors,handleFactors,handles,resizeElement,snapResize,type Handle,type Boxes} from './resize';
+type Session={id:string;original:Layout;box:Box;boxes:Boxes;next:Layout;handle:Handle;pointer?:number;sx:number;sy:number;zoom:number;width:number;height:number};
+type Props={layout:Layout;id:string;zoom:number;preview:RefObject<HTMLDivElement|null>;enabled:boolean;snap:boolean;commit:(l:Layout)=>void;freezeZoom:()=>void};
+export function useResizeEditor(p:Props){
+ const session=useRef<Session|null>(null);
+ const [draft,setDraft]=useState<Layout|null>(null),[mode,setMode]=useState('');
+ const [box,setBox]=useState<Box|null>(null),[guides,setGuides]=useState<{x?:number;y?:number}>({});
+ const [padMode,setPadMode]=useState(true);
+ const [locked,setLocked]=useState(true),[manual,setManual]=useState({width:'',height:'',percent:'100'});
+ const id=session.current?.id||p.id;
+ const read=()=>readFreeBoxes(p.preview.current,p.zoom);
+ const begin=(handle:Handle,id:string):Session|null=>{
+  const boxes=read(),box=boxes[id],n=find(p.layout.root,id);
+  if(!box||!n?.visible||box.width<=0||box.height<=0)return null;
+  p.freezeZoom();
+  return {id,original:p.layout,box,boxes,next:p.layout,handle,sx:0,sy:0,zoom:p.zoom,width:box.width,height:box.height};
+ };
+ const finish=(accept:boolean)=>{
+  const d=session.current;session.current=null;setMode('');setDraft(null);setGuides({});
+  if(accept&&d&&d.next!==d.original)p.commit(d.next);
+ };
+ const open=(id:string)=>{
+  if(session.current){finish(true);return}
+  const d=begin('se',id);if(!d)return;session.current=d;
+  setMode(id);setLocked(true);setPadMode(true);setManual({width:String(Math.round(d.width)),height:String(Math.round(d.height)),percent:'100'});
+ };
+ const update=(d:Session,w:number|undefined,h:number|undefined,ratio:boolean)=>{
+  if((w!==undefined&&(!Number.isFinite(w)||w<=0))||(h!==undefined&&(!Number.isFinite(h)||h<=0)))return;
+  const f=dimensionFactors(d.box,w,h,ratio);
+  d.width=d.box.width*f.x;d.height=d.box.height*f.y;
+  d.next=resizeElement(d.original,d.id,f,d.boxes);setDraft(d.next);
+ };
+ const step=(dx:number,dy:number)=>{
+  const d=session.current;if(!d||!mode||(!dx&&!dy))return false;
+  if(locked){if(dx)update(d,Math.max(1,d.width+dx),undefined,true);else update(d,undefined,Math.max(1,d.height+dy),true)}
+  else update(d,Math.max(1,d.width+dx),Math.max(1,d.height+dy),false);
+  setManual({width:String(Math.round(d.width)),height:String(Math.round(d.height)),percent:String(Math.round(d.width/d.box.width*100))});return true;
+ };
+ // Cancel staged edits on an outside layout replacement, never save a
+ // dangling transaction across a new design or closed inspector.
+ useLayoutEffect(()=>{if(session.current&&session.current.original!==p.layout)finish(false)},[p.layout]);
+ useLayoutEffect(()=>{
+  const el=p.preview.current;
+  if(!el||!id||!p.enabled){setBox(null);return}
+  const measure=()=>{
+   const node=Array.from(el.querySelectorAll<HTMLElement>('.hud-node[data-node-id]')).find(n=>n.dataset.nodeId===id);
+   if(!node){setBox(null);return}
+   const b=node.getBoundingClientRect(),host=el.getBoundingClientRect();
+   if(b.width<=0||b.height<=0||b.right<host.left||b.bottom<host.top||b.left>host.right||b.top>host.bottom){setBox(null);return}
+   const next={x:b.left-host.left,y:b.top-host.top,width:b.width,height:b.height};
+   setBox(old=>old&&Object.keys(next).every(k=>Math.abs(old[k as keyof Box]-next[k as keyof Box])<.25)?old:next);
+   const d=session.current;
+   if(d&&d.pointer===undefined&&d.next!==d.original){
+    const w=b.width/d.zoom,h=b.height/d.zoom;
+    // Keep fine adjustment responsive when the intrinsic/layout limit is
+    // reached, while preserving subpixel accumulated requests.
+    if(Math.abs(w-d.width)>Math.max(3,w*.02))d.width=w;
+    if(Math.abs(h-d.height)>Math.max(3,h*.02))d.height=h;
+   }
+   if(d&&d.pointer!==undefined&&d.next!==d.original){
+    const corrected=anchorResize(d.next,d.original,d.id,d.handle,d.box,{...next,width:b.width/d.zoom,height:b.height/d.zoom});
+    if(corrected!==d.next){d.next=corrected;setDraft(corrected)}
+   }
+  };
+  measure();el.addEventListener('scroll',measure,true);
+  const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);ro?.observe(el);
+  const n=Array.from(el.querySelectorAll<HTMLElement>('.hud-node[data-node-id]')).find(n=>n.dataset.nodeId===id);if(n)ro?.observe(n);
+  return()=>{el.removeEventListener('scroll',measure,true);ro?.disconnect()};
+ },[id,draft,p.layout,p.zoom,p.enabled]);
+ const down=(e:React.PointerEvent<HTMLDivElement>)=>{
+  const h=(e.target as Element).closest<HTMLElement>('[data-resize-handle]');
+  if(!p.enabled||!h||session.current||e.button!==0)return false;
+  const d=begin(h.dataset.resizeHandle as Handle,id);if(!d)return false;
+  d.pointer=e.pointerId;d.sx=e.clientX;d.sy=e.clientY;session.current=d;
+  e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();e.stopPropagation();return true;
+ };
+ const move=(e:React.PointerEvent<HTMLDivElement>)=>{
+  const d=session.current;if(!d||d.pointer!==e.pointerId)return false;
+  let dx=(e.clientX-d.sx)/d.zoom,dy=(e.clientY-d.sy)/d.zoom;
+  const owner=parent(d.original.root,d.id);
+  if(p.snap&&owner?.free){
+   const b=snapResize(d.box,d.handle,dx,dy,owner.children.filter(c=>c.id!==d.id&&d.boxes[c.id]).map(c=>d.boxes[c.id]),4/d.zoom);
+   dx=b.dx;dy=b.dy;
+   const host=e.currentTarget.getBoundingClientRect();
+   setGuides({x:b.guideX===undefined?undefined:b.guideX*d.zoom-host.left,y:b.guideY===undefined?undefined:b.guideY*d.zoom-host.top});
+  }
+  const f=handleFactors(d.box,d.handle,dx,dy);
+  const next=resizeElement(d.original,d.id,f,d.boxes);
+  d.next=anchorResize(next,d.original,d.id,d.handle,d.box,{...d.box,width:d.box.width*f.x,height:d.box.height*f.y});
+  setDraft(d.next);e.preventDefault();e.stopPropagation();return true;
+ };
+ const up=(e:React.PointerEvent<HTMLDivElement>,accept:boolean)=>{
+  const d=session.current;if(!d||d.pointer!==e.pointerId)return false;
+  if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+  finish(accept);e.preventDefault();e.stopPropagation();return true;
+ };
+ const key=(e:React.KeyboardEvent)=>{
+  if(!mode||!padMode||['INPUT','TEXTAREA','SELECT'].includes((e.target as HTMLElement)?.tagName))return false;
+  const dx=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0,dy=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;
+  if(step(dx,dy)){e.preventDefault();e.stopPropagation();return true}return false;
+ };
+ const direction=(e:any)=>{
+  if(!mode||!padMode||['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName))return;
+  const k=e.detail.button,dx=k===GamepadButton.DIR_LEFT?-1:k===GamepadButton.DIR_RIGHT?1:0,dy=k===GamepadButton.DIR_UP?-1:k===GamepadButton.DIR_DOWN?1:0;
+  if(step(dx,dy)){e.preventDefault();e.stopPropagation()}
+ };
+ const chrome=box&&p.enabled&&!mode&&<div className="cm-resize-selection" style={{left:box.x,top:box.y,width:box.width,height:box.height}}>
+  {handles.map(h=><span key={h} role="presentation" title={'Resize '+h} data-resize-handle={h} className={'cm-resize-handle cm-resize-'+h}/>)}
+  <span className="cm-resize-size">{Math.round(box.width/p.zoom)} × {Math.round(box.height/p.zoom)}</span>
+ </div>;
+ const fields=mode&&<div className="cm-transform">
+  <strong>Scale · {find(p.layout.root,mode)?.name}</strong>
+  <small>Actual: {box?Math.round(box.width/p.zoom)+' × '+Math.round(box.height/p.zoom)+' px':'—'}</small>
+  <ToggleField label="Lock aspect ratio" checked={locked} onChange={setLocked}/>
+  <TextField label="Width (px)" value={manual.width} onChange={e=>setManual(v=>({...v,width:e.target.value}))}/>
+  <TextField label="Height (px)" value={manual.height} onChange={e=>setManual(v=>({...v,height:e.target.value}))}/>
+  {locked?<Focusable flow-children="row" className="claw-builder-tools"><DialogButton onClick={()=>{const d=session.current;if(d)update(d,Number(manual.width),undefined,true)}}>Set width</DialogButton><DialogButton onClick={()=>{const d=session.current;if(d)update(d,undefined,Number(manual.height),true)}}>Set height</DialogButton></Focusable>:<DialogButton onClick={()=>{const d=session.current;if(d)update(d,Number(manual.width),Number(manual.height),false)}}>Set size</DialogButton>}
+  <TextField label="Scale from start (%)" value={manual.percent} onChange={e=>setManual(v=>({...v,percent:e.target.value}))}/>
+  <DialogButton onClick={()=>{const d=session.current;if(d)update(d,d.box.width*Number(manual.percent)/100,undefined,true)}}>Set scale</DialogButton>
+  <DialogButton onClick={()=>setPadMode(v=>!v)}>{padMode?'D-pad: resize · X':'D-pad: navigate · X'}</DialogButton>
+  <small>Y confirms, B cancels. X switches D-pad between 1 px resizing and field navigation. Text stays proportional; intrinsic sizes may limit dimensions.</small>
+  <Focusable flow-children="row" className="claw-builder-tools"><DialogButton onClick={()=>step(-1,0)}>− Width</DialogButton><DialogButton onClick={()=>step(1,0)}>+ Width</DialogButton></Focusable>
+  <Focusable flow-children="row" className="claw-builder-tools"><DialogButton onClick={()=>step(0,-1)}>− Height</DialogButton><DialogButton onClick={()=>step(0,1)}>+ Height</DialogButton></Focusable>
+  <Focusable flow-children="row" className="claw-builder-tools"><DialogButton onClick={()=>finish(false)}>Cancel</DialogButton><DialogButton onClick={()=>finish(true)}>Confirm scale</DialogButton></Focusable>
+ </div>;
+ return {draft,mode,id,active:!!session.current,open,finish,down,move,up,key,direction,chrome,fields,guides,togglePad:()=>setPadMode(v=>!v),padMode};
+}

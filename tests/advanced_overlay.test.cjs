@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {AdvancedOverlay} from './src/modular/AdvancedOverlay';
 import {defaults} from './src/controller';
 import {group,metric} from './src/modular/model';
-window.settings={...defaults,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:250}),metric('gpu.temp'),metric('ram.value'),metric('graph')])}};
+window.settings={...defaults,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('ram.value'),metric('graph')])}};
 window.active=true;window.calls=[];window.requests=[];
 window.SteamUIStore={WindowStore:{GamepadUIMainWindowInstance:{m_locationPathname:'/apprunning',BrowserWindow:window,CompositionStateStore:{
  AddMinimumCompositionStateRequest:(...x)=>window.requests.push(['add',...x]),
@@ -31,7 +31,7 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       const host=document.querySelector('#claw-metrics-advanced'),fps=host.querySelector('[data-fps-ink]');
       if(fps.getAttribute('aria-label')!=='59 FPS')throw Error('Missing live FPS');
       const box=fps.getBoundingClientRect();
-      if(box.width<30||box.height<20)throw Error('250% vector glyph not visible');
+      if(box.width<36||box.height<24)throw Error('300% vector glyph not visible');
       if(!host.querySelector('[aria-label="Live frametime graph"]'))throw Error('Live SVG graph missing');
       await new Promise(r=>setTimeout(r,550));
       if(!window.calls.some(x=>x[1]===999))throw Error('Lease not acknowledged');

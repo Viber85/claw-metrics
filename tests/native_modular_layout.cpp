@@ -53,6 +53,13 @@ int main(){
  nodes={root,a,b};nodes[2].token="separator";nodes[2].width=140;nodes[2].height=2;r=run();assert(near(r.boxes[2].w,140)&&near(r.boxes[2].h,2));
  nodes={root,a,b};nodes[0].children={1};nodes[1].group=true;nodes[1].scale=2;nodes[1].children={2};r=run();assert(near(r.boxes[2].h,40)); // inherited font scale
  auto rejects=[&](){try{run();return false;}catch(const std::invalid_argument&){return true;}};
+ // Precision resize: the extended 300% bound is accepted by the same
+ // production geometry code, inherited once, with explicit graph size.
+ nodes={root,a,b};nodes[0].scale=3;nodes[2].token="graph";nodes[2].width=240;nodes[2].height=80;
+ r=run();assert(near(r.boxes[1].w,60)&&near(r.boxes[1].h,30));
+ assert(near(r.boxes[2].w,240)&&near(r.boxes[2].h,80));
+ nodes[0].scale=3.01f;assert(rejects());
+ nodes={root,a,b};nodes[0].children={1};nodes[1].group=true;nodes[1].children={2};
  nodes[1].children={0};assert(rejects());
  nodes={root,a,b};nodes[0].children={1,1};assert(rejects());
  nodes={root,a,b};nodes[1].visible=false;nodes[1].children={2};assert(rejects());

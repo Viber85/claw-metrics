@@ -40,6 +40,7 @@ import {
 } from 'react-icons/fa';
 import { catalog, find, flatten, group, metric, move, parent, preset, type Layout, type Node } from './model';
 import { enableFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
+import { useResizeEditor } from './ResizeEditor';
 import { previewFontCSS } from './preview-fonts';
 import { scene } from './scene';
 import { studioCSS } from './studio-css';
@@ -167,7 +168,9 @@ export function Studio(p: StudioProps) {
   const [snap,setSnap]=useState(true);
   type Drag={id:string;pointer:number;sx:number;sy:number;raw:Box;peers:Box[];originX:number;originY:number;zoom:number;next:Layout|null;target:string};
   const drag=useRef<Drag|null>(null);
-  const draft = dragDoc || (reorder && previewOrder ? previewOrder : layout);
+  const [highlight, focusMetric] = useState('');
+  const resize=useResizeEditor({layout,id:inspect?active.id:highlight,zoom:p.zoom,preview:previewRef,enabled:!reorder&&!dragDoc&&!p.saveOpen,snap,commit:p.commit,freezeZoom:()=>fitMode(false)});
+  const draft = resize.draft || dragDoc || (reorder && previewOrder ? previewOrder : layout);
   const movePrecise=(id:string,dx:number,dy:number)=>stageOrder(nudgeFree(draft,id,dx,dy));
   const root = draft.root;
   const finishMove = (accept: boolean) => {
@@ -179,7 +182,6 @@ export function Studio(p: StudioProps) {
     stageOrder(null);
     grip('');
   }, [layout, inspect, p.saveOpen]);
-  const [highlight, focusMetric] = useState('');
   const [backdrop, changeBackdrop] = useState(0);
   const design = p.currentSlot
     ? p.styleStore.names[p.currentSlot] || 'Style ' + p.currentSlot
@@ -209,6 +211,7 @@ export function Studio(p: StudioProps) {
   };
 
   const open = (next: Panel) => {
+    if(resize.active)resize.finish(false);
     if (p.saveOpen) p.toggleSave();
     focusMetric('');
     set(next);
@@ -227,7 +230,8 @@ export function Studio(p: StudioProps) {
     grip('');
   };
   const back = () => {
-    if (p.saveOpen) p.toggleSave();
+    if(resize.active)resize.finish(false);
+    else if (p.saveOpen) p.toggleSave();
     else if (reorder) finishMove(false);
     else if (inspect) {
       focusMetric('');
@@ -313,7 +317,7 @@ export function Studio(p: StudioProps) {
     p.commit(doc);
   };
   const beginDrag=(event:React.PointerEvent<HTMLDivElement>)=>{
-    if(reorder||p.saveOpen||event.button!==0||drag.current)return;
+    if(resize.down(event)||resize.active||reorder||p.saveOpen||event.button!==0||drag.current)return;
     const target=(event.target as Element).closest<HTMLElement>('.hud-node[data-node-id]');
     if(!target)return;
     const targetId=target.dataset.nodeId!;
@@ -332,6 +336,7 @@ export function Studio(p: StudioProps) {
     event.preventDefault();event.stopPropagation();
   };
   const dragMove=(event:React.PointerEvent<HTMLDivElement>)=>{
+    if(resize.move(event))return;
     const d=drag.current;if(!d||event.pointerId!==d.pointer)return;
     const dx=event.clientX-d.sx,dy=event.clientY-d.sy;
     if(!d.next&&Math.hypot(dx,dy)<3)return;
@@ -343,6 +348,7 @@ export function Studio(p: StudioProps) {
     event.preventDefault();
   };
   const endDrag=(event:React.PointerEvent<HTMLDivElement>,accept:boolean)=>{
+    if(resize.up(event,accept))return;
     const d=drag.current;if(!d||event.pointerId!==d.pointer)return;
     drag.current=null;setDragDoc(null);setGuides({});
     if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
@@ -585,7 +591,8 @@ export function Studio(p: StudioProps) {
       className="cm-studio"
       flow-children="column"
       style={{ paddingTop: p.topSafeInset }}
-      onKeyDownCapture={p.guardTextEnter}
+      onKeyDownCapture={e=>{if(!resize.key(e))p.guardTextEnter(e)}}
+      onGamepadDirection={resize.direction}
       onKeyUpCapture={p.guardTextEnter}
       onCancelButton={(e) => {
         e.preventDefault();
@@ -595,10 +602,14 @@ export function Studio(p: StudioProps) {
       onSecondaryButton={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!p.saving && !reorder) add();
+        if(resize.mode)resize.togglePad();
+        else if (!p.saving && !reorder && !resize.active) add();
       }}
-      onSecondaryActionDescription="Add metric"
+      onSecondaryActionDescription={resize.mode?'Toggle resize / navigation':'Add metric'}
       onOptionsButton={(event) => {
+        if(resize.mode){event.preventDefault();event.stopPropagation();resize.finish(true);return}
+        if(reorder){event.preventDefault();event.stopPropagation();finishMove(true);return}
+        if(inspect&&!p.saveOpen){event.preventDefault();event.stopPropagation();resize.open(active.id);return}
         if (
           !p.saveOpen &&
           (inspect ? active.children.length > 0 : panel === 'metrics' || panel === 'layout')
@@ -613,7 +624,7 @@ export function Studio(p: StudioProps) {
       <style>{previewFontCSS}</style>
       <style>{studioCSS}</style>
       <Focusable className="cm-top" flow-children="row">
-        <DialogButton onClick={p.close} aria-label="Close editor">
+        <DialogButton disabled={resize.active} onClick={p.close} aria-label="Close editor">
           <FiArrowLeft />
         </DialogButton>
         <strong>Overlay editor</strong>
@@ -625,13 +636,13 @@ export function Studio(p: StudioProps) {
         )}
         <span className="cm-fill" />
         <DialogButton
-          disabled={p.saving || !!reorder}
+          disabled={p.saving || !!reorder || resize.active}
           onClick={() => open(panel === 'library' && !inspect ? 'metrics' : 'library')}
         >
           <FiFolder /> My overlays <FiChevronDown />
         </DialogButton>
         <DialogButton
-          disabled={p.saving || !!reorder}
+          disabled={p.saving || !!reorder || resize.active}
           onClick={() => open(panel === 'new' && !inspect ? 'metrics' : 'new')}
         >
           <FiPlus /> New
@@ -650,7 +661,7 @@ export function Studio(p: StudioProps) {
                   {p.saveOpen ? (
                     p.saveForm
                   ) : inspect ? (
-                    <>
+                    resize.mode ? resize.fields : <>
                       {active.kind === 'group' && (
                         <>
                           {(find(root, active.id) ?? active).children.map((n) => row(n))}
@@ -662,6 +673,8 @@ export function Studio(p: StudioProps) {
                           Parent · {p.owner.name}
                         </DialogButton>
                       )}
+                      <DialogButton disabled={!active.visible} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>
+                      <small>Drag corners for proportional scale or sides for box resizing.</small>
                       {p.elementFields}
                       {active.token.endsWith('.label') && active.kind === 'metric' && (
                         <TextField
@@ -763,11 +776,11 @@ export function Studio(p: StudioProps) {
             >
               {scenes[backdrop]} <FiRotateCw />
             </DialogButton>
-            <DialogButton aria-label="Zoom out" disabled={p.zoom <= 0.1} onClick={() => zoom(-0.1)}>
+            <DialogButton aria-label="Zoom out" disabled={resize.active || p.zoom <= 0.1} onClick={() => zoom(-0.1)}>
               <FiMinus />
             </DialogButton>
             <output>{Math.round(p.zoom * 100)}%</output>
-            <DialogButton aria-label="Zoom in" disabled={p.zoom >= 3} onClick={() => zoom(0.1)}>
+            <DialogButton aria-label="Zoom in" disabled={resize.active || p.zoom >= 3} onClick={() => zoom(0.1)}>
               <FiPlus />
             </DialogButton>
           </Focusable>
@@ -778,22 +791,27 @@ export function Studio(p: StudioProps) {
             onPointerMoveCapture={dragMove}
             onPointerUpCapture={e=>endDrag(e,true)}
             onPointerCancelCapture={e=>endDrag(e,false)}
+            onLostPointerCapture={e=>endDrag(e,false)}
             data-scene={scenes[backdrop]}
             data-free-root={!!draft.root.free}
             style={{ backgroundImage: backdrop === 0 && !draft.root.free ? 'url(' + scene + ')' : undefined, '--cm-game-bg': backdrop===0?'url('+scene+')':undefined } as React.CSSProperties}
           >
-            {p.preview(drag.current?.id || reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
+            {p.preview(resize.active?resize.id:drag.current?.id || reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
+            {resize.chrome}
+            {resize.guides.x!==undefined&&<span className="cm-guide cm-guide-x" style={{left:resize.guides.x}}/>}
+            {resize.guides.y!==undefined&&<span className="cm-guide cm-guide-y" style={{top:resize.guides.y}}/>}
             {guides.x!==undefined&&<span className="cm-guide cm-guide-x" style={{left:guides.x}}/>}
             {guides.y!==undefined&&<span className="cm-guide cm-guide-y" style={{top:guides.y}}/>}
           </div>
           <Focusable flow-children="row" className="cm-preview-foot">
-            <DialogButton disabled={!p.canUndo || !!reorder} onClick={p.undo}>
+            <DialogButton disabled={!p.canUndo || !!reorder || resize.active} onClick={p.undo}>
               <FiRotateCcw /> Undo
             </DialogButton>
-            <DialogButton disabled={!p.canRedo || !!reorder} onClick={p.redo}>
+            <DialogButton disabled={!p.canRedo || !!reorder || resize.active} onClick={p.redo}>
               <FiRotateCw /> Redo
             </DialogButton>
             <DialogButton
+              disabled={resize.active}
               onClick={() => {
                 fitMode(true);
                 p.setZoom(fitZoom);
@@ -807,24 +825,24 @@ export function Studio(p: StudioProps) {
       {p.error && <div role="alert">{p.error}</div>}
       <Focusable flow-children="row" className="cm-footer">
         <span>
-          <b>A</b> {reorder ? 'Confirm' : 'Edit'}
+          <b>A</b> {reorder?'Confirm':resize.mode?'Select':'Edit'}
         </span>
         <DialogButton onClick={back}>
-          <b>B</b> {reorder ? 'Cancel' : 'Back'}
+          <b>B</b> {reorder || resize.mode ? 'Cancel' : 'Back'}
         </DialogButton>
-        <DialogButton onClick={add} disabled={p.saving || !!reorder}>
-          <b>X</b> Add metric
+        <DialogButton onClick={resize.mode?resize.togglePad:add} disabled={p.saving || !!reorder}>
+          <b>X</b> {resize.mode?(resize.padMode?'Navigate':'Resize'):'Add metric'}
         </DialogButton>
-        {(inspect ? active.children.length > 0 : panel === 'metrics' || panel === 'layout') &&
+        {(inspect || panel === 'metrics' || panel === 'layout') &&
           !p.saveOpen &&
           root.children.length > 0 && (
-            <DialogButton onClick={moveFocus}>
-              <b>Y</b> {reorder ? 'Done' : 'Move'}
+            <DialogButton onClick={()=>resize.mode?resize.finish(true):reorder?finishMove(true):inspect?resize.open(active.id):moveFocus()}>
+              <b>Y</b> {resize.mode||reorder?'Done':inspect?'Scale':'Move'}
             </DialogButton>
           )}
         <DialogButton
           className="cm-save"
-          disabled={p.saving || !!reorder}
+          disabled={p.saving || !!reorder || resize.active}
           onClick={() => {
             Inspect(false);
             set('metrics');
@@ -833,7 +851,7 @@ export function Studio(p: StudioProps) {
         >
           Save style
         </DialogButton>
-        <DialogButton className="cm-apply" disabled={p.saving || !!reorder} onClick={p.apply}>
+        <DialogButton className="cm-apply" disabled={p.saving || !!reorder || resize.active} onClick={p.apply}>
           <FiCheck /> Apply layout
         </DialogButton>
       </Focusable>

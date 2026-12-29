@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.4.3 ZIP
+name: Build Claw Metrics v0.4.4 ZIP
 on:
   push:
-    branches: [test/advanced-043]
+    branches: [test/resize-044]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.3-fullscreen-editor
+  group: claw-metrics-v0.4.4-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -73,6 +73,8 @@ jobs:
           node tests/fullscreen_editor.test.cjs
           node tests/fullscreen_editor.test.cjs "$(command -v google-chrome)"
           node tests/free_layout.test.mjs
+          node tests/resize.test.mjs
+          node tests/resize_editor.test.cjs "$(command -v google-chrome)"
           node tests/advanced_overlay.test.cjs
           node tests/advanced_overlay.test.cjs "$(command -v google-chrome)"
           node tests/overlay_design.test.mjs
@@ -354,7 +356,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.3.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.4.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -373,28 +375,28 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.3', package['version']
+              assert package['version'] == '0.4.4', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.3
-          path: ClawMetrics-v0.4.3.zip
+          name: ClawMetrics-v0.4.4
+          path: ClawMetrics-v0.4.4.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Adds experimental Advanced HTML/SVG live overlay using Steam notification composition and the same modular editor/layouts. Native remains the default and automatic fallback. Existing launch command supplies real telemetry through a bounded local socket. Native only stops drawing while the Advanced frontend is alive. Actual SteamOS composition and device performance need handheld verification.
+          Adds direct resize handles for readings and groups in the Overlay Editor. Corners scale proportionally; side handles resize box dimensions while keeping glyphs proportional. Inspector Scale provides width, height, percentage, and controller fine adjustment; X toggles D-pad editing/navigation, Y confirms and B cancels. Free-layout resizing snaps to peer edges and preserves the opposite edge where layout bounds permit. A gesture is one undo step. Existing layouts and both renderers share the same validated document format.
 
-          Simulated preview readings and automated native/browser tests do not replace physical handheld verification. Restart the game after updating to load the new renderer.
+          Automated tests check the editor, native geometry, Vulkan transport and the Advanced browser renderer. Physical controller and performance testing on the handheld remains to be done.
           EOF
-          gh release create v0.4.3 ClawMetrics-v0.4.3.zip \
+          gh release create v0.4.4 ClawMetrics-v0.4.4.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.3 – Advanced HTML/SVG beta" \
+            --title "Claw Metrics v0.4.4 – Precision scaling" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.3.zip ClawMetrics-v0.2.4-test.133.zip
-          gh release create v0.2.4-test.133 ClawMetrics-v0.2.4-test.133.zip \
+          cp ClawMetrics-v0.4.4.zip ClawMetrics-v0.2.4-test.134.zip
+          gh release create v0.2.4-test.134 ClawMetrics-v0.2.4-test.134.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.3 – Update from older test builds" \
+            --title "Claw Metrics v0.4.4 – Update from older test builds" \
             --notes-file release-notes.txt

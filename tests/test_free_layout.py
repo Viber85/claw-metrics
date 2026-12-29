@@ -26,3 +26,15 @@ class FreeLayoutTests(unittest.TestCase):
             with self.assertRaises(ValueError):claw_modular.validate_layout(d)
         d=copy.deepcopy(self.layout);d['root']['free']='yes'
         with self.assertRaises(ValueError):claw_modular.validate_layout(d)
+
+    def test_precision_scale_transport(self):
+        d=copy.deepcopy(self.layout)
+        d['root']['free']=True
+        d['root']['scale']=300
+        d['root']['children'][0].update(freeX=120,freeY=80,scale=150)
+        actual=claw_modular.validate_layout(d)
+        self.assertEqual(actual['root']['scale'],300)
+        self.assertEqual(main.normalize({'modular_layout':actual})['modular_layout'],actual)
+        self.assertTrue(claw_modular.encode_native(actual).startswith('CLAW_MODULAR_V8\n'))
+        d['root']['scale']=301
+        with self.assertRaises(ValueError):claw_modular.validate_layout(d)

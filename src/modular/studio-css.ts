@@ -96,4 +96,20 @@ export const studioCSS=`
 @media(hover:hover){.cm-studio button:enabled:hover:not(.cm-apply){background:var(--control)!important}}
 @media(max-height:740px){.cm-top,.cm-footer,.cm-preview-head,.cm-preview-foot{padding-block:.32em}}
 @media(max-width:980px){.cm-studio{--unit:14px}.cm-scroll{flex-basis:37%}.cm-top,.cm-footer{gap:6px}.cm-preview-head small{display:none}.cm-title{font-size:1em}.cm-studio .cm-footer button{padding-inline:.35em!important}}
+
+/* Transform chrome lives in editor pixels, not in the saved HUD or zoom. */
+.cm-resize-selection{position:absolute;z-index:6;pointer-events:none;outline:1px solid #aeb8ff;outline-offset:0}
+.cm-resize-handle{position:absolute;width:32px;height:32px;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);display:grid;place-items:center}
+.cm-resize-handle:after{content:'';display:block;width:9px;height:9px;background:#d6dcff;border:1px solid #111424;border-radius:2px;box-shadow:0 0 0 1px #929dff}
+.cm-resize-nw{left:min(0px,calc(50% - 34px));top:min(0px,calc(50% - 34px));cursor:nwse-resize}
+.cm-resize-ne{left:max(100%,calc(50% + 34px));top:min(0px,calc(50% - 34px));cursor:nesw-resize}
+.cm-resize-sw{left:min(0px,calc(50% - 34px));top:max(100%,calc(50% + 34px));cursor:nesw-resize}
+.cm-resize-se{left:max(100%,calc(50% + 34px));top:max(100%,calc(50% + 34px));cursor:nwse-resize}
+.cm-resize-n{left:50%;top:min(0px,calc(50% - 34px));cursor:ns-resize}
+.cm-resize-s{left:50%;top:max(100%,calc(50% + 34px));cursor:ns-resize}
+.cm-resize-w{left:min(0px,calc(50% - 34px));top:50%;cursor:ew-resize}
+.cm-resize-e{left:max(100%,calc(50% + 34px));top:50%;cursor:ew-resize}
+.cm-resize-size{position:absolute;top:calc(100% + 24px);left:0;padding:2px 6px;border-radius:3px;background:#171c31;color:#f0f3ff;font:600 11px/1.4 sans-serif;white-space:nowrap;pointer-events:none}
+.cm-transform{display:flex;flex-direction:column;gap:.55em}
+.cm-transform input{width:7em}
 `;

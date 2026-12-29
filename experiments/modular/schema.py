@@ -41,7 +41,7 @@ def validate_layout(value):
         out = {k: v[k] for k in ('id', 'kind', 'name', 'visible', 'axis', 'align', 'outline')}
         out['selfAlign'] = v.get('selfAlign', 'auto')
         out['token'] = v['token'] if v['kind'] == 'metric' else 'fps.value'
-        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 250), ('opacity', 0, 100), ('width', ({'graph': 0, 'graph.framegen': 0, 'separator': 4}.get(v['token'], 40) if v['kind'] == 'metric' else 40), 1000), ('height', 1 if v['token'] == 'separator' else 16, 240)):
+        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 300), ('opacity', 0, 100), ('width', ({'graph': 0, 'graph.framegen': 0, 'separator': 4}.get(v['token'], 40) if v['kind'] == 'metric' else 40), 1000), ('height', 1 if v['token'] == 'separator' else 16, 240)):
             out[key] = number(v.get(key, 0) if key == 'padding' and v['kind'] == 'group' else v.get(key), low, high)
         # Legacy scalar padding remains readable; explicit X/Y padding defaults to zero.
         out['padding'] = 0

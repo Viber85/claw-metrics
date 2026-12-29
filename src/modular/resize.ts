@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Resize the saved geometry, not a raster or CSS transform. The same v1
+// document continues to be rendered by both Native and Advanced.
+import {MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE,find,flatten,isGraph,parent,type Layout,type Node} from './model';
+import type {Box} from './free-layout';
+
+export type Handle='nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w';
+export const handles:Handle[]=['nw','n','ne','e','se','s','sw','w'];
+export type Boxes=Record<string,Box>;
+export type ResizeFactors={x:number;y:number};
+const bounded=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(value)));
+const factor=(v:number)=>Number.isFinite(v)?Math.max(.05,Math.min(10,v)):1;
+const graphical=(n:Node)=>n.kind==='metric'&&(isGraph(n.token)||n.token==='separator');
+const text=(n:Node)=>n.kind==='metric'&&!graphical(n);
+const hasText=(n:Node)=>flatten(n).some(text);
+const nearly=(a:number,b:number)=>Math.abs(a-b)<.00001;
+const sides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
+const pad=(n:Node|Layout,i:number)=>n[sides[i]]??(i<2?n.paddingX:n.paddingY)??0;
+const scaled=(v:number,x:number,min:number,max:number)=>bounded(v*x,min,max);
+export function handleFactors(box:Box,handle:Handle,dx:number,dy:number):ResizeFactors{
+ if(box.width<=0||box.height<=0)return {x:1,y:1};
+ const hx=handle.includes('e')?1:handle.includes('w')?-1:0;
+ const hy=handle.includes('s')?1:handle.includes('n')?-1:0;
+ const x=1+hx*dx/box.width,y=1+hy*dy/box.height;
+ // Orthogonal projection onto the original aspect ratio. This also makes
+ // diagonal touch drags stable for extremely wide or short elements.
+ if(hx&&hy){const k=factor((x*box.width**2+y*box.height**2)/(box.width**2+box.height**2));return {x:k,y:k}}
+ return {x:factor(x),y:factor(y)};
+}
+export function dimensionFactors(box:Box,width:number|undefined,height:number|undefined,locked:boolean):ResizeFactors{
+ const x=width===undefined?1:factor(width/Math.max(1,box.width));
+ const y=height===undefined?1:factor(height/Math.max(1,box.height));
+ if(locked){const k=width!==undefined?x:y;return {x:k,y:k}}
+ return {x,y};
+}
+// Snap the moving edge, not the original element origin. Use real preview
+// positions, including nested groups, and a screen-space tolerance.
+export function snapResize(box:Box,handle:Handle,dx:number,dy:number,peers:Box[],threshold=6){
+ const edge=(axis:'x'|'y',v:number)=>{
+  const dim=axis==='x'?'width':'height';
+  let best=threshold+1,guide:number|undefined;
+  for(const p of peers)for(const e of [p[axis],p[axis]+p[dim]/2,p[axis]+p[dim]]){
+   const d=Math.abs(e-v);if(d<=threshold&&d<best){best=d;guide=e}
+  }
+  return guide;
+ };
+ const hx=handle.includes('e')?1:handle.includes('w')?-1:0;
+ const hy=handle.includes('s')?1:handle.includes('n')?-1:0;
+ const ex=box.x+(hx>0?box.width:0),ey=box.y+(hy>0?box.height:0);
+ let gx=hx?edge('x',ex+dx):undefined,gy=hy?edge('y',ey+dy):undefined;
+ if(hx&&hy){
+  // A locked corner can satisfy only one independent constraint. Prefer
+  // the closer edge and project onto the original ratio exactly.
+  if(gx!==undefined&&gy!==undefined){if(Math.abs(gx-ex-dx)<=Math.abs(gy-ey-dy))gy=undefined;else gx=undefined}
+  if(gx!==undefined){const k=(gx-ex)*hx/box.width;dx=gx-ex;dy=k*box.height*hy}
+  else if(gy!==undefined){const k=(gy-ey)*hy/box.height;dy=gy-ey;dx=k*box.width*hx}
+ }else{if(gx!==undefined)dx=gx-ex;if(gy!==undefined)dy=gy-ey}
+ return {dx,dy,guideX:gx,guideY:gy};
+}
+export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxes:Boxes={}):Layout{
+ const original=find(layout.root,id);
+ if(!original||!original.visible)return layout;
+ let x=factor(factors.x),y=factor(factors.y);
+ const proportional=nearly(x,y);
+ // A font is always uniformly scaled. Keep the existing transport's
+ // validated 50–300% per-node range; nested group scaling still works.
+ if(hasText(original)){
+  y=Math.max(MIN_ELEMENT_SCALE/original.scale,Math.min(MAX_ELEMENT_SCALE/original.scale,y));
+  if(proportional)x=y;
+ }
+ if(proportional){
+  let low=.05,high=10;
+  const bound=(value:number|undefined,min:number,max:number)=>{if(value!==undefined&&value>0){low=Math.max(low,min/value);high=Math.min(high,max/value)}};
+  if(hasText(original))bound(original.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE);
+  for(const n of flatten(original)){
+   const insets=n.id===layout.root.id?layout:n;
+   for(let i=0;i<4;i++)bound(pad(insets,i),0,160);
+   if(n.id!==id){bound(n.freeX,0,2000);bound(n.freeY,0,2000)}
+   if(n.kind==='group')bound(n.gap,0,240);
+   else if(graphical(n)){
+    if(n.width!==0)bound(n.width,isGraph(n.token)?1:4,1000);
+    else if(n.id===id||parent(layout.root,n.id)?.free)bound(Math.max(1,(boxes[n.id]?.width??180)-pad(n,0)-pad(n,1)),1,1000);
+    bound(n.height,isGraph(n.token)?16:1,240);
+   }else bound(n.minWidth,0,240);
+  }
+  x=y=Math.max(low,Math.min(high,y));
+ }
+ if(nearly(x,1)&&nearly(y,1))return layout;
+ const next=structuredClone(layout),selected=find(next.root,id)!;
+ const uniform=proportional;
+ const walk=(n:Node,source:Node,isSelected:boolean)=>{
+  if(isSelected&&hasText(source)&&!nearly(y,1))n.scale=scaled(source.scale,y,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE);
+  if(!isSelected){
+   if(source.freeX!==undefined&&!nearly(x,1))n.freeX=scaled(source.freeX,x,0,2000);
+   if(source.freeY!==undefined&&!nearly(y,1))n.freeY=scaled(source.freeY,y,0,2000);
+  }
+  const insets=n.id===next.root.id?next:n;
+  const old=source.id===layout.root.id?layout:source;
+  for(let i=0;i<4;i++){const f=i<2?x:y,k=sides[i];if(!nearly(f,1)&&old[k]!==undefined)insets[k]=scaled(old[k]!,f,0,160)}
+  for(const [k,f] of [['paddingX',x],['paddingY',y]] as const)if(old[k]!==undefined&&!nearly(f,1))insets[k]=scaled(old[k]!,f,0,160);
+  if(source.kind==='group'){
+   const f=source.axis==='row'?x:y;
+   if(!nearly(f,1))n.gap=scaled(source.gap,f,0,240);
+   source.children.forEach((c,i)=>walk(n.children[i],c,false));
+  }else if(graphical(source)){
+   const graph=isGraph(source.token),vertical=!graph&&source.axis==='column';
+   const wx=vertical?y:x,hy=vertical?x:y;
+   if(!nearly(wx,1)){
+    if(source.width===0&&graph){
+     // Preserve a structured group's auto-size behavior when resizing the
+     // group. Directly dragging an auto-sized graph creates an explicit width.
+     if(isSelected||parent(layout.root,source.id)?.free){
+      const measured=boxes[source.id]?.width;
+      n.width=scaled(measured?Math.max(1,measured-pad(old,0)-pad(old,1)):180,wx,1,1000);
+     }
+    }else n.width=scaled(source.width,wx,graph?1:4,1000);
+   }
+   if(!nearly(hy,1))n.height=scaled(source.height,hy,graph?16:1,240);
+  }else if(text(source)){
+   if(uniform){
+    if(source.minWidth!==undefined&&!nearly(x,1))n.minWidth=scaled(source.minWidth,x,0,240);
+   }else{
+    // Side handles resize the reading BOX, never stretch type. Width can
+    // be enlarged through minimum width/padding; it cannot squeeze glyphs.
+    const b=boxes[source.id];
+    const canMin=source.token!=='tdp.value';
+    if(b&&(!nearly(x,1)||!nearly(y,1))){
+     const desired=Math.max(0,b.width*x-pad(insets,0)-pad(insets,1));
+     if(canMin)n.minWidth=bounded(desired,0,240);
+     // Keep the 240px minimum-width limit; additional box width is padding.
+     const natural=Math.max(0,b.width-pad(old,0)-pad(old,1))*y;
+     const extra=Math.max(0,desired-Math.max(natural,canMin?n.minWidth??0:0));
+     if(extra>0)insets.paddingRight=bounded(pad(insets,1)+extra,0,160);
+    }else if(canMin&&source.minWidth!==undefined&&!nearly(x,1))n.minWidth=scaled(source.minWidth,x,0,240);
+   }
+  }
+  const visual=Math.min(x,y);
+  if(source.cornerRadius!==undefined&&!nearly(visual,1))n.cornerRadius=scaled(source.cornerRadius,visual,0,1000);
+  if(source.outlineWidth!==undefined&&!nearly(visual,1))n.outlineWidth=scaled(source.outlineWidth,visual,0,12);
+ };
+ walk(selected,original,true);
+ return next;
+}
+// In Free Layout the opposite edge stays fixed when dragging west/north.
+// Structured groups retain their normal flow and alignment instead.
+export function anchorResize(doc:Layout,base:Layout,id:string,handle:Handle,before:Box,after:Box):Layout{
+ const n=find(doc.root,id),start=find(base.root,id),owner=parent(base.root,id);
+ if(!n||!start||!owner?.free)return doc;
+ const x=handle.includes('w')?bounded((start.freeX??0)+before.width-after.width,0,2000):(start.freeX??0);
+ const y=handle.includes('n')?bounded((start.freeY??0)+before.height-after.height,0,2000):(start.freeY??0);
+ if(x===(n.freeX??0)&&y===(n.freeY??0))return doc;
+ const next=structuredClone(doc),changed=find(next.root,id)!;changed.freeX=x;changed.freeY=y;return next;
+}
