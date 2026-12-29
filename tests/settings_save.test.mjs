@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const settings = {};
 const calls = [];
-let nextWrite;
+let nextWrite,editorWrite;
 const runtime = { setTimeout, clearTimeout };
 function load(source, imports = {}) {
   const module = {exports:{}};
@@ -20,7 +20,7 @@ function load(source, imports = {}) {
 
 const {useClawController, defaults} = load(readFileSync('src/controller.tsx', 'utf8'), {
   './settings-save': load(readFileSync('src/settings-save.ts', 'utf8')),
-  './modular/editor-page': {traceEditor: (...args) => calls.push(['trace', ...args])},
+  './modular/editor-page': {pendingEditorApply:()=>editorWrite,traceEditor: (...args) => calls.push(['trace', ...args])},
   'react/jsx-runtime': {jsx: () => null},
   react: {useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
           useRef: current => ({current}), useEffect: () => {}},
@@ -81,3 +81,15 @@ assert.equal(await vm.updateSlider({offset_x:34}), false);
 assert.equal(await vm.updateSlider({offset_x:35}), true);
 assert.equal(settings.current.offset_x, 35);
 console.log('PASS settings saves: 20 rapid slider changes → 1 settings RPC and 3 diagnostic RPCs; order, errors and reopen tested.');
+
+// A remounted panel must not overwrite a freshly applied layout with its old snapshot.
+calls.length=0;
+let release;
+editorWrite=new Promise(resolve=>{release=resolve});
+const panel=useClawController(),loading=panel.refresh();
+await new Promise(setImmediate);
+assert.equal(calls.some(([key])=>key==='get_settings'),false);
+await vm.update({modular_enabled:true,modular_layout:{anchor:'bottom-right'}});
+release();assert.ok(await loading);
+assert.equal(panel.current.current.modular_layout.anchor,'bottom-right');
+console.log('PASS Quick Access waits for the outgoing editor before loading settings.');

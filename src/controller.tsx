@@ -13,7 +13,7 @@ import {
 import { FaDesktop, FaPalette, FaTachometerAlt, FaMicrochip, FaMemory, FaBatteryThreeQuarters, FaClock, FaBolt, FaHashtag } from "react-icons/fa";
 
 import {styleLayoutFrom, styleMetricUpdatesFrom, independentColors, styleModified, styleSlotIds, styleSnapshotFrom} from "./style-presets";
-import {traceEditor} from "./modular/editor-page";
+import {traceEditor,pendingEditorApply} from "./modular/editor-page";
 import {createSettingsSaveQueue} from "./settings-save";
 import {metricName, relatedLabel, cleanName} from "./metric-names";
 import type {SectionKey} from "./components/AccordionCard";
@@ -574,6 +574,8 @@ export function useClawController() {
       // Core settings must not depend on optional renderer diagnostics.
       // Previous Promise.all([load(),getInfo()]) disabled EVERY control if
       // getInfo failed or timed out, even when settings were fully available.
+      const applying=pendingEditorApply();
+      if(applying)await withTimeout(applying);
       await settingsWrites.flush();
       const saved=await withTimeout(load());
       if(attempt!==connectionAttempt.current)return false;

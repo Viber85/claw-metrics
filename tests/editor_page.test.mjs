@@ -59,3 +59,16 @@ routedBuilder.props.closeModal();
 assert.equal(routeLeaves[0][0],42,'closing editor retains routed navigation');
 assert.equal(routeLeaves[0].length,1,'Cancel still has no pending Apply callback');
 console.log('PASS SteamOS route-only top safe area: Builder receives 56px without changing DevLab rendering.');
+
+openEditorPage(props);
+const closingSession=currentEditorPage();
+const finish=mountEditorPage(closingSession.id);
+let done;
+leaveEditorPage(closingSession.id,()=>new Promise(resolve=>{done=resolve}));
+const barrier=module.exports.pendingEditorApply();
+assert.ok(barrier,'reserve before the route unmounts');
+finish();await new Promise(setImmediate);
+assert.equal(module.exports.pendingEditorApply(),barrier);
+done();await barrier;
+assert.equal(module.exports.pendingEditorApply(),undefined);
+console.log('PASS pending Apply survives route cleanup until the backend confirms.');
