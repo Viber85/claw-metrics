@@ -88,6 +88,26 @@ def run(args):
                 target=output/f'free-{size}-{int(units)}'
                 cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=native()))
                 if size==18 and units:raster(target.with_suffix('.json'))
+        # Icons are explicit device-pixel boxes. Verify them in the same
+        # real-browser/native comparison with inherited font scale, padding,
+        # rectangular boxes, and nested structured/free layout.
+        for free in (False,True):
+            size=18;units=True;weight='Regular'
+            doc=fixture()
+            group=doc['root']['children'][0]['children'][0]
+            icon=node('cpu-icon',token='icon.cpu')
+            icon.update(width=30,height=24,paddingLeft=3,paddingRight=8,paddingTop=2,paddingBottom=4,color='#ABCDEF')
+            group['children'].insert(0,icon)
+            doc['root']['scale']=125
+            if free:
+                doc['root']['free']=True
+                for child,x,y in zip(doc['root']['children'],[20,120,530],[30,280,450]):
+                    child.update(freeX=x,freeY=y)
+                group['free']=True
+                for child,x,y in zip(group['children'],[6,50,5],[2,4,50]):
+                    child.update(freeX=x,freeY=y)
+            target=output/f'icons-{int(free)}'
+            cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=native()))
         manifest=output/'cases.json';manifest.write_text(json.dumps(cases))
         print(f'PASS real ImGui: {len(cases)} padded CPU/GPU/RAM/VRAM cases, matching card widths, nested scale, 4 font weights and both unit modes.',flush=True)
         if not args.native_only:
