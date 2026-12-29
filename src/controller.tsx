@@ -372,7 +372,7 @@ export {ControlGroup} from "./components/ControlGroup";
 
 // Decky can remount Content after backend saves. Keep navigation state
 // outside the React instance, so saving never jumps back to Metrics.
-export let lastOpenSection: SectionKey | null = "metrics";
+export let lastOpenSection: SectionKey | null = null;
 export let lastExpandedMetric: Group | null = null;
 export let lastStyleCategory: StyleCategory | null = "global";
 // Persist expanded subcard choices across Decky remounts, just like Metrics

@@ -12,13 +12,13 @@ import {EditorPage} from "./pages/EditorPage";
 import {UiBoundary} from "./components/UiBoundary";
 import {EDITOR_PATH,disposeEditorPage,setEditorRouteAvailable,traceEditor} from "./modular/editor-page";
 import {OverlayCard} from "./pages/OverlayCard";
-import {LayoutCard} from "./pages/LayoutCard";
-import {MetricsCard} from "./pages/MetricsCard";
-import {ColorsAndFontCard} from "./pages/ColorsAndFontCard";
+import {PositionCard} from "./pages/LayoutCard";
+import {ModularEditor} from "./pages/ModularEditor";
+import {MyOverlays} from "./pages/ColorsAndFontCard";
 import {ActivationCard} from "./pages/ActivationCard";
 import {AdvancedCard} from "./pages/AdvancedCard";
 
-/** Thin Decky shell: shared CSS, connection recovery and six independent cards. */
+/** Thin Decky shell: shared CSS, connection recovery and quick access controls. */
 function Content(){
   const vm=useClawController();
   const {connecting, connectionError, ready, refresh}=vm;
@@ -295,9 +295,9 @@ function Content(){
       </PanelSection>}
       <div style={{padding: "0 7px 14px"}}>
         <OverlayCard vm={vm}/>
-        <LayoutCard vm={vm}/>
-        <MetricsCard vm={vm}/>
-        <ColorsAndFontCard vm={vm}/>
+        <ModularEditor vm={vm}/>
+        <MyOverlays vm={vm}/>
+        <PositionCard vm={vm}/>
         <ActivationCard vm={vm}/>
         <AdvancedCard vm={vm}/>
       </div>

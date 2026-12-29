@@ -7,7 +7,7 @@ import {
   Field,
   PanelSectionRow,
 } from "@decky/ui";
-import { FaPalette, FaChevronRight, FaPlay, FaDownload, FaPen } from "react-icons/fa";
+import { FaPalette, FaChevronRight, FaPlay, FaPen } from "react-icons/fa";
 
 import * as Core from "../controller";
 import {styleSlotIds} from "../style-presets";
@@ -19,8 +19,6 @@ const { GamepadGrid, tokenGroups, weightLabel, styleTabs, defaultColors, colorRo
 /** Standalone colors presentation; all mutable state is owned by the Decky controller. */
 export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
   const { settings, info, openSection, styleCategory, toggleSection, ready, current, update, named, tokenTitle, styleTitle, renameStyle, confirmAction, loadedPreset, presetDirty, chooseStyleCategory, cycleTokenWeight, openTokenColorPicker, resetTokenColor, savePreset, addPreset, deletePreset, loadPreset, paletteLabel, openColorPicker, toggle } = vm;
-  const [expandedStyle,setExpandedStyle]=useState<string|null>(settings.active_style);
-  const savedSlots=styleSlotIds.filter(slot=>Boolean(settings.style_presets?.[slot]));
   return (
 <AccordionCard id="colors" title="Colors & Font" subtitle="Palette, typography and saved styles"
           icon={<FaPalette />} open={openSection === "colors"} onToggle={() => toggleSection("colors")}>
@@ -28,51 +26,7 @@ export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
             description="Edit global appearance or individual metric elements." /></PanelSectionRow>
           <PanelSectionRow><Field label="SAVED STYLES"
             description="Save the current overlay builder layout, colors, typography and visible sensors in a style." /></PanelSectionRow>
-          <div className="loaded-style-status" role="status">
-            {loadedPreset?`Active: ${styleTitle(settings.active_style!)}${presetDirty?" · modified":""}`:"Active: none"}
-          </div>
-          <Focusable flow-children="column" className="claw-preset-list">
-            {savedSlots.map(slot=>{
-              const active=settings.active_style===slot;
-              const expanded=expandedStyle===slot;
-              return <div className="claw-preset-card" data-loaded={active} key={slot}>
-                <DialogButton className="claw-preset-heading" aria-expanded={expanded} aria-label={`${styleTitle(slot)} · ${expanded?'collapse':'expand'}`} onClick={()=>setExpandedStyle(expanded?null:slot)}>
-                  <span className="claw-preset-heading-name">{styleTitle(slot)}</span>
-                  <span className="claw-preset-heading-status">{active?(presetDirty?"Loaded · modified":"Loaded"):"Saved"}</span>
-                  <span aria-hidden="true">{expanded?'⌄':'›'}</span>
-                </DialogButton>
-                {expanded&&<>
-                <Focusable flow-children="row" className="claw-preset-actions">
-                  <DialogButton className="claw-control-button" disabled={!ready} aria-pressed={active}
-                    onClick={()=>loadPreset(slot)}
-                    style={{background:active?"#dceaff":"#196bd4",
-                      color:active?"#12325c":"#ffffff",
-                      border:"1px solid #3b78ba",borderRadius:7}}>
-                    <span className="claw-preset-label"><FaPlay aria-hidden="true" /> Load</span>
-                  </DialogButton>
-                  <DialogButton className="claw-control-button" disabled={!ready} onClick={()=>{
-                      confirmAction("Overwrite "+styleTitle(slot)+"?",
-                        "This replaces its saved overlay layout, appearance and metric selection.",
-                        ()=>savePreset(slot));
-                    }}
-                    style={{background:"#243344",border:"1px solid #43546a",
-                      borderRadius:7,color:"#ffffff"}}>
-                    <span className="claw-preset-label"><FaDownload aria-hidden="true" /> Save</span>
-                  </DialogButton>
-                </Focusable>
-                <Focusable flow-children="row" className="claw-preset-actions claw-preset-secondary"><DialogButton className="claw-control-button" disabled={!ready}
-                  onClick={()=>renameStyle(slot)} aria-label={"Rename "+styleTitle(slot)}
-                  style={{background:"#1b2838",border:"1px solid #37485c"}}>
-                  <FaPen style={{marginRight:6}}/> Rename
-                </DialogButton><DialogButton className="claw-control-button" disabled={!ready}
-                  onClick={()=>confirmAction("Delete "+styleTitle(slot)+"?","This removes the saved style. Your current overlay settings stay in place.",()=>{deletePreset(slot);setExpandedStyle(null);})}
-                  style={{background:"#302331",border:"1px solid #67465b"}}>Delete</DialogButton></Focusable>
-                </>}
-              </div>;
-            })}
-            {!savedSlots.length&&<div className="claw-preset-empty">No saved styles yet.</div>}
-            <DialogButton className="claw-preset-add" disabled={!ready||savedSlots.length>=styleSlotIds.length} onClick={()=>{const slot=styleSlotIds.find(id=>!settings.style_presets?.[id]);if(slot){addPreset();setExpandedStyle(slot)}}}>+ Add style</DialogButton>
-          </Focusable>
+          <SavedList vm={vm}/>
           <BackgroundEditor vm={vm}/>
           <PanelSectionRow><Field label="APPEARANCE EDITOR" description="Select a metric to customize its colors and typography." /></PanelSectionRow>
           <Focusable flow-children="column" className="claw-style-rows">
@@ -200,4 +154,52 @@ export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
           </Focusable>
         </AccordionCard>
   );
+}
+
+export function MyOverlays({vm}:{vm:Core.ClawController}){
+ return <AccordionCard id="colors" title="My Overlays" subtitle="Load, rename or delete saved designs" icon={<FaPalette/>}
+   open={vm.openSection==="colors"} onToggle={()=>vm.toggleSection("colors")}>
+    <SavedList vm={vm}/>
+ </AccordionCard>
+}
+function SavedList({vm}:{vm:Core.ClawController}){
+ const {settings,loadedPreset,styleTitle,presetDirty,ready,loadPreset,renameStyle,confirmAction,deletePreset}=vm;
+  const [expandedStyle,setExpandedStyle]=useState<string|null>(settings.active_style);
+  const savedSlots=styleSlotIds.filter(slot=>Boolean(settings.style_presets?.[slot]));
+ return <>
+          <div className="loaded-style-status" role="status">
+            {loadedPreset?`Active: ${styleTitle(settings.active_style!)}${presetDirty?" · modified":""}`:"Active: none"}
+          </div>
+          <Focusable flow-children="column" className="claw-preset-list">
+            {savedSlots.map(slot=>{
+              const active=settings.active_style===slot;
+              const expanded=expandedStyle===slot;
+              return <div className="claw-preset-card" data-loaded={active} key={slot}>
+                <DialogButton className="claw-preset-heading" aria-expanded={expanded} aria-label={`${styleTitle(slot)} · ${expanded?'collapse':'expand'}`} onClick={()=>setExpandedStyle(expanded?null:slot)}>
+                  <span className="claw-preset-heading-name">{styleTitle(slot)}</span>
+                  <span className="claw-preset-heading-status">{active?(presetDirty?"Loaded · modified":"Loaded"):"Saved"}</span>
+                  <span aria-hidden="true">{expanded?'⌄':'›'}</span>
+                </DialogButton>
+                {expanded&&<>
+                <Focusable flow-children="row" className="claw-preset-actions">
+                  <DialogButton className="claw-control-button" disabled={!ready} aria-pressed={active}
+                    onClick={()=>loadPreset(slot)}
+                    style={{background:active?"#dceaff":"#196bd4",
+                      color:active?"#12325c":"#ffffff",
+                      border:"1px solid #3b78ba",borderRadius:7}}>
+                    <span className="claw-preset-label"><FaPlay aria-hidden="true" /> Load</span>
+                  </DialogButton>
+                </Focusable>
+                <Focusable flow-children="row" className="claw-preset-actions claw-preset-secondary"><DialogButton className="claw-control-button" disabled={!ready}
+                  onClick={()=>renameStyle(slot)} aria-label={"Rename "+styleTitle(slot)}
+                  style={{background:"#1b2838",border:"1px solid #37485c"}}>
+                  <FaPen style={{marginRight:6}}/> Rename
+                </DialogButton><DialogButton className="claw-control-button" disabled={!ready}
+                  onClick={()=>confirmAction("Delete "+styleTitle(slot)+"?","This removes the saved style. Your current overlay settings stay in place.",()=>{deletePreset(slot);setExpandedStyle(null);})}
+                  style={{background:"#302331",border:"1px solid #67465b"}}>Delete</DialogButton></Focusable>
+                </>}
+              </div>;
+            })}
+            {!savedSlots.length&&<div className="claw-preset-empty">No saved styles yet.</div>}
+          </Focusable></>
 }

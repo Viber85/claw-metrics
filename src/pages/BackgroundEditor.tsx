@@ -3,7 +3,14 @@ import {ButtonItem,Field,PanelSectionRow,showModal,ToggleField} from "@decky/ui"
 import {ControlGroup,OpaqueColorPicker,type ClawController,type OverlayBackground} from "../controller";
 import {LayoutSliderField} from "../components/LayoutSliderField";
 
-export function BackgroundEditor({vm}:{vm:ClawController}) {
+type BackgroundModel={
+ settings:Pick<ClawController['settings'],'background'|'opacity'>;
+ current:{current:{background:OverlayBackground}};
+ ready:boolean;info:{layout_spacing_supported:boolean}|null;
+ update:(change:{background?:OverlayBackground;opacity?:number})=>unknown;
+ updateSlider:(change:{background?:OverlayBackground;opacity?:number})=>unknown;
+};
+export function BackgroundEditor({vm,inline=false}:{vm:BackgroundModel;inline?:boolean}) {
  const [open,setOpen]=useState(false);
  const b=vm.settings.background;
  const patch=(value:Partial<OverlayBackground>, slider=false)=>{
@@ -23,7 +30,7 @@ export function BackgroundEditor({vm}:{vm:ClawController}) {
   ?`linear-gradient(${90+b.angle}deg,${b.stops.map(s=>`#${s.color} ${s.position}%`).join(",")})`
   :`radial-gradient(circle ${Math.hypot(260,64)*.5*b.radius/100}px at ${b.center_x}% ${b.center_y}%,${b.stops.map(s=>`#${s.color} ${s.position}%`).join(",")})`;
  const slider=(label:string,value:number,min:number,max:number,onChange:(n:number)=>void)=>min>=max?<Field label={label} description={String(value)}/>:<PanelSectionRow><div className="claw-background-slider claw-layout-slider"><LayoutSliderField label={label} value={value} min={min} max={max} step={1} onChange={onChange} disabled={!vm.ready}/></div></PanelSectionRow>;
- return <ControlGroup title="Background" summary="Solid color · linear or radial gradient" open={open} onToggle={()=>setOpen(!open)}>
+ const body=<>
   <div aria-label="Background preview" style={{position:"relative",height:64,borderRadius:10,overflow:"hidden",border:"1px solid #37414d",marginBottom:10,
    background:"repeating-conic-gradient(#202832 0% 25%,#10161e 0% 50%) 0 0 / 16px 16px"}}>
    <div style={{height:"100%",width:"100%",background:preview,opacity:vm.settings.opacity/100}}/>
@@ -62,5 +69,6 @@ export function BackgroundEditor({vm}:{vm:ClawController}) {
    {slider("Outline opacity (%)",b.outline_opacity,0,100,value=>patch({outline_opacity:value}))}
   </>}
   <Field label="Saved with styles" description="Background, opacity and gradient settings are stored when you save a style. Rounded corners follow Layout."/>
- </ControlGroup>;
+ </>;
+ return inline?body:<ControlGroup title="Background" summary="Solid color · linear or radial gradient" open={open} onToggle={()=>setOpen(!open)}>{body}</ControlGroup>;
 }

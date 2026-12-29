@@ -1,3 +1,16 @@
+## v0.3.0-rc.9 — Fullscreen Overlay Editor
+
+Choose **Open Editor** in Quick Access. **New** starts a template or blank draft.
+**Metrics** lets you show, hide and reorder groups, or open a group to edit its
+readings. Use **Layout** for the complete tree. Click a preview reading to edit it.
+**Save style** stores a draft without activating it. **Apply layout** activates it.
+The preview uses sample sensor values and a bundled landscape. Zoom and Fit to
+view only affect the preview. Quick Access retains **Position** for live adjustments.
+
+The previous renderer remains available internally for existing profiles until
+a draft is applied. Your existing launch command stays the same. Older updaters
+may display test.129 for this package.
+
 ## v0.3.0-rc.8 — Live editable overlay positioning
 
 The existing Layout → Position controls now work with overlays created in the

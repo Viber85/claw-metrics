@@ -43,6 +43,7 @@ runInNewContext(ts.transpileModule(readFileSync('src/pages/EditorPage.tsx','utf8
  module:routeModule,exports:routeModule.exports,
  require:name=>name==='react'?{useEffect:()=>{}}:name==='react/jsx-runtime'?{jsx:element,jsxs:element}:
  name==='@decky/ui'?{DialogButton:'button',Navigation:{NavigateBack(){}}}:
+ name==='../modular/Studio'?{Studio:'FullScreenStudio'}:
  name==='../modular/Builder'?{Builder:'MockBuilder'}:
  name==='../components/UiBoundary'?{UiBoundary:'MockBoundary'}:
  name==='../modular/editor-page'?{currentEditorPage:()=>fakeSession,leaveEditorPage:(...a)=>routeLeaves.push(a),mountEditorPage:()=>()=>{}}:
@@ -52,7 +53,7 @@ assert.equal(routeModule.exports.STEAMOS_TOP_SAFE_INSET,56);
 const route=routeModule.exports.EditorPage();
 assert.equal(route.type,'MockBoundary');
 const routedBuilder=route.props.children;
-assert.equal(routedBuilder.type,'MockBuilder');
+assert.equal(routedBuilder.type,'MockBuilder');assert.equal(routedBuilder.props.workspace,'FullScreenStudio');
 assert.equal(routedBuilder.props.topSafeInset,56,'route explicitly reserves SteamOS top status bar');
 routedBuilder.props.closeModal();
 assert.equal(routeLeaves[0][0],42,'closing editor retains routed navigation');

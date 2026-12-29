@@ -26,7 +26,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('export type HudOrientation = "horizontal" | "vertical"', SOURCE)
         self.assertIn('hud_orientation: HudOrientation', SOURCE)
         self.assertIn('hud_orientation:"horizontal"', SOURCE)
-        self.assertIn('label="Classic HUD orientation"', SOURCE)
+        self.assertIn('label="Legacy orientation"', SOURCE)
         self.assertIn('id:"vertical",label:"Vertical"', SOURCE)
         self.assertIn('aria-pressed={settings.hud_orientation===choice.id}', SOURCE)
         self.assertIn('onClick={()=>update({hud_orientation:choice.id})}', SOURCE)
@@ -56,20 +56,20 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn("const [settings, setSettings] = useState<Settings>(defaults);", controller)
         self.assertIn("const saved=await withTimeout(load());", controller)
         self.assertIn("const settingsWrites = createSettingsSaveQueue();", controller)
-        for name, section in zip(CARD_NAMES,
-                ("overlay","layout","metrics","colors","activation","advanced")):
-            content = (SRC / "pages" / f"{name}.tsx").read_text()
-            self.assertEqual(content.count("<AccordionCard id="), 1, name)
-            self.assertIn(f'<AccordionCard id="{section}"', content)
-            self.assertIn("vm:Core.ClawController", content)
+        for name in ('OverlayCard','ModularEditor','MyOverlays','PositionCard','ActivationCard','AdvancedCard'):
             self.assertIn(f"<{name} vm={{vm}}/>", entry)
+        for old in ('<LayoutCard','<MetricsCard','<ColorsAndFontCard'):
+            self.assertNotIn(old,entry)
+        self.assertNotIn('Classic HUD orientation', SOURCE)
+        self.assertIn('title="My Overlays"',SOURCE)
+        self.assertIn('title="Position"',SOURCE)
 
-
-    def test_six_gamepad_focusable_accordion_sections(self):
-        sections = ("overlay", "layout", "metrics", "colors", "activation", "advanced")
-        for key in sections:
-            self.assertIn(f'<AccordionCard id="{key}"', SOURCE)
-        self.assertEqual(SOURCE.count("<AccordionCard id="), 6)
+    def test_quick_access_and_fullscreen_sections(self):
+        studio=(SRC/'modular/Studio.tsx').read_text()
+        for title in ('Metrics','Layout','Colors & Font','Background','Position','Live preview','My overlays','Fit to view'):
+            self.assertIn(title,studio)
+        self.assertIn('onSecondaryButton',studio)
+        self.assertIn('aria-expanded',studio)
         self.assertIn('useState<SectionKey | null>(() => lastOpenSection)', SOURCE)
         self.assertIn('setOpenSection(next)', SOURCE)
         self.assertIn("<DialogButton onClick={onToggle}", SOURCE)
@@ -89,7 +89,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertNotIn("Uži red", SOURCE)
 
     def test_active_category_survives_react_remounts(self):
-        self.assertIn('lastOpenSection: SectionKey | null = "metrics"', SOURCE)
+        self.assertIn('lastOpenSection: SectionKey | null = null', SOURCE)
         self.assertIn('useState<SectionKey | null>(() => lastOpenSection)', SOURCE)
         self.assertIn('lastOpenSection = next', SOURCE)
         self.assertIn('lastExpandedMetric = key', SOURCE)
@@ -104,7 +104,7 @@ class GroupedQamTests(unittest.TestCase):
         # Exactly the same behavior as Metrics and Appearance Editor:
         # one active subcard at a time, second press collapses to null.
         for id, prefix, options in (
-            ("LayoutPanel", "Layout", ("position","size","spacing","frametime")),
+            ("LayoutPanel", "Layout", ("size","spacing","frametime")),
             ("AdvancedPanel", "Advanced", ("updates","diagnostics","backup")),
         ):
             self.assertIn(f"last{id}: {id} | null", controller)
@@ -150,7 +150,7 @@ class GroupedQamTests(unittest.TestCase):
             self.assertIn(action, SOURCE, action)
         self.assertIn('font_weight: FontWeight;', SOURCE)
         self.assertIn('styleCategory==="global"', SOURCE)
-        self.assertEqual(SOURCE.count('<AccordionCard id='), 6)
+        self.assertIn('title="My Overlays"', SOURCE)
 
     def test_devlab_latest_controls_present(self):
         for name in ("custom_labels", "RenameMetricModal", "styleLayoutFrom",
@@ -215,7 +215,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('savedSlots.map(slot=>{', SOURCE)
         self.assertIn('styleSlotIds=Array.from({length:12}', (pathlib.Path(__file__).resolve().parents[1] / 'src/style-presets.ts').read_text())
         self.assertIn('className="claw-preset-heading" aria-expanded={expanded}', SOURCE)
-        self.assertIn('onClick={()=>{const slot=styleSlotIds.find', SOURCE)
+        self.assertIn('const freeSlot=styleSlotIds.find', (SRC/'modular/Builder.tsx').read_text())
         self.assertIn('deletePreset(slot)', SOURCE)
         self.assertIn('className="claw-preset-list"', SOURCE)
         self.assertIn('className="claw-preset-actions"', SOURCE)
@@ -249,10 +249,10 @@ class GroupedQamTests(unittest.TestCase):
         self.assertNotIn('outline: 2px solid #ffffff', component)
         self.assertNotIn('border: open ? "2px solid #ffffff"', component)
 
-    def test_preset_buttons_use_visual_load_and_save_icons(self):
-        self.assertIn('FaPlay, FaDownload', SOURCE)
+    def test_qam_loads_styles_and_editor_saves_them(self):
+        self.assertIn('Save style', (SRC/'modular/Studio.tsx').read_text())
         self.assertIn('<FaPlay aria-hidden="true" /> Load', SOURCE)
-        self.assertIn('<FaDownload aria-hidden="true" /> Save', SOURCE)
+        self.assertNotIn('onClick={()=>savePreset(slot)}', SOURCE)
         self.assertIn('className="claw-preset-label"', SOURCE)
         self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr))', SOURCE)
         self.assertIn('flex: 0 0 auto;', SOURCE)
@@ -774,7 +774,8 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('className="claw-preset-list"', SOURCE)
 
     def test_ux_refresh_keeps_all_six_cards_controller_and_settings(self):
-        for title in ('Position','Size & appearance','Spacing','Frametime graph'):
+        self.assertIn('<AccordionCard id="layout" title="Position"', SOURCE)
+        for title in ('Size & appearance','Spacing','Frametime graph'):
             self.assertIn('<ControlGroup title="'+title+'"', SOURCE)
         for title in ('Updates','Diagnostics','Backup launch commands'):
             self.assertIn('<ControlGroup title="'+title+'"', SOURCE)
@@ -782,7 +783,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('visible.slice(rowIndex*3,rowIndex*3+3)', SOURCE)
         self.assertIn('aria-label={"Rename "+styleTitle(slot)}', SOURCE)
         self.assertIn('onClick={()=>renameStyle(slot)}', SOURCE)
-        self.assertIn('confirmAction("Overwrite "+styleTitle(slot)+"?"', SOURCE)
+        self.assertIn("'Overwrite style'", (SRC/'modular/Builder.tsx').read_text())
         self.assertIn('style_names: Record<string,string>', SOURCE)
         self.assertIn('onClick={()=>update({font_weight:weight})}', SOURCE)
         self.assertNotIn('font_weight:weight,token_weights:{}', SOURCE)
