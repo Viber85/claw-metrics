@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const b=await build({stdin:{contents:"export * from './src/modular/model';export * from './src/modular/free-layout';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false});
-const {group,metric,enableFree,placeFree,nudgeFree,snapFree,validate,move,duplicateElement}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const {group,metric,enableFree,placeFree,nudgeFree,snapFree,validate,move,duplicateElement,resolvePreviewScreen}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 const a=metric('fps.value'), c=metric('cpu.load'), root=group('Overlay',[a,c],{axis:'column'});
 const l={schema:'claw-modular-layout',version:1,anchor:'top-left',x:0,y:0,paddingX:10,paddingY:5,root};
 const boxes={[root.id]:{x:100,y:100,width:200,height:200},[a.id]:{x:110,y:105,width:30,height:30},[c.id]:{x:140,y:150,width:50,height:25}};
@@ -18,3 +18,10 @@ assert.equal(move(d,c.id,root.id,0).root.children[0].freeX,199);
 assert.equal(enableFree(d,root.id,{}).root.free,false);
 assert.throws(()=>validate({...d,root:{...d.root,free:'x'}}));
 console.log('PASS free layout conversion, movement, snap, layers, duplicate and validation');
+
+// SteamOS's 1×1 CEF screen is not the size of its actual viewport.
+assert.deepEqual(resolvePreviewScreen({screen:{width:1,height:1},innerWidth:1920,innerHeight:1200}),{width:1920,height:1200});
+assert.deepEqual(resolvePreviewScreen({screen:{width:1,height:800},innerWidth:1280,innerHeight:800}),{width:1280,height:800});
+assert.deepEqual(resolvePreviewScreen({screen:{width:1920,height:1200},innerWidth:1280,innerHeight:800}),{width:1920,height:1200});
+assert.deepEqual(resolvePreviewScreen({screen:{width:1,height:1},innerWidth:1,innerHeight:1}),{width:1280,height:800});
+assert.deepEqual(resolvePreviewScreen(null),{width:1280,height:800});

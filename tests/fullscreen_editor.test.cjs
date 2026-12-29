@@ -38,6 +38,54 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     ],
   });
   const assert = require('node:assert/strict');
+  // Actual Chromium geometry regression. Steam's CEF screen reports 1×1;
+  // the editor must still draw the whole virtual game screen and visible HUD.
+  if(process.argv[2]){
+    const {execFileSync}=require('node:child_process'),os=require('node:os');
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-preview-screen-'));
+    const html=path.join(dir,'editor.html');
+    const probe=async()=>{
+      const settle=()=>new Promise(r=>setTimeout(r,80));
+      const q=s=>document.querySelector(s);
+      const click=async text=>{
+        const el=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
+        if(!el||el.disabled)throw Error('Missing button: '+text);
+        el.click();await settle();
+      };
+      try{
+        for(let i=0;i<60&&!q('.cm-heading');i++)await settle();
+        await document.fonts.ready;await settle();
+        [...document.querySelectorAll('.cm-heading')].find(b=>b.textContent.includes('Layout')).click();
+        await settle();await click('Switch to Free Layout');await settle();
+        const canvas=q('.claw-builder-game-screen'),host=q('.modular-hud > .hud-group-node');
+        const cr=canvas.getBoundingClientRect(),hr=host.getBoundingClientRect();
+        const expected=innerWidth+' × '+innerHeight;
+        if(q('.cm-preview-head small').textContent!==expected)throw Error('Unexpected virtual screen size: '+q('.cm-preview-head small').textContent);
+        if(cr.width<180||cr.height<100)throw Error('Collapsed canvas '+cr.width+'x'+cr.height);
+        if(Math.abs(cr.width/cr.height-innerWidth/innerHeight)>.02)throw Error('Incorrect canvas aspect ratio');
+        const readings=[...host.querySelectorAll('.hud-metric')];
+        if(readings.length<8)throw Error('Missing readings');
+        for(const node of readings){
+          const r=node.getBoundingClientRect();
+          if(r.width<1||r.height<1||r.left<cr.left-.5||r.top<cr.top-.5||r.right>cr.right+.5||r.bottom>cr.bottom+.5)throw Error('HUD reading clipped: '+node.textContent);
+        }
+        await click('Apply layout');
+        if(!window.applied.doc.root.free)throw Error('Free layout not applied');
+        await click('Switch to Structured Layout');await click('Apply layout');
+        if(window.applied.doc.root.free)throw Error('Structured layout not restored');
+        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings';
+      }catch(e){document.body.dataset.result='FAIL '+e.message}
+    };
+    fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}});</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
+    try{
+      const browser=process.argv[2];
+      const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=12000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:10000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+      const result=dom.match(/data-result="([^"]+)"/)?.[1];
+      assert.ok(result?.startsWith('PASS'),result||'Browser geometry test did not finish');
+      console.log(result);
+    }finally{fs.rmSync(dir,{recursive:true,force:true})}
+    return;
+  }
   const { JSDOM } = require('jsdom');
   const { window } = new JSDOM('<div id="root"></div>', {
     runScripts: 'outside-only',
@@ -45,6 +93,12 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
   });
   try {
     Object.assign(window, { structuredClone, TextEncoder, TextDecoder });
+    Object.defineProperties(window.screen,{width:{value:1},height:{value:1}});
+    Object.defineProperties(window,{innerWidth:{value:1920},innerHeight:{value:1200}});
+    Object.defineProperties(window.HTMLElement.prototype,{
+      clientWidth:{configurable:true,get(){return this.classList?.contains('claw-builder-stage')?900:0}},
+      clientHeight:{configurable:true,get(){return this.classList?.contains('claw-builder-stage')?560:0}}
+    });
     window.eval(app.outputFiles[0].text);
     const settle = () => new Promise((resolve) => setTimeout(resolve, 35));
     const find = (name) =>
@@ -104,6 +158,12 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     heading.click();await settle();
     await click('Switch to Free Layout');
     assert.equal(q('.modular-hud > .hud-group-node').dataset.free,'true');
+    assert.equal(q('.cm-preview-head small').textContent,'1920 × 1200');
+    // Regression: formerly the entire game screen was one pixel wide/high.
+    const canvas=q('.claw-builder-game-screen');
+    assert.ok(parseFloat(canvas.style.width)>100);
+    assert.ok(parseFloat(canvas.style.height)>100);
+    assert.ok(Math.abs(parseFloat(canvas.style.width)/parseFloat(canvas.style.height)-1.6)<.01);
     const before=Number.parseFloat(q('.modular-hud > .hud-group-node > .hud-node').style.marginLeft);
     await click('Reorder CPU');
     const grip=find('Reorder CPU');

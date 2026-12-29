@@ -79,6 +79,7 @@ export type StudioProps = {
   setZoom: (n: number) => void;
   previewViewport: Size;
   overlaySize: Size;
+  screenSize: Size;
   saveForm: ReactNode;
   toggleSave: () => void;
   saveOpen: boolean;
@@ -190,10 +191,7 @@ export function Studio(p: StudioProps) {
     background: s.opacity + '%',
     position: anchorName(layout.anchor),
   };
-  const display =
-    typeof window !== 'undefined' && window.screen?.width
-      ? window.screen.width + ' × ' + window.screen.height
-      : '';
+  const display = p.screenSize.width + ' × ' + p.screenSize.height;
   const toggleMove = (id: string) => {
     if (reorder) {
       finishMove(true);
@@ -242,8 +240,7 @@ export function Studio(p: StudioProps) {
     if (!inspect) rootSelect();
     open('add');
   };
-  const virtualWidth=typeof window!=='undefined'&&window.screen.width>0?window.screen.width:1280;
-  const virtualHeight=typeof window!=='undefined'&&window.screen.height>0?window.screen.height:800;
+  const {width:virtualWidth,height:virtualHeight}=p.screenSize;
   const fitZoom = layout.root.free ? Math.min(1,Math.max(.01,Math.min((p.previewViewport.width-22)/virtualWidth,(p.previewViewport.height-22)/virtualHeight))) : Math.min(
     1,
     Math.max(

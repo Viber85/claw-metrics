@@ -6,7 +6,7 @@ import {LayoutSliderField} from '../components/LayoutSliderField';
 import {ModularHud,initialData} from './Hud';
 import {previewFontCSS} from './preview-fonts';
 import {isGraph,anchors,paddingSides,catalog,duplicateElement,find,flatten,group,isHorizontalLayout,metric,move,parent,placeGraphBelow,spacingAncestors,splitLegacyTdp,validate,type Layout,type Node,type FontWeight} from './model';
-import {enableFree,readFreeBoxes} from './free-layout';
+import {enableFree,readFreeBoxes,resolvePreviewScreen} from './free-layout';
 import {styleSlotIds} from '../style-presets';
 
 // UI-only safety margin; never part of the saved overlay.
@@ -22,6 +22,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
  const [layout,L]=useState(()=>validate(splitLegacyTdp(initial))),[selected,S]=useState(initial.root.id),[token,T]=useState('fps.average'),[past,P]=useState<Layout[]>([]),[future,F]=useState<Layout[]>([]),[error,E]=useState('');
  const stage=useRef<HTMLDivElement>(null),[zoom,Z]=useState(Workspace?1:.5);
  const [previewViewport,PV]=useState({width:760,height:100}),[overlaySize,OS]=useState({width:0,height:0});
+ const [screenSize,SScreen]=useState(()=>resolvePreviewScreen(typeof window!=='undefined'?window:null));
  const [structureOpen,SO]=useState(true),[collapsed,C]=useState<Set<string>>(()=>new Set(flatten(splitLegacyTdp(initial).root).filter(n=>n.kind==='group'&&n.id!==initial.root.id).map(n=>n.id)));
  const [appearance,A]=useState<BuilderAppearance>(()=>({rounding:settings.rounding??10,opacity:settings.opacity??80,graph_style:settings.graph_style??'line',unit_superscript:settings.unit_superscript??false}));
  const [appearancePast,AP]=useState<BuilderAppearance[]>([]),[appearanceFuture,AF]=useState<BuilderAppearance[]>([]);
@@ -33,10 +34,13 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
    const el=stage.current;if(!el)return;
    const read=()=>{const width=el.clientWidth,height=el.clientHeight;
      if(width>0&&height>0)PV(old=>old.width===width&&old.height===height?old:{width,height});};
-   read();
-   if(typeof ResizeObserver==='undefined')return;
-   const observer=new ResizeObserver(read);observer.observe(el);
-   return ()=>observer.disconnect();
+   const win=el.ownerDocument.defaultView;
+   const updateScreen=()=>{const next=resolvePreviewScreen(win);SScreen(old=>old.width===next.width&&old.height===next.height?old:next)};
+   read();updateScreen();
+   win?.addEventListener('resize',updateScreen);
+   if(typeof ResizeObserver==='undefined')return ()=>win?.removeEventListener('resize',updateScreen);
+   const observer=new ResizeObserver(()=>{read();updateScreen()});observer.observe(el);
+   return ()=>{observer.disconnect();win?.removeEventListener('resize',updateScreen)};
  },[]);
  useEffect(()=>{
    const node=stage.current?.querySelector<HTMLElement>('.modular-hud > .hud-group-node');
@@ -48,7 +52,6 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
    const observer=new ResizeObserver(read);observer.observe(node);
    return ()=>observer.disconnect();
  },[layout,appearance,zoom,previewViewport.width,previewViewport.height,settings.fontsize,settings.sans]);
- const screenSize={width:typeof window!=='undefined'&&window.screen.width>0?window.screen.width:1280,height:typeof window!=='undefined'&&window.screen.height>0?window.screen.height:800};
  const freeCanvas=Workspace&&layout.root.free;
  const previewContent=freeCanvas?{width:Math.max(1,screenSize.width*zoom)+2*PREVIEW_SAFE_MARGIN,height:Math.max(1,screenSize.height*zoom)+2*PREVIEW_SAFE_MARGIN}:previewCanvasSize(previewViewport,{width:overlaySize.width*zoom,height:overlaySize.height*zoom},zoom,Workspace?{
    x:layout.x*(layout.anchor.endsWith('center')?2:1),y:layout.y*(layout.anchor.startsWith('center-')?2:1)
@@ -173,7 +176,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
  const currentSlot=saved?.snapshot===snapshot()?saved.slot:unchanged?settings.active_style:null;
  if(Workspace)return <Workspace {...{dirty:!unchanged,currentSlot,layout,active,owner,choose,inspect,Inspect,commit,patch,add,appearance,patchAppearance,
    settings:{...settings,...appearance},elementFields,appearanceFields,spacingFields,positionFields,preview,
-   undo,redo,canUndo:!!past.length,canRedo:!!future.length,zoom,setZoom:Z,previewViewport,overlaySize,
+   undo,redo,canUndo:!!past.length,canRedo:!!future.length,zoom,setZoom:Z,previewViewport,overlaySize,screenSize,
    styleStore,saveForm,toggleSave,saveOpen,saving,replaceDraft,apply,close,error,topSafeInset,guardTextEnter}}/>;
  // SteamOS draws the status/navigation row over routed plugin pages. Reserve
  // its height INSIDE the fixed page box so the footer remains at its old Y.

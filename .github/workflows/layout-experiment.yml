@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.4.1 ZIP
+name: Build Claw Metrics v0.4.2 ZIP
 on:
   push:
-    branches: [test/free-layout-041]
+    branches: [test/free-layout-042]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.1-fullscreen-editor
+  group: claw-metrics-v0.4.2-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -71,6 +71,7 @@ jobs:
           node tests/modular_preview.test.mjs
           node tests/classic_layout.test.mjs
           node tests/fullscreen_editor.test.cjs
+          node tests/fullscreen_editor.test.cjs "$(command -v google-chrome)"
           node tests/free_layout.test.mjs
           node tests/overlay_design.test.mjs
           npm run build:devlab
@@ -348,7 +349,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.1.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.2.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -367,28 +368,28 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.1', package['version']
+              assert package['version'] == '0.4.2', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.1
-          path: ClawMetrics-v0.4.1.zip
+          name: ClawMetrics-v0.4.2
+          path: ClawMetrics-v0.4.2.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          GPL-3.0-only for Claw Metrics original code; existing third-party notices preserved. Free Layout lets you position metrics and groups in physical pixels, with drag, snap guides, exact X/Y, controller nudging and layer order. Structured Layout and prior saved layouts remain supported. Native V8 transport supports free placement while reading V1–V7. Uses the existing MangoHud renderer and launch command.
+          Fix blank Free Layout preview when Steam reports a 1 × 1 screen. Use the actual editor viewport or a safe 1280 × 800 fallback for preview dimensions and fit zoom. Existing layouts, settings, native V8 renderer and launch command remain unchanged.
 
           Simulated preview readings and automated native/browser tests do not replace physical handheld verification. Restart the game after updating to load the new renderer.
           EOF
-          gh release create v0.4.1 ClawMetrics-v0.4.1.zip \
+          gh release create v0.4.2 ClawMetrics-v0.4.2.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.1 – Free Layout editor" \
+            --title "Claw Metrics v0.4.2 – Free Layout preview fix" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.1.zip ClawMetrics-v0.2.4-test.131.zip
-          gh release create v0.2.4-test.131 ClawMetrics-v0.2.4-test.131.zip \
+          cp ClawMetrics-v0.4.2.zip ClawMetrics-v0.2.4-test.132.zip
+          gh release create v0.2.4-test.132 ClawMetrics-v0.2.4-test.132.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.1 – Update from older test builds" \
+            --title "Claw Metrics v0.4.2 – Update from older test builds" \
             --notes-file release-notes.txt

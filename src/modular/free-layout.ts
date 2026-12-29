@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Free positions are physical pixels relative to the parent group's content box.
 import {find,parent,type Layout,type Node} from './model';
+export type PreviewSize={width:number;height:number};
+// Steam's embedded Chromium can report screen.width/height as 1 × 1.
+// Use the editor's owning window viewport in that case, never a 1px canvas.
+// Keep the two dimensions from the same source so aspect ratio remains valid.
+export function resolvePreviewScreen(win?: Pick<Window,'screen'|'innerWidth'|'innerHeight'>|null):PreviewSize{
+ const valid=(width:number|undefined,height:number|undefined)=>Number.isFinite(width)&&Number.isFinite(height)&&width!>=320&&height!>=200;
+ const screen=win?.screen;
+ if(valid(screen?.width,screen?.height))return {width:screen!.width,height:screen!.height};
+ if(valid(win?.innerWidth,win?.innerHeight))return {width:win!.innerWidth,height:win!.innerHeight};
+ return {width:1280,height:800};
+}
 export type Box={x:number;y:number;width:number;height:number};
 export const bounded=(v:number)=>Math.max(0,Math.min(2000,Math.round(v)));
 const insets=(l:Layout,n:Node)=>{
