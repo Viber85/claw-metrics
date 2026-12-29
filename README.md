@@ -1,3 +1,18 @@
+## v0.4.0 — Graphite editor
+
+Quick Access shows the overlay switch, backend status and a schematic preview with
+sample readings. Use the three dots for JSON import/export or previous design,
+and **Position** to move an active design. **Advanced → Diagnostics** includes
+renderer checks. Launch commands are unchanged.
+
+**Open editor** shows the design alongside collapsible sections. Focus a metric
+to highlight it on the canvas. Metric icons retain their category colors. Use
+the grip or Y on a row to reorder, then Done to confirm or B to cancel. A dot
+indicates unapplied changes. Cycle through Landscape, Dark, Light and Grid for
+contrast checks. The preview background never changes the in-game background.
+Inter is bundled for the UI under the OFL (assets/INTER-OFL.txt).
+Older updaters may show test.130 for the same package.
+
 ## v0.3.0-rc.9 — Fullscreen Overlay Editor
 
 Choose **Open Editor** in Quick Access. **New** starts a template or blank draft.

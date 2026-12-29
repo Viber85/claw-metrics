@@ -21,6 +21,7 @@ const module={exports:{}};
 runInNewContext(source,{module,exports:module.exports,require:name=>{
  if(name==='react')return {useEffect:()=>{},useState:initial=>{const i=cursor++;if(!(i in state))state[i]=initial;return [state[i],next=>state[i]=typeof next==='function'?next(state[i]):next]}};
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
+ if(name==='react-icons/fi')return {FiEdit:()=>null};
  if(name==='@decky/api')return api;
  if(name==='@decky/ui')return ui;
  if(name.includes('modular/editor-page'))return {openEditorPage:props=>{page=props},editorRouteAvailable:()=>true};
@@ -36,18 +37,19 @@ function walk(value){if(!value||typeof value!=='object')return [];if(Array.isArr
 function render(){cursor=0;return walk(module.exports.ModularEditor({vm}))}
 const text=value=>Array.isArray(value)?value.map(text).join(''):value&&typeof value==='object'?text(value.props?.children):String(value??'');
 const button=label=>{const value=render().find(n=>n.type==='button'&&text(n.props.children)===label);assert(value,'Missing '+label);return value};
-assert(!button('Open Editor').props.disabled);
+assert(!button('Open editor').props.disabled);
 assert(!render().some(n=>n.type==='ToggleField'));
-button('Open Editor').props.onClick();
+button('Open editor').props.onClick();
 assert.equal(vm.settings.modular_layout,null,'opening the editor must not publish the draft');
 assert.equal(page.initial.root.axis,'row');
 const draft=structuredClone(page.initial);draft.root.gap=13;
 const appearance={rounding:12,opacity:67,graph_style:'bars',unit_superscript:true};
 page.onApply(draft,appearance,'2');assert.equal(vm.settings.modular_layout.root.gap,13);assert.equal(vm.settings.active_style,'2');
 assert.equal(vm.settings.rounding,12);assert.equal(vm.settings.opacity,67);assert.equal(vm.settings.unit_superscript,true);
-const modalCount=closeCalls;button('Open Editor').props.onClick();assert.equal(closeCalls,modalCount,'opening the editor does not close/create a modal');
+const modalCount=closeCalls;button('Open editor').props.onClick();assert.equal(closeCalls,modalCount,'opening the editor does not close/create a modal');
 assert.equal(page.initial.root.gap,13);
 const before=JSON.stringify(vm.settings.modular_layout);failImport=true;
+assert(!render().some(n=>text(n.props.children)==='Import JSON'));vm.openSection='overlay';
 button('Import JSON').props.onClick();await new Promise(setImmediate);
 assert.equal(JSON.stringify(vm.settings.modular_layout),before);
 assert(render().some(n=>n.props.role==='status'&&text(n.props.children).includes('Invalid JSON')));
@@ -66,7 +68,7 @@ assert.equal(vm.settings.modular_layout.root.gap,13,'import stays a draft until 
 assert.equal(page.initial.root.gap,doc.root.gap);assert.equal(page.settings.fontsize,24);
 page.onApply(page.initial,appearance);assert.equal(vm.settings.modular_layout.root.gap,doc.root.gap);assert.equal(vm.settings.fontsize,24);
 assert(vm.settings.modular_enabled);
-button('Open Editor').props.onClick();vm.current={current:vm.settings};
+button('Open editor').props.onClick();vm.current={current:vm.settings};
 let savedStyle;
 vm.savePreset=async(slot,draft,name)=>{savedStyle={slot,draft,name};vm.current.current={...vm.settings,style_presets:{[slot]:draft},style_names:{[slot]:name}};return true};
 const beforeSaveClose=closeCalls,liveLayout=JSON.stringify(vm.settings.modular_layout);

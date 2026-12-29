@@ -1,3 +1,4 @@
+import {FiArrowUp,FiMove} from "react-icons/fi";
 import {
   ButtonItem,
   DialogButton,
@@ -229,7 +230,10 @@ export function LayoutCard({vm}:{vm:Core.ClawController}) {
 }
 
 export function PositionCard({vm}:{vm:Core.ClawController}){
- return <AccordionCard id="layout" title="Position" subtitle="8 anchors · X / Y offsets" icon={<FaThLarge />}
+ const s=vm.settings, live=s.modular_enabled&&s.modular_layout;
+ const loc=live||{anchor:s.hud_position,x:s.offset_x,y:s.offset_y};
+ const label=loc.anchor.replace('-',' ');
+ return <AccordionCard id="layout" title="Position" subtitle={label.charAt(0).toUpperCase()+label.slice(1)+' · '+loc.x+', '+loc.y} icon={<FiMove />}
    open={vm.openSection==="layout"} onToggle={()=>vm.toggleSection("layout")}>
     <PositionControls vm={vm}/>
  </AccordionCard>
@@ -273,7 +277,7 @@ function PositionControls({vm}:{vm:Core.ClawController}){
                     color:selected?"#f6fcff":"#bfd5e7",outline:"none",boxShadow:"none"}}>
                   <span style={{display:"flex",flexDirection:"column",alignItems:"center",
                     justifyContent:"center",gap:2,lineHeight:1.1,width:"100%"}}>
-                    <span aria-hidden="true" style={{fontSize:19,fontWeight:700}}>{anchor.icon}</span>
+                    <FiArrowUp aria-hidden="true" size={19} style={{transform:'rotate('+Math.atan2(anchor.column-2,2-anchor.row)+'rad)'}}/>
                     <span style={{fontSize:11.5,fontWeight:selected?700:500,
                       textAlign:"center"}}>{anchor.label}</span>
                   </span>

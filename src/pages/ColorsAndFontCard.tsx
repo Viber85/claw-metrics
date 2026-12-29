@@ -1,3 +1,4 @@
+import {FiFolder} from "react-icons/fi";
 import {BackgroundEditor} from "./BackgroundEditor";
 import { useState } from "react";
 import {
@@ -157,7 +158,7 @@ export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
 }
 
 export function MyOverlays({vm}:{vm:Core.ClawController}){
- return <AccordionCard id="colors" title="My Overlays" subtitle="Load, rename or delete saved designs" icon={<FaPalette/>}
+ return <AccordionCard id="colors" title="My overlays" subtitle={styleSlotIds.filter(id=>vm.settings.style_presets?.[id]).length+" saved"} icon={<FiFolder/>}
    open={vm.openSection==="colors"} onToggle={()=>vm.toggleSection("colors")}>
     <SavedList vm={vm}/>
  </AccordionCard>

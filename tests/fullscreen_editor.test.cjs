@@ -28,7 +28,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
           b.onLoad({ filter: /.*/, namespace: 'mock' }, (a) => ({
             contents:
               a.path === '@decky/ui'
-                ? `export * from './devlab/decky-ui';export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>, PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};`
+                ? `export * from './devlab/decky-ui';export const GamepadButton={DIR_UP:9,DIR_DOWN:10};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>, PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};`
                 : `export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};`,
             loader: 'tsx',
             resolveDir: process.cwd(),
@@ -59,7 +59,24 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     };
     for (let i = 0; i < 100 && !find('Hide CPU'); i++) await settle();
     assert.equal(window.document.querySelectorAll('.cm-heading').length, 5);
+    const q = (selector) => window.document.querySelector(selector);
+    assert.equal(window.document.querySelectorAll('.cm-name svg').length, 5);
+    assert.equal(q('.cm-title').textContent, 'Compact vertical');
+    assert.equal(q('.cm-preview').dataset.scene, 'Landscape');
+    await click('Preview background: Landscape');
+    assert.equal(q('.cm-preview').dataset.scene, 'Dark');
+    assert.ok(!q('.cm-dirty'));
+    find('CPU').focus();
+    await settle();
+    assert.match(q('.modular-hud > div > :nth-child(2)').style.outline, /solid/);
+    await click('Reorder CPU');
+    await click('Move up');
+    assert.equal(q('.cm-name').textContent, 'CPU');
+    await click('B Cancel');
+    assert.equal(q('.cm-name').textContent, 'FPS');
+    assert.ok(!q('.cm-dirty'));
     await click('Hide CPU');
+    assert.ok(q('.cm-dirty'));
     assert.ok(find('Show CPU'));
     await click('Undo');
     assert.ok(find('Hide CPU'));

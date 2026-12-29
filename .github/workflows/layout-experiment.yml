@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.3.0-rc.9 ZIP
+name: Build Claw Metrics v0.4.0 ZIP
 on:
   push:
-    branches: [test/fullscreen-editor-030-rc9]
+    branches: [test/graphite-040]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.3.0-rc.9-fullscreen-editor
+  group: claw-metrics-v0.4.0-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -340,7 +340,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.3.0-rc.9.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.0.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -348,7 +348,7 @@ jobs:
           with zipfile.ZipFile(archive) as z:
               assert z.testzip() is None
               for p in ['claw_design.py','py_modules/claw_design.py','assets/overlay-design-rules.json','claw_modular.py','py_modules/claw_modular.py','assets/modular/two-rows.json','assets/modular/graph-focus.json','assets/modular/horizontal.json','assets/modular/vertical.json','main.py','diagnostics.py','py_modules/diagnostics.py','py_modules/updates.py','py_modules/framegen_setup.py','plugin.json','dist/index.js','native64/libMangoHud.so','native32/libMangoHud.so','native64/libMangoHud_opengl.so','native64/libMangoHud_shim.so','framegen/amd_fidelityfx_framegeneration_dx12.dll','framegen/manage_bridge.py',
-                        'assets/ClawSans.ttf.gz.b64','assets/FONT-LICENSE.txt',
+                        'assets/ClawSans.ttf.gz.b64','assets/FONT-LICENSE.txt','assets/INTER-OFL.txt',
                         'assets/fonts/BarlowSemiCondensed-Light.ttf',
                         'assets/fonts/BarlowSemiCondensed-Regular.ttf',
                         'assets/fonts/BarlowSemiCondensed-SemiBold.ttf',
@@ -359,28 +359,28 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.3.0-rc.9', package['version']
+              assert package['version'] == '0.4.0', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.3.0-rc.9
-          path: ClawMetrics-v0.3.0-rc.9.zip
+          name: ClawMetrics-v0.4.0
+          path: ClawMetrics-v0.4.0.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Open Editor is now the central design workspace. Expand cards on the left while the preview stays visible on the right. Use New for templates, My overlays for saved designs, and Apply layout to publish a draft. The Quick Access Menu keeps visibility, position, saved designs, activation and diagnostics. Existing launch options are unchanged.
+          Graphite Quick Access and fullscreen editor with colored metric icons, linked row and preview focus, compact section values and a draft indicator. Change preview backgrounds without editing the overlay. Use the grip or Y on a row to move it, then confirm or cancel. Quick Access keeps Position and puts JSON and restore actions under the three dots. Steam launch commands and the native renderer are unchanged.
 
           Preview readings are simulated. Physical controller navigation and on-device rendering still need handheld verification.
           EOF
-          gh release create v0.3.0-rc.9 ClawMetrics-v0.3.0-rc.9.zip \
+          gh release create v0.4.0 ClawMetrics-v0.4.0.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.3.0-rc.9 – Fullscreen Overlay Editor" \
+            --title "Claw Metrics v0.4.0 – Graphite overlay editor" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.3.0-rc.9.zip ClawMetrics-v0.2.4-test.129.zip
-          gh release create v0.2.4-test.129 ClawMetrics-v0.2.4-test.129.zip \
+          cp ClawMetrics-v0.4.0.zip ClawMetrics-v0.2.4-test.130.zip
+          gh release create v0.2.4-test.130 ClawMetrics-v0.2.4-test.130.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.3.0-rc.9 – Update from older test builds" \
+            --title "Claw Metrics v0.4.0 – Update from older test builds" \
             --notes-file release-notes.txt

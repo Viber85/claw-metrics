@@ -1,27 +1,36 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DialogButton, DropdownItem, Focusable, ToggleField, TextField, showModal } from '@decky/ui';
+import { anchorName, designName } from './design-name';
+import { themeCSS } from '../ui-theme';
 import {
-  FaArrowLeft,
+  FiArrowLeft,
+  FiFolder,
+  FiCheck,
+  FiMaximize,
+  FiRotateCcw,
+  FiRotateCw,
+  FiEye,
+  FiEyeOff,
+  FiChevronDown,
+  FiChevronUp,
+  FiChevronRight,
+  FiPlus,
+  FiMinus,
+} from 'react-icons/fi';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  GamepadButton,
+  DialogButton,
+  DropdownItem,
+  Focusable,
+  ToggleField,
+  TextField,
+  showModal,
+} from '@decky/ui';
+import {
   FaChartBar,
-  FaFolderOpen,
-  FaPlus,
-  FaChevronRight,
-  FaChevronDown,
-  FaChevronUp,
-  FaThLarge,
-  FaPalette,
-  FaImage,
-  FaMapMarkerAlt,
   FaGripVertical,
   FaMicrochip,
   FaMemory,
   FaBatteryThreeQuarters,
-  FaEye,
-  FaEyeSlash,
-  FaUndo,
-  FaRedo,
-  FaExpand,
-  FaCheck,
   FaClock,
   FaBolt,
   FaChartLine,
@@ -58,7 +67,9 @@ export type StudioProps = {
   spacingFields: ReactNode;
   appearanceFields: ReactNode;
   positionFields: ReactNode;
-  preview: ReactNode;
+  preview: (highlight?: string, view?: Layout) => ReactNode;
+  dirty: boolean;
+  currentSlot?: string | null;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -80,12 +91,13 @@ export type StudioProps = {
 };
 type Panel = 'layout' | 'metrics' | 'colors' | 'background' | 'position' | 'new' | 'library' | 'add' | null;
 const panels = [
-  ['layout', 'Layout', 'Groups, spacing and alignment', FaThLarge],
-  ['metrics', 'Metrics', 'Displayed metrics and their order', FaChartBar],
-  ['colors', 'Colors & Font', 'Palette, typography and saved styles', FaPalette],
-  ['background', 'Background', 'Transparency, gradients and outline', FaImage],
-  ['position', 'Position', 'Anchors and X / Y offsets', FaMapMarkerAlt],
+  ['layout', 'Layout'],
+  ['metrics', 'Metrics'],
+  ['colors', 'Colors & font'],
+  ['background', 'Background'],
+  ['position', 'Position'],
 ] as const;
+const scenes = ['Landscape', 'Dark', 'Light', 'Grid'] as const;
 const icons: Record<string, [typeof FaChartBar, string]> = {
   fps: [FaChartLine, '#a4f64f'],
   cpu: [FaMicrochip, '#2ae4ff'],
@@ -145,10 +157,56 @@ export function Studio(p: StudioProps) {
     scroll = useRef<HTMLDivElement>(null);
   const [expanded, expand] = useState<Set<string>>(new Set());
   const [fit, fitMode] = useState(true);
-  const root = layout.root;
+  // Reordering is a draft within the draft. Confirming creates one undo step.
+  const [previewOrder, stageOrder] = useState<Layout | null>(null);
+  const draft = reorder && previewOrder ? previewOrder : layout;
+  const root = draft.root;
+  const finishMove = (accept: boolean) => {
+    if (accept && previewOrder) p.commit(previewOrder);
+    stageOrder(null);
+    grip('');
+  };
+  useEffect(() => {
+    stageOrder(null);
+    grip('');
+  }, [layout, inspect, p.saveOpen]);
+  const [highlight, focusMetric] = useState('');
+  const [backdrop, changeBackdrop] = useState(0);
+  const design = p.currentSlot
+    ? p.styleStore.names[p.currentSlot] || 'Style ' + p.currentSlot
+    : designName(layout);
+  const summaries = {
+    layout: root.axis === 'column' ? 'Vertical' : 'Horizontal',
+    metrics: root.children.filter((n) => n.visible).length + ' visible',
+    colors: (s.sans ? 'Barlow' : 'Claw Sans') + ' · ' + s.fontsize + ' px',
+    background: s.opacity + '%',
+    position: anchorName(layout.anchor),
+  };
+  const display =
+    typeof window !== 'undefined' && window.screen?.width
+      ? window.screen.width + ' × ' + window.screen.height
+      : '';
+  const toggleMove = (id: string) => {
+    if (reorder) {
+      finishMove(true);
+      return;
+    }
+    focusMetric(id);
+    stageOrder(null);
+    grip(id);
+  };
+  const moveFocus = () => {
+    const n =
+      (highlight && find(root, highlight)) ||
+      (inspect ? find(root, active.id)?.children[0] : root.children[0]);
+    if (n && n.id !== root.id) toggleMove(n.id);
+  };
+
   const open = (next: Panel) => {
     if (p.saveOpen) p.toggleSave();
+    focusMetric('');
     set(next);
+    stageOrder(null);
     grip('');
     Inspect(false);
   };
@@ -157,14 +215,16 @@ export function Studio(p: StudioProps) {
     Inspect(false);
   };
   const reveal = (id: string) => {
+    focusMetric('');
     choose(id);
     set('metrics');
     grip('');
   };
   const back = () => {
     if (p.saveOpen) p.toggleSave();
-    else if (reorder) grip('');
+    else if (reorder) finishMove(false);
     else if (inspect) {
+      focusMetric('');
       rootSelect();
       if (panel === 'add') set('metrics');
     } else if (panel === 'add' || panel === 'library' || panel === 'new') open('metrics');
@@ -249,7 +309,7 @@ export function Studio(p: StudioProps) {
     const container = parent(root, n.id);
     if (!container) return;
     const index = container.children.indexOf(n) + delta;
-    if (index >= 0 && index < container.children.length) p.commit(move(layout, n.id, container.id, index));
+    if (index >= 0 && index < container.children.length) stageOrder(move(draft, n.id, container.id, index));
   };
   const row = (n: Node, depth = 0, tree = false): ReactNode => {
     const category =
@@ -265,27 +325,56 @@ export function Studio(p: StudioProps) {
           className="cm-row"
           style={{ paddingLeft: Math.min(depth, 5) * 11 }}
           data-muted={!n.visible}
+          data-moving={reorder === n.id}
+          onFocusCapture={() => focusMetric(n.id)}
+          onGamepadFocus={() => focusMetric(n.id)}
+          onOptionsButton={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleMove(n.id);
+          }}
+          onOptionsActionDescription="Move"
+          onGamepadDirection={(event) => {
+            if (reorder !== n.id) return;
+            const key = event.detail.button;
+            if (key !== GamepadButton.DIR_DOWN && key !== GamepadButton.DIR_UP) return;
+            event.preventDefault();
+            event.stopPropagation();
+            shift(n, key === GamepadButton.DIR_UP ? -1 : 1);
+          }}
+          onKeyDown={(event) => {
+            if (reorder !== n.id) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              event.stopPropagation();
+              shift(n, event.key === 'ArrowUp' ? -1 : 1);
+            }
+          }}
         >
           <DialogButton
             aria-label={'Reorder ' + n.name}
             aria-pressed={reorder === n.id}
-            onClick={() => grip(reorder === n.id ? '' : n.id)}
+            onClick={() => toggleMove(n.id)}
           >
             <FaGripVertical />
           </DialogButton>
-          <DialogButton className="cm-name" onClick={() => reveal(n.id)}>
+          <DialogButton className="cm-name" onClick={() => (reorder ? finishMove(true) : reveal(n.id))}>
             <Icon style={{ color }} />
             <span>{n.name}</span>
           </DialogButton>
           <DialogButton
             aria-label={(n.visible ? 'Hide ' : 'Show ') + n.name}
-            onClick={() => stamp(n, { visible: !n.visible })}
+            onClick={() => (reorder ? finishMove(true) : stamp(n, { visible: !n.visible }))}
           >
-            {n.visible ? <FaEye /> : <FaEyeSlash />}
+            {n.visible ? <FiEye /> : <FiEyeOff />}
           </DialogButton>
           <DialogButton
             aria-label={(tree && n.kind === 'group' ? 'Expand ' : 'Edit ') + n.name}
             onClick={() => {
+              if (reorder) {
+                finishMove(true);
+                return;
+              }
               if (!tree || n.kind !== 'group') {
                 reveal(n.id);
                 return;
@@ -295,7 +384,7 @@ export function Studio(p: StudioProps) {
               expand(next);
             }}
           >
-            {spread ? <FaChevronDown /> : <FaChevronRight />}
+            {spread ? <FiChevronDown /> : <FiChevronRight />}
           </DialogButton>
         </Focusable>
         {reorder === n.id && (
@@ -309,6 +398,7 @@ export function Studio(p: StudioProps) {
             >
               Move down
             </DialogButton>
+            <DialogButton onClick={() => finishMove(true)}>Done</DialogButton>
           </Focusable>
         )}
         {spread && n.children.map((child) => row(child, depth + 1, true))}
@@ -458,32 +548,46 @@ export function Studio(p: StudioProps) {
       onSecondaryButton={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!p.saving) add();
+        if (!p.saving && !reorder) add();
       }}
       onSecondaryActionDescription="Add metric"
+      onOptionsButton={(event) => {
+        if (
+          !p.saveOpen &&
+          (inspect ? active.children.length > 0 : panel === 'metrics' || panel === 'layout')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          moveFocus();
+        }
+      }}
     >
+      <style>{themeCSS}</style>
       <style>{previewFontCSS}</style>
       <style>{studioCSS}</style>
       <Focusable className="cm-top" flow-children="row">
         <DialogButton onClick={p.close} aria-label="Close editor">
-          <FaArrowLeft />
+          <FiArrowLeft />
         </DialogButton>
-        <span className="cm-logo">
-          <FaChartBar />
+        <strong>Overlay editor</strong>
+        <span className="cm-title" title={design}>
+          {design}
         </span>
-        <strong>Claw Metrics</strong>
-        <span className="cm-title">Overlay Editor</span>
+        {p.dirty && (
+          <span className="cm-dirty" role="status" aria-label="Unapplied changes" title="Unapplied changes" />
+        )}
+        <span className="cm-fill" />
         <DialogButton
-          disabled={p.saving}
+          disabled={p.saving || !!reorder}
           onClick={() => open(panel === 'library' && !inspect ? 'metrics' : 'library')}
         >
-          <FaFolderOpen /> My overlays <FaChevronDown />
+          <FiFolder /> My overlays <FiChevronDown />
         </DialogButton>
         <DialogButton
-          disabled={p.saving}
+          disabled={p.saving || !!reorder}
           onClick={() => open(panel === 'new' && !inspect ? 'metrics' : 'new')}
         >
-          <FaPlus /> New
+          <FiPlus /> New
         </DialogButton>
       </Focusable>
       <Focusable flow-children="row" className="cm-main">
@@ -492,7 +596,7 @@ export function Studio(p: StudioProps) {
             {detail ? (
               <div className="cm-card" data-expanded="true">
                 <DialogButton className="cm-heading" onClick={back}>
-                  <FaArrowLeft />
+                  <FiArrowLeft />
                   {info}
                 </DialogButton>
                 <Focusable flow-children="column" className="cm-fields">
@@ -502,7 +606,7 @@ export function Studio(p: StudioProps) {
                     <>
                       {active.kind === 'group' && (
                         <>
-                          {active.children.map((n) => row(n))}
+                          {(find(root, active.id) ?? active).children.map((n) => row(n))}
                           <DialogButton onClick={add}>Add to group</DialogButton>
                         </>
                       )}
@@ -579,21 +683,16 @@ export function Studio(p: StudioProps) {
                 </Focusable>
               </div>
             ) : (
-              panels.map(([key, title, summary, Icon]) => (
+              panels.map(([key, title]) => (
                 <div key={key} className="cm-card" data-expanded={panel === key}>
                   <DialogButton
                     className="cm-heading"
                     aria-expanded={panel === key}
                     onClick={() => open(key === panel ? null : key)}
                   >
-                    <span className="cm-icon">
-                      <Icon />
-                    </span>
-                    <span className="cm-label">
-                      <strong>{title}</strong>
-                      <small>{summary}</small>
-                    </span>
-                    {panel === key ? <FaChevronUp /> : <FaChevronRight />}
+                    <strong>{title}</strong>
+                    <small>{summaries[key]}</small>
+                    {panel === key ? <FiChevronUp /> : <FiChevronDown />}
                   </DialogButton>
                   {panel === key && (
                     <Focusable flow-children="column" className={key === 'metrics' ? 'cm-list' : 'cm-fields'}>
@@ -607,24 +706,37 @@ export function Studio(p: StudioProps) {
         </div>
         <Focusable flow-children="column" className="cm-right">
           <Focusable flow-children="row" className="cm-preview-head">
-            <strong>Live preview</strong>
+            <strong>Preview</strong>
+            <small>{display}</small>
+            <span className="cm-fill" />
+            <DialogButton
+              className="cm-scene"
+              aria-label={'Preview background: ' + scenes[backdrop]}
+              onClick={() => changeBackdrop((backdrop + 1) % scenes.length)}
+            >
+              {scenes[backdrop]} <FiRotateCw />
+            </DialogButton>
             <DialogButton aria-label="Zoom out" disabled={p.zoom <= 0.1} onClick={() => zoom(-0.1)}>
-              <FaMinus />
+              <FiMinus />
             </DialogButton>
             <output>{Math.round(p.zoom * 100)}%</output>
             <DialogButton aria-label="Zoom in" disabled={p.zoom >= 3} onClick={() => zoom(0.1)}>
-              <FaPlus />
+              <FiPlus />
             </DialogButton>
           </Focusable>
-          <div className="cm-preview" style={{ backgroundImage: 'url(' + scene + ')' }}>
-            {p.preview}
+          <div
+            className="cm-preview"
+            data-scene={scenes[backdrop]}
+            style={{ backgroundImage: backdrop === 0 ? 'url(' + scene + ')' : undefined }}
+          >
+            {p.preview(reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
           </div>
           <Focusable flow-children="row" className="cm-preview-foot">
-            <DialogButton disabled={!p.canUndo} onClick={p.undo}>
-              <FaUndo /> Undo
+            <DialogButton disabled={!p.canUndo || !!reorder} onClick={p.undo}>
+              <FiRotateCcw /> Undo
             </DialogButton>
-            <DialogButton disabled={!p.canRedo} onClick={p.redo}>
-              <FaRedo /> Redo
+            <DialogButton disabled={!p.canRedo || !!reorder} onClick={p.redo}>
+              <FiRotateCw /> Redo
             </DialogButton>
             <DialogButton
               onClick={() => {
@@ -632,7 +744,7 @@ export function Studio(p: StudioProps) {
                 p.setZoom(fitZoom);
               }}
             >
-              <FaExpand /> Fit to view
+              <FiMaximize /> Fit to view
             </DialogButton>
           </Focusable>
         </Focusable>
@@ -640,17 +752,24 @@ export function Studio(p: StudioProps) {
       {p.error && <div role="alert">{p.error}</div>}
       <Focusable flow-children="row" className="cm-footer">
         <span>
-          <b>A</b> Select
+          <b>A</b> {reorder ? 'Confirm' : 'Edit'}
         </span>
         <DialogButton onClick={back}>
-          <b>B</b> Back
+          <b>B</b> {reorder ? 'Cancel' : 'Back'}
         </DialogButton>
-        <DialogButton onClick={add} disabled={p.saving}>
+        <DialogButton onClick={add} disabled={p.saving || !!reorder}>
           <b>X</b> Add metric
         </DialogButton>
+        {(inspect ? active.children.length > 0 : panel === 'metrics' || panel === 'layout') &&
+          !p.saveOpen &&
+          root.children.length > 0 && (
+            <DialogButton onClick={moveFocus}>
+              <b>Y</b> {reorder ? 'Done' : 'Move'}
+            </DialogButton>
+          )}
         <DialogButton
           className="cm-save"
-          disabled={p.saving}
+          disabled={p.saving || !!reorder}
           onClick={() => {
             Inspect(false);
             set('metrics');
@@ -659,8 +778,8 @@ export function Studio(p: StudioProps) {
         >
           Save style
         </DialogButton>
-        <DialogButton className="cm-apply" disabled={p.saving} onClick={p.apply}>
-          <FaCheck /> Apply layout
+        <DialogButton className="cm-apply" disabled={p.saving || !!reorder} onClick={p.apply}>
+          <FiCheck /> Apply layout
         </DialogButton>
       </Focusable>
     </Focusable>

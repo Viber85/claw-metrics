@@ -61,12 +61,12 @@ class GroupedQamTests(unittest.TestCase):
         for old in ('<LayoutCard','<MetricsCard','<ColorsAndFontCard'):
             self.assertNotIn(old,entry)
         self.assertNotIn('Classic HUD orientation', SOURCE)
-        self.assertIn('title="My Overlays"',SOURCE)
+        self.assertIn('title="My overlays"',SOURCE)
         self.assertIn('title="Position"',SOURCE)
 
     def test_quick_access_and_fullscreen_sections(self):
         studio=(SRC/'modular/Studio.tsx').read_text()
-        for title in ('Metrics','Layout','Colors & Font','Background','Position','Live preview','My overlays','Fit to view'):
+        for title in ('Metrics','Layout','Colors & font','Background','Position','Preview','My overlays','Fit to view'):
             self.assertIn(title,studio)
         self.assertIn('onSecondaryButton',studio)
         self.assertIn('aria-expanded',studio)
@@ -150,7 +150,7 @@ class GroupedQamTests(unittest.TestCase):
             self.assertIn(action, SOURCE, action)
         self.assertIn('font_weight: FontWeight;', SOURCE)
         self.assertIn('styleCategory==="global"', SOURCE)
-        self.assertIn('title="My Overlays"', SOURCE)
+        self.assertIn('title="My overlays"', SOURCE)
 
     def test_devlab_latest_controls_present(self):
         for name in ("custom_labels", "RenameMetricModal", "styleLayoutFrom",
@@ -174,8 +174,8 @@ class GroupedQamTests(unittest.TestCase):
             self.assertIn('className="claw-tiles ' + kind + '"', SOURCE)
         self.assertIn('.claw-control-button.gpfocus', SOURCE)
         self.assertIn('.claw-control-button:focus-visible', SOURCE)
-        self.assertIn('border: 2px solid #ffffff !important;', SOURCE)
-        self.assertIn('box-shadow: 0 0 0 2px #4694ff', SOURCE)
+        self.assertIn('outline-offset:-2px!important', SOURCE)
+        self.assertIn('outline: 2px solid var(--focus) !important;', SOURCE)
         for name in ("claw-style-tiles", "claw-color-tiles",
                      "claw-metric-tiles", "claw-hidden-metric-tiles",
                      "claw-weight-tiles"):
@@ -226,28 +226,15 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('function RenameStyleModal', SOURCE)
         self.assertIn('>Delete</DialogButton>', SOURCE)
 
-    def test_expanded_card_uses_blue_surface_without_white_outline(self):
-        self.assertIn("const active = open || focused;", SOURCE)
-        self.assertIn('border: active ? "1px solid #3b5678"', SOURCE)
-        self.assertIn('borderLeft: active ? "1px solid #3b5678"', SOURCE)
-        self.assertIn('background: active ? "#1b2c43" : "#121a23"', SOURCE)
-        self.assertIn('background: active ? "#243449" : "#1c2632"', SOURCE)
-        self.assertIn('open={openSection === "layout"}', SOURCE)
-        self.assertIn('open={openSection === "colors"}', SOURCE)
-        self.assertNotIn('claw-accordion-selection-ring', SOURCE)
-
-    def test_closed_controller_focus_matches_expanded_card_background(self):
-        self.assertIn('data-focused={focused ? "true" : "false"}', SOURCE)
-        self.assertIn('onFocusCapture={()=>setFocused(true)} onBlurCapture={()=>setFocused(false)}', SOURCE)
-        self.assertIn('.claw-accordion-header:focus-within > button', SOURCE)
-        self.assertIn('.claw-accordion-header:has(.gpfocus) > button', SOURCE)
-        self.assertIn('[data-section][data-focused="true"] .claw-accordion-header > button', SOURCE)
-        self.assertIn('background: #1b2c43 !important;', SOURCE)
-        self.assertIn('background: #243449 !important;', SOURCE)
-        self.assertIn('outline: none !important;', SOURCE)
-        component = SOURCE[SOURCE.index("function AccordionCard"):SOURCE.index("// Decky can remount")]
-        self.assertNotIn('outline: 2px solid #ffffff', component)
-        self.assertNotIn('border: open ? "2px solid #ffffff"', component)
+    def test_graphite_quick_access_and_focus(self):
+        for marker in ('className="cm-thumb"','className="cm-power"','aria-pressed={s.enabled}',
+                       'aria-expanded={open}', 'data-focused={focused ? "true" : "false"}',
+                       '.claw-accordion-header:focus-within > button',
+                       '.claw-accordion-header:has(.gpfocus) > button',
+                       'outline: 2px solid var(--focus) !important;', 'background:var(--control)!important'):
+            self.assertIn(marker, SOURCE)
+        self.assertNotIn('0 0 11px 2px rgba(0,200,255', SOURCE)
+        self.assertNotIn('Performance overlay · MSI Claw', SOURCE)
 
     def test_qam_loads_styles_and_editor_saves_them(self):
         self.assertIn('Save style', (SRC/'modular/Studio.tsx').read_text())
@@ -395,9 +382,9 @@ class GroupedQamTests(unittest.TestCase):
                          '.claw-hud-anchor[class*="gpfocus"]',
                          '.claw-hud-anchor:focus-within'):
             self.assertIn(selector, SOURCE)
-        self.assertIn('border: 2px solid #ffffff !important;', SOURCE)
-        self.assertIn('outline: 2px solid #4694ff !important;', SOURCE)
-        self.assertIn('box-shadow: 0 0 0 2px #4694ff', SOURCE)
+        self.assertIn('outline-offset:-2px!important', SOURCE)
+        self.assertIn('.claw-theme .cm-drawer button[aria-pressed=true]', SOURCE)
+        self.assertIn('outline: 2px solid var(--focus) !important;', SOURCE)
         self.assertIn('offset_x: 8, offset_y: 0, padding_y: 0,', SOURCE)
 
     def test_fps_scale_ink_bounds_replace_font_linebox_padding(self):

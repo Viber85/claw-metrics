@@ -1,3 +1,4 @@
+import {themeCSS} from "./ui-theme";
 import { definePlugin, routerHook } from "@decky/api";
 import {
   ButtonItem,
@@ -5,7 +6,7 @@ import {
   PanelSection,
   PanelSectionRow,
 } from "@decky/ui";
-import { FaChartLine, FaChartBar } from "react-icons/fa";
+import { FaChartLine } from "react-icons/fa";
 
 import {useClawController,readActivePdcProfileKey,setTdpGameContext} from "./controller";
 import {EditorPage} from "./pages/EditorPage";
@@ -24,7 +25,8 @@ function Content(){
   const {connecting, connectionError, ready, refresh}=vm;
 
   return (
-    <div className="claw-theme" style={{background:"#0b1016",color:"#edf0f5",minHeight:"100%"}}>
+    <div className="claw-theme" style={{minHeight:"100%"}}>
+      <style>{themeCSS}</style>
       <style>{`
         [data-section="metrics"] .metric-card:focus-within {
           border-color: #ffffff !important; box-shadow: 0 0 0 1px #ffffff;
@@ -190,96 +192,54 @@ function Content(){
           display: block; flex: 0 0 auto;
           width: 12px; height: 12px;
         }
-        /* Quiet SteamOS focus: use the open-card blue surface without a
-           white ring or double outline. Supports DOM focus and .gpfocus. */
-        [data-section] .claw-accordion-header > button,
-        [data-section] .claw-accordion-header > button:focus,
-        [data-section] .claw-accordion-header > button:focus-visible,
-        [data-section] .claw-accordion-header > button.gpfocus,
-        [data-section] .claw-accordion-header:has(.gpfocus) > button,
-        [data-section][data-focused="true"] .claw-accordion-header > button {
-          outline: none !important;
-          box-shadow: none !important;
+        .claw-theme .cm-section{border-bottom:1px solid var(--line);min-width:0}
+        .claw-theme .cm-drawer{background:var(--surface);padding:8px;overflow-wrap:anywhere}
+        .claw-theme .cm-drawer .claw-control-group,.claw-theme .claw-preset-card{background:var(--raised)!important;border-color:var(--line)!important;border-radius:6px}
+        .claw-theme .claw-preset-card[data-loaded=true]{border-color:var(--focus)!important}
+        .claw-theme .cm-drawer button,.claw-theme .cm-actions button{background:var(--control)!important;color:var(--ink)!important;border-radius:6px!important}
+        .claw-theme .cm-drawer button[aria-pressed=true]{background:#343964!important;color:white!important;border-color:var(--accent)!important}
+        .claw-theme .claw-accordion-header > button,.claw-theme button.cm-power,.claw-theme .cm-current button,.claw-theme button.cm-open{
+          appearance:none;display:flex!important;align-items:center;gap:8px;min-width:0!important;
+          width:100%!important;padding:4px!important;min-height:48px!important;margin:0!important;
+          font:500 14px/1.3 ClawInter,sans-serif!important;color:var(--ink)!important;
+          border:0!important;border-radius:6px!important;background:transparent!important;
+          text-align:left!important;box-shadow:none!important;white-space:normal!important
         }
-        [data-section] .claw-accordion-header:focus-within > button,
-        [data-section] .claw-accordion-header:has(.gpfocus) > button,
-        [data-section] .claw-accordion-header:has([class*="gpfocus"]) > button,
-        [data-section][data-focused="true"] .claw-accordion-header > button,
-        [data-section][data-selected="true"] .claw-accordion-header > button {
-          background: #1b2c43 !important;
+        .claw-theme .claw-accordion-header strong{font-weight:600;flex-shrink:0}
+        .claw-theme .claw-accordion-header small{margin-left:auto;font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+        .claw-theme .claw-accordion-header > button>svg{width:12px;color:var(--muted);flex:none}
+        .claw-theme .claw-accordion-icon{display:flex;font-size:18px;color:var(--muted);margin-right:4px}
+        .claw-theme .claw-accordion-header:focus-within .claw-accordion-icon,
+        .claw-theme .claw-accordion-header:has(.gpfocus) .claw-accordion-icon{color:var(--ink)}
+        .claw-theme .claw-accordion-header:focus-within > button,
+        .claw-theme .claw-accordion-header:has(.gpfocus) > button,
+        .claw-theme [data-section][data-focused="true"] .claw-accordion-header > button{background:var(--control)!important}
+        .claw-theme button.cm-power{min-height:72px!important;font-size:16px!important;justify-content:space-between;font-weight:600!important}
+        .cm-power small{display:block;font-size:12px;margin-top:3px;font-weight:500}
+        .cm-switch{border-radius:16px;width:40px;height:24px;flex:none;background:#44464e;padding:3px;box-sizing:border-box}
+        .cm-switch:after{display:block;content:"";background:white;border-radius:50%;width:18px;height:18px}
+        .cm-power[aria-pressed=true] .cm-switch{background:var(--accent)}
+        .cm-power[aria-pressed=true] .cm-switch:after{margin-left:auto}
+        .cm-current{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:12px 0 8px 4px;gap:4px}
+        .cm-current>div{min-width:0}
+        .cm-current small{font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:11px;color:var(--muted)}
+        .cm-current strong{display:block;font-weight:600;font-size:17px;margin-top:4px;overflow-wrap:anywhere}
+        .claw-theme .cm-current button{width:44px!important;flex:none;justify-content:center;font-size:20px!important}
+        .cm-thumb{position:relative;overflow:hidden;aspect-ratio:2/1;background:center/cover;border-radius:6px;margin-bottom:8px;pointer-events:none}
+        .cm-thumb .modular-hud{width:max-content;white-space:nowrap}
+        .claw-theme button.cm-open{justify-content:center;background:var(--accent)!important;min-height:44px!important;font-weight:600!important;margin-bottom:8px!important;color:white!important}
+        .claw-theme button:disabled{opacity:.55}
+        .claw-theme button:is(:focus,:focus-visible,.gpfocus,[class*="gpfocus"]),
+        .claw-hud-anchor:focus,.claw-hud-anchor:focus-visible,.claw-hud-anchor.gpfocus,
+        .claw-hud-anchor[class*="gpfocus"],.claw-hud-anchor:focus-within,
+        .claw-control-button.gpfocus,.claw-control-button:focus-visible{
+           outline: 2px solid var(--focus) !important;outline-offset:-2px!important;box-shadow:none!important
         }
-        [data-section] .claw-accordion-header:focus-within .claw-accordion-icon,
-        [data-section] .claw-accordion-header:has(.gpfocus) .claw-accordion-icon,
-        [data-section] .claw-accordion-header:has([class*="gpfocus"]) .claw-accordion-icon,
-        [data-section][data-focused="true"] .claw-accordion-icon,
-        [data-section][data-selected="true"] .claw-accordion-icon {
-          background: #243449 !important;
-          color: #e1e6ed !important;
-        }
-        [data-section]:has(> .claw-accordion-header:focus-within),
-        [data-section]:has(> .claw-accordion-header .gpfocus),
-        [data-section]:has(> .claw-accordion-header [class*="gpfocus"]) {
-          border-color: #3b5678 !important;
-          border-left-color: #2684ff !important;
-          box-shadow: 0 0 12px rgba(0,153,237,0.13) !important;
-        }
-        /* SteamOS controller focus can come from DOM :focus or Decky's
-           .gpfocus class. Focus must be distinct from the saved anchor. */
-        .claw-hud-anchor:focus,
-        .claw-hud-anchor:focus-visible,
-        .claw-hud-anchor.gpfocus,
-        .claw-hud-anchor[class*="gpfocus"],
-        .claw-hud-anchor:focus-within,
-        .claw-hud-anchor:has(.gpfocus),
-        .claw-hud-anchor:has([class*="gpfocus"]) {
-          background: #1f65b5 !important;
-          border: 2px solid #ffffff !important;
-          outline: 2px solid #4694ff !important;
-          outline-offset: -5px !important;
-          color: #ffffff !important;
-          box-shadow: 0 0 0 2px #4694ff, 0 0 11px 2px rgba(0,200,255,0.58) !important;
-        }
-        .claw-hud-anchor:focus span,
-        .claw-hud-anchor.gpfocus span,
-        .claw-hud-anchor[class*="gpfocus"] span { color: #ffffff !important; }
-        /* Identical focus semantics for Metrics, Colors & Font, graph styles. */
-        .claw-control-button:focus,
-        .claw-control-button:focus-visible,
-        .claw-control-button.gpfocus,
-        .claw-control-button[class*="gpfocus"],
-        .claw-control-button:focus-within,
-        .claw-control-button:has(.gpfocus),
-        .claw-control-button:has([class*="gpfocus"]) {
-          background: #1f65b5 !important;
-          border: 2px solid #ffffff !important;
-          outline: 2px solid #4694ff !important;
-          outline-offset: -5px !important;
-          color: #ffffff !important;
-          box-shadow: 0 0 0 2px #4694ff, 0 0 11px 2px rgba(0,200,255,0.58) !important;
-        }
-        .claw-control-button:focus span,
-        .claw-control-button.gpfocus span,
-        .claw-control-button[class*="gpfocus"] span { color: inherit; }
+        .claw-theme button.cm-open:focus,.claw-theme button.cm-open.gpfocus{outline-color:white!important}
+        .claw-theme [role=alert]{color:#ff9797;overflow-wrap:anywhere}
         .claw-rename-modal { max-width: 100%; overflow-wrap: anywhere; }
         .claw-rename-modal input { max-width: 100%; box-sizing: border-box; }
-        .claw-theme [data-section] .claw-accordion-icon { color:#d5dce6 !important; }
-        .claw-theme [data-section] .claw-accordion-header:focus-within .claw-accordion-icon { color:#ffffff !important; }
-        .claw-theme .claw-control-button svg { color:#d5dce6; }
-
       `}</style>
-      <PanelSection title={vm.installedVersion?`Claw Metrics · v${vm.installedVersion}`:"Claw Metrics"}>
-        <PanelSectionRow>
-          <div style={{display: "flex", alignItems: "center", gap: 12, padding: "6px 2px 10px"}}>
-            <div style={{background: "#1c2c40", border: "1px solid #315476", color: "#dbe3ee",
-              width: 38, height: 38, borderRadius: 10, display: "flex", alignItems: "center",
-              justifyContent: "center", fontSize: 22}}><FaChartBar /></div>
-            <div style={{minWidth: 0}}>
-              <div style={{fontSize: 18, fontWeight: 700, lineHeight: 1.2}}>Claw Metrics</div>
-              <div style={{fontSize: 12, color: "#aab4c1", marginTop: 3}}>Performance overlay · MSI Claw</div>
-            </div>
-          </div>
-        </PanelSectionRow>
-      </PanelSection>
       {!ready && <PanelSection title="Connection recovery">
         <PanelSectionRow>
           <Field label={connecting?"Connecting to Python backend…":"Backend not connected"}
@@ -293,7 +253,7 @@ function Content(){
           description="Restart Decky Loader from Decky Settings. Do not delete saved Claw Metrics settings."/>
         </PanelSectionRow>
       </PanelSection>}
-      <div style={{padding: "0 7px 14px"}}>
+      <div style={{padding: "0 12px 16px"}}>
         <OverlayCard vm={vm}/>
         <ModularEditor vm={vm}/>
         <MyOverlays vm={vm}/>

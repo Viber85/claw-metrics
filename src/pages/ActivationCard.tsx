@@ -1,3 +1,4 @@
+import {FiPlay} from "react-icons/fi";
 import { ButtonItem, Field, PanelSectionRow } from "@decky/ui";
 import { FaCopy, FaPlayCircle } from "react-icons/fa";
 import * as Core from "../controller";
@@ -8,8 +9,8 @@ const { AccordionCard } = Core;
 export function ActivationCard({vm}:{vm:Core.ClawController}) {
   const { info, copyStatus, openSection, toggleSection, copyLaunchCommand } = vm;
   return (
-<AccordionCard id="activation" title="Activation" subtitle="Launch Claw Metrics in games"
-          icon={<FaPlayCircle />} open={openSection === "activation"} onToggle={() => toggleSection("activation")}>
+<AccordionCard id="activation" title="Activation" subtitle={info?.short_launcher_ready?"Steam launch options":"Unavailable"}
+          icon={<FiPlay />} open={openSection === "activation"} onToggle={() => toggleSection("activation")}>
           <PanelSectionRow><Field label="Steam Launch Options"
             description={info?.short_launcher_ready
               ? info.short_launch_option

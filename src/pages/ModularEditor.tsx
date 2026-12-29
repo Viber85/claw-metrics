@@ -1,3 +1,4 @@
+import {FiEdit} from 'react-icons/fi';
 import {useEffect,useState} from 'react';
 import {callable,openFilePicker,FileSelectionType} from '@decky/api';
 import {ConfirmModal,DialogButton,Field,PanelSectionRow,showModal} from '@decky/ui';
@@ -42,11 +43,13 @@ export function ModularEditor({vm}:{vm:ClawController}){
  };
  const action=async(fn:()=>Promise<void>)=>{Busy(true);Message('');try{await fn()}catch(error){Message(String(error))}finally{Busy(false)}};
  return <>
-  <PanelSectionRow><DialogButton data-claw-builder-open className="claw-control-button" style={{width:'100%',background:'#097ddc',fontWeight:700,minHeight:52,marginBottom:8}} disabled={!canEdit||busy} onClick={begin}>Open Editor</DialogButton></PanelSectionRow>
-  {!editorRouteAvailable()&&<PanelSectionRow><Field label="Editor navigation unavailable" description="Decky could not register the editor page. Restart Decky Loader before opening the editor."/></PanelSectionRow>}
-  {vm.info?.layout_spacing_supported===false&&ready&&<PanelSectionRow><Field label="Native renderer unavailable" description="Reinstall this plugin version to restore its bundled renderer."/></PanelSectionRow>}
+  {vm.openSection==='overlay'&&<div className="cm-actions">
   <PanelSectionRow><div className="claw-modular-actions"><DialogButton disabled={!canEdit||busy} onClick={()=>void action(async()=>{let file;try{file=await openFilePicker(FileSelectionType.FILE,home,true,true,undefined,['json'],false,false)}catch(error){if(String(error)==='User canceled'||String(error)==='Error: User canceled')return;throw error}const path=file?.realpath||file?.path;if(!path)return;if(!/\.json$/i.test(file.path||path)){Message('Open a folder, then select a .json file. Do not select the folder itself.');return}const value=await importLayout(path);openBuilder(validate(value.layout),value.appearance);Message('Design opened for preview. Apply layout to save it, or Cancel to keep the current overlay.')})}>Import JSON</DialogButton><DialogButton disabled={!canEdit||busy||!doc} onClick={()=>void action(async()=>{const value=await exportDesign();Message('Design exported to '+value.path)})}>Export JSON</DialogButton></div></PanelSectionRow>
   <PanelSectionRow><DialogButton style={{width:"100%",marginBottom:10}} disabled={!canEdit||busy} onClick={()=>void action(async()=>{const value=await previousDesign();const dialog=showModal(<ConfirmModal strTitle="Restore previous design?" strDescription="Restore the design saved before your last appearance or layout change?" strOKButtonText="Restore" strCancelButtonText="Cancel" onCancel={()=>dialog.Close()} onOK={()=>{dialog.Close();void dialog.ClosedPromise.then(()=>update(value));}}/>);})}>Previous design</DialogButton></PanelSectionRow>
+  </div>}
+  <DialogButton data-claw-builder-open className="cm-open" disabled={!canEdit||busy} onClick={begin}><FiEdit/>Open editor</DialogButton>
+  {!editorRouteAvailable()&&<PanelSectionRow><Field label="Editor navigation unavailable" description="Decky could not register the editor page. Restart Decky Loader before opening the editor."/></PanelSectionRow>}
+  {vm.info?.layout_spacing_supported===false&&ready&&<PanelSectionRow><Field label="Native renderer unavailable" description="Reinstall this plugin version to restore its bundled renderer."/></PanelSectionRow>}
   {message&&<PanelSectionRow><div role="status" style={{overflowWrap:'anywhere',fontSize:12,padding:'6px 0'}}>{message}</div></PanelSectionRow>}
  </>;
 }

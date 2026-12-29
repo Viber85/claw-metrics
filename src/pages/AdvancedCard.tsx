@@ -1,3 +1,4 @@
+import {FiSliders} from "react-icons/fi";
 import {SessionDiagnostics} from "./SessionDiagnostics";
 import {GeneratedFrames} from "./GeneratedFrames";
 import {
@@ -15,8 +16,8 @@ const { AccordionCard, ControlGroup } = Core;
 export function AdvancedCard({vm}:{vm:Core.ClawController}) {
   const { info, installedVersion, installedVersionError, advancedPanel, toggleAdvancedPanel, showTechnical, setShowTechnical, rendererStatus, tdpStatus, rendererBusy, updateBusy, updateStatus, updateFallback, checkGithubRelease, verifyTdp, verifyRenderer, openSection, toggleSection, ready, refresh, copyLaunchCommand } = vm;
   return (
-<AccordionCard id="advanced" title="Advanced" subtitle="Updates and troubleshooting"
-          icon={<FaSlidersH />} open={openSection === "advanced"} onToggle={() => toggleSection("advanced")}>
+<AccordionCard id="advanced" title="Advanced" subtitle={installedVersion?"v"+installedVersion:""}
+          icon={<FiSliders />} open={openSection === "advanced"} onToggle={() => toggleSection("advanced")}>
           <ControlGroup title="Updates" summary="Installed version · GitHub releases"
             open={advancedPanel==="updates"} onToggle={()=>toggleAdvancedPanel("updates")}>
             <PanelSectionRow><Field label="Installed version"
@@ -41,6 +42,9 @@ export function AdvancedCard({vm}:{vm:Core.ClawController}) {
           </ControlGroup>
           <ControlGroup title="Diagnostics" summary="Session recorder · TDP · renderer"
             open={advancedPanel==="diagnostics"} onToggle={()=>toggleAdvancedPanel("diagnostics")}>
+            <PanelSectionRow><Field label="Connection & save status" description={vm.status}/></PanelSectionRow>
+            <PanelSectionRow><Field label="Game configuration" description={info?.config_readable?"Configuration is ready for games.":"Configuration is unavailable or still loading."}/></PanelSectionRow>
+
         <SessionDiagnostics ready={ready}/>
         <PanelSectionRow><Field label="TDP limit (read-only)" description="Read-only TDP limit from the active profile. Panel de Control still manages TDP." /></PanelSectionRow>
         <PanelSectionRow><ButtonItem disabled={!ready} layout="below" onClick={() => { void verifyTdp(); }}>
