@@ -255,7 +255,7 @@ def normalize_background(value):
     return out
 
 DEFAULTS = {
-    "modular_enabled": False, "modular_layout": None,
+    "modular_enabled": False, "modular_layout": None, "renderer_mode": "native",
     "background": BACKGROUND_DEFAULT,
     "enabled": True, "fontsize": 18, "fps_scale": 100, "center_horizontal": False,
     "hud_position": "top-left", "hud_orientation": "horizontal", "vertical_width": 0,
@@ -881,6 +881,8 @@ def normalize(payload):
         d["vertical_graph_width"] = 80
     if not d["modular_layout"]:
         d["modular_enabled"] = False
+    if payload.get("renderer_mode") == "advanced" and d["modular_enabled"]:
+        d["renderer_mode"] = "advanced"
     # Existing settings do not contain orientation: keep the old horizontal HUD.
     if payload.get("hud_orientation") in HUD_ORIENTATIONS:
         d["hud_orientation"] = payload["hud_orientation"]
@@ -1297,6 +1299,10 @@ def publish_modular(settings):
     value = "1\n" if settings.get("modular_enabled") and settings.get("modular_layout") else "0\n"
     if not state.is_file() or state.read_text() != value:
         write_atomic(state, value)
+    selected = settings.get("renderer_mode") == "advanced" and settings.get("enabled") and settings.get("modular_enabled")
+    write_if_changed(BASE / "modular.layout.advanced", "1\n" if selected else "0\n")
+    if not selected:
+        write_if_changed(BASE / "modular.layout.lease", "0\n")
 
 
 def renderer_status(appid, proc=pathlib.Path("/proc")):
@@ -1506,6 +1512,9 @@ class Plugin:
         if native_renderer_available():
             publish_native_hud(settings)
         self._current_settings = settings
+        self._advanced_receiver = None
+        self._advanced_revision = time.monotonic_ns()
+        write_atomic(BASE / "modular.layout.lease", "0\n")
         self._tdp_last_value = None
         self._tdp_last_source = "Not checked"
         self._tdp_context_game = None
@@ -1581,6 +1590,12 @@ class Plugin:
             await asyncio.sleep(5)
 
     async def _unload(self):
+        try:
+            write_atomic(BASE / "modular.layout.lease", "0\n")
+            if getattr(self, "_advanced_receiver", None):
+                self._advanced_receiver.close()
+        except OSError:
+            pass
         async with self._framegen_action_lock():
             waiting = getattr(self, "_framegen_waiting", None)
             if waiting:
@@ -1675,6 +1690,35 @@ class Plugin:
         write_atomic(target, json.dumps(value, indent=2) + "\n")
         return {"path": str(target)}
 
+    async def get_advanced_snapshot(self, appid=None, drawn_source=None, revision=""):
+        settings = getattr(self, "_current_settings", DEFAULTS)
+        if settings.get("renderer_mode") != "advanced" or not settings.get("enabled") or not settings.get("modular_enabled"):
+            return {"active": False}
+        if not isinstance(appid, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", appid) or int(appid)>0xffffffff:
+            return {"active": False}
+        try:
+            # Lazy socket allocation: Native-only installations incur no
+            # extra sampling or listener overhead.
+            if getattr(self, "_advanced_receiver", None) is None:
+                from claw_advanced import Receiver
+                self._advanced_receiver = Receiver(BASE / "modular.layout.sock", user_home().stat().st_uid)
+            sample = self._advanced_receiver.sample(appid)
+            if not sample:
+                return {"active": False}
+            key = str(getattr(self, "_advanced_revision", 0))
+            # Suppress native drawing only after UI reports a mounted frame
+            # from this exact sender. On crash/unload the lease expires.
+            if drawn_source == sample["source"]:
+                now = time.monotonic()
+                previous = getattr(self, "_advanced_lease", ("", 0))
+                if previous[0] != sample["identity"] or now-previous[1] > .8:
+                    write_atomic(BASE / "modular.layout.lease", f'{sample["identity"]}\n')
+                    self._advanced_lease = (sample["identity"], now)
+            return {"active": True, "sample": sample,
+                    "revision": key, **({"settings": settings} if revision != key else {})}
+        except (OSError, ValueError, ImportError):
+            return {"active": False}
+
     async def get_settings(self):
         try:
             with CONFIG.open(encoding="utf-8") as f:
@@ -1696,6 +1740,7 @@ class Plugin:
         publish_modular(data)
         write_if_changed(CONFIG, json.dumps(data, indent=2) + "\n")
         self._current_settings = data
+        self._advanced_revision = time.monotonic_ns()
         write_if_changed(draw_path(), draw_text(data) + "\n")
         write_if_changed(tdp_path(), tdp_text(data, getattr(self, "_tdp_last_value", None)) + "\n")
         write_if_changed(HUD, mango_config(data))
@@ -1714,6 +1759,7 @@ class Plugin:
             "style_names": settings.get("style_names", {})})
         write_if_changed(CONFIG, json.dumps(data, indent=2) + "\n")
         self._current_settings = data
+        self._advanced_revision = time.monotonic_ns()
         return {"ok": True}
 
     async def set_tdp_game_context(self, appid=None):

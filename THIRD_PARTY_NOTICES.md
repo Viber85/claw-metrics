@@ -7,4 +7,6 @@ Claw Metrics original project code is licensed under GPL-3.0-only. This does not
 - Decky, React, React Icons and other dependencies: respective upstream licenses and notices, as identified by package-lock.json; included notices in the release licenses/ directory. Decky API/UI (LGPL-2.1, used via Decky runtime), React and React DOM (MIT), tslib (Microsoft license), React Icons (MIT). Font Awesome Free 5 icons © Fonticons, Inc., CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); colored/sized in UI. Feather icons © Cole Bemis, MIT (https://github.com/feathericons/feather/blob/master/LICENSE); styled in UI. Icons are imported through react-icons.
 - Panel de Control (https://github.com/Hooandee/panel-de-control) inspired the free editor workflow. The Free Layout code in v0.4.1 is implemented in Claw Metrics' existing model and native geometry engine; it does not copy Panel de Control source files.
 
+The Advanced renderer's Steam notification-composition discovery is adapted from Hooandee/Panel de Control (`src/platform/overGameComposition.tsx`, GPL-3.0; https://github.com/Hooandee/panel-de-control). This project retains the GPL-3.0-only license; the local telemetry bridge and rendering are Claw Metrics code.
+
 The exact corresponding Claw Metrics code and build scripts for each release are available via its GitHub tag.

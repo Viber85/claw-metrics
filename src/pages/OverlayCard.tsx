@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,useState,useMemo} from "react";
+import {useEffect,useLayoutEffect,useRef,useState,useMemo} from "react";
 import {DialogButton} from "@decky/ui";
 import {FiMoreHorizontal} from "react-icons/fi";
 import type {ClawController} from "../controller";
@@ -6,6 +6,7 @@ import {initialData,ModularHud} from "../modular/Hud";
 import {preset, type Layout} from "../modular/model";
 import {scene} from "../modular/scene";
 import {previewFontCSS} from "../modular/preview-fonts";
+import {advancedStatus,watchAdvancedStatus} from "../modular/AdvancedOverlay";
 import {designName} from "../modular/design-name";
 
 // Show an enlarged schematic with the real anchor, preserving room for offsets.
@@ -36,6 +37,8 @@ function Thumbnail({layout,settings}:{layout:Layout;settings:ClawController['set
 }
 export function OverlayCard({vm}:{vm:ClawController}){
  const {settings:s,ready,connecting,status}=vm;
+ const [runtimeStatus,setRuntimeStatus]=useState(advancedStatus);
+ useEffect(()=>watchAdvancedStatus(setRuntimeStatus),[]);
  const layout=useMemo<Layout>(()=>{
    if(s.modular_enabled&&s.modular_layout)return s.modular_layout;
    const legacy=preset(s.hud_orientation,s);
@@ -48,6 +51,11 @@ export function OverlayCard({vm}:{vm:ClawController}){
     <span>Performance overlay<small style={{color:ready?'#62ce94':'#d7a642'}}>● {ready?'Connected':connecting?'Connecting…':'Disconnected'}</small></span>
     <span className="cm-switch" aria-hidden="true"/>
   </DialogButton>
+  {ready&&<div style={{display:"flex",gap:6,marginBottom:8}}>
+    <DialogButton style={{flex:1,minWidth:0}} aria-pressed={s.renderer_mode!=="advanced"} onClick={()=>vm.update({renderer_mode:"native"})}>Native</DialogButton>
+    <DialogButton style={{flex:1,minWidth:0}} aria-pressed={s.renderer_mode==="advanced"} onClick={()=>vm.update({renderer_mode:"advanced",modular_enabled:true,modular_layout:layout})}>Advanced (beta)</DialogButton>
+  </div>}
+  {s.renderer_mode==="advanced"&&<small style={{display:"block",marginBottom:8,color:"#aeb9ca"}}>{runtimeStatus}<br/>HTML/SVG overlay · same launch command. Native fallback if unavailable.</small>}
   {status.startsWith('Save failed')&&<div role="alert">{status}</div>}
   <div className="cm-current">
     <div><small>{s.enabled?'Active overlay':'Overlay off'}</small><strong>{name}{vm.presetDirty?' · modified':''}</strong></div>

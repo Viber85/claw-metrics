@@ -1,0 +1,70 @@
+const assert=require('node:assert/strict'),{build}=require('esbuild'),{JSDOM}=require('jsdom');
+(async()=>{
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+import {createRoot} from 'react-dom/client';
+import {AdvancedOverlay} from './src/modular/AdvancedOverlay';
+import {defaults} from './src/controller';
+import {group,metric} from './src/modular/model';
+window.settings={...defaults,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:250}),metric('gpu.temp'),metric('ram.value'),metric('graph')])}};
+window.active=true;window.calls=[];window.requests=[];
+window.SteamUIStore={WindowStore:{GamepadUIMainWindowInstance:{m_locationPathname:'/apprunning',BrowserWindow:window,CompositionStateStore:{
+ AddMinimumCompositionStateRequest:(...x)=>window.requests.push(['add',...x]),
+ RemoveMinimumCompositionStateRequest:(...x)=>window.requests.push(['remove',...x])
+}}}};
+const root=createRoot(document.getElementById('root'));root.render(<AdvancedOverlay/>);window.unmount=()=>root.unmount();
+`},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){
+ b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));
+ b.onLoad({filter:/.*/,namespace:'mock'},a=>({loader:'tsx',resolveDir:process.cwd(),contents:a.path==='@decky/ui'?`
+export * from './devlab/decky-ui';export const Router={MainRunningApp:{appid:123}};
+export const findSP=()=>window,findModuleChild=()=>null;
+export const ButtonItem=({children})=><button>{children}</button>,Field=({label})=><span>{label}</span>,PanelSectionRow=({children})=><div>{children}</div>,Navigation={};
+`:`export const callable=(name)=>async(app,source,revision)=>{if(name!=='get_advanced_snapshot')return {};window.calls.push([app,source,revision]);return window.active?{active:true,revision:'1',settings:window.settings,sample:{source:999,identity:'99-123',at:Date.now()/1000,readings:{'fps.value':'59','gpu.temp':'62°C'},graphs:{graph:[16,19,18]}}}:{active:false}};`}))
+ }}]});
+ if(process.argv[2]){
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{execFileSync}=require('node:child_process');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-advanced-browser-')),html=path.join(dir,'index.html');
+  const probe=async()=>{
+    try{
+      const settle=()=>new Promise(r=>setTimeout(r,80));
+      for(let i=0;i<80&&!document.querySelector('#claw-metrics-advanced .modular-hud');i++)await settle();
+      await document.fonts.ready;await settle();
+      const host=document.querySelector('#claw-metrics-advanced'),fps=host.querySelector('[data-fps-ink]');
+      if(fps.getAttribute('aria-label')!=='59 FPS')throw Error('Missing live FPS');
+      const box=fps.getBoundingClientRect();
+      if(box.width<30||box.height<20)throw Error('250% vector glyph not visible');
+      if(!host.querySelector('[aria-label="Live frametime graph"]'))throw Error('Live SVG graph missing');
+      await new Promise(r=>setTimeout(r,550));
+      if(!window.calls.some(x=>x[1]===999))throw Error('Lease not acknowledged');
+      window.active=false;await new Promise(r=>setTimeout(r,650));
+      if(document.querySelector('#claw-metrics-advanced')||window.requests.at(-1)[0]!=='remove')throw Error('Composition leaked');
+      document.body.dataset.result='PASS '+Math.round(box.width)+'x'+Math.round(box.height)+' vector FPS';
+    }catch(error){document.body.dataset.result='FAIL '+error.message}
+  };
+  fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#222;color:white}</style><div id="root"></div><script>'+bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
+  if(process.argv[2]==='--emit'){console.log(html);return}
+  try{
+   const output=execFileSync(process.argv[2],['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--window-size=1280,800','--virtual-time-budget=12000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',timeout:60000,maxBuffer:10000000,stdio:['ignore','pipe','pipe']});
+   const result=output.match(/data-result="([^"]+)"/)?.[1];
+   assert.ok(result?.startsWith('PASS'),result||'Live browser geometry test did not finish');console.log(result);
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+  return;
+ }
+ const dom=new JSDOM('<div id="root"></div>',{runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window;Object.assign(w,{structuredClone,TextEncoder,TextDecoder});w.eval(bundle.outputFiles[0].text);
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ try{
+  for(let i=0;i<30&&!w.document.querySelector('#claw-metrics-advanced .modular-hud');i++)await wait(30);
+  const host=w.document.querySelector('#claw-metrics-advanced');
+  assert.ok(host);assert.equal(host.style.pointerEvents,'none');
+  assert.equal(host.querySelector('[data-fps-ink]').getAttribute('aria-label'),'59 FPS');
+  assert.match(host.textContent,/62/);assert.match(host.textContent,/--/);
+  assert.ok(host.querySelector('[aria-label="Live frametime graph"]'));
+  assert.equal(w.calls[0][1],null);
+  await wait(450);assert.ok(w.calls.some(c=>c[1]===999),'lease acknowledgement missing after mounted render');
+  assert.equal(w.requests[0][0],'add');
+  w.active=false;await wait(500);assert.equal(w.document.querySelector('#claw-metrics-advanced'),null);
+  assert.equal(w.requests.at(-1)[0],'remove');
+  w.unmount();
+  console.log('PASS Advanced live React portal, real-only readings, vector graph, notification composition, mounted lease and native switch cleanup.');
+ }finally{dom.window.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

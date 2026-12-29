@@ -122,6 +122,31 @@ bool ClawTryModular() {
         const double ms=point.stats[OVERLAY_PLOTS_frame_timing]/1000000.0;
         if(std::isfinite(ms)&&ms>=0&&ms<=1000000)graph.push_back(float(ms));
     }
+    // Publish the exact live values the native renderer would draw, including
+    // real framegen data; never send simulated editor values.
+    static claw_modular::AdvancedSender advanced;
+    if(loader.advanced()){
+        if(advanced.ready()){
+            std::string packet="CLAWADV1\n";
+            claw_modular::AdvancedSender::field(packet,"identity",loader.lease_key());
+            claw_modular::AdvancedSender::field(packet,"at",std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()));
+            for(const auto& item:readings)claw_modular::AdvancedSender::field(packet,item.first,item.second.value);
+            claw_modular::AdvancedSender::field(packet,"battery.plugged",remaining.plugged?"1":"0");
+            claw_modular::AdvancedSender::points(packet,"graph",graph);
+            std::vector<float> game,output;
+            for(const auto& point:framegen.game_graph)game.push_back(point.ms);
+            for(const auto& point:framegen.output_graph)output.push_back(point.ms);
+            claw_modular::AdvancedSender::points(packet,"graph.game",game);
+            claw_modular::AdvancedSender::points(packet,"graph.output",output);
+            advanced.send(std::string(filename)+".sock",packet);
+        }
+        const bool suppressed=loader.leased()&&advanced.recent();
+        if(std::getenv("CLAW_METRICS_VERIFY")){
+            static bool previous=false;
+            if(previous!=suppressed){previous=suppressed;std::fprintf(stderr,"CLAW_ADVANCED native_suppressed=%d\n",int(suppressed));}
+        }
+        if(suppressed)return true; // CSS HUD confirmed alive.
+    }
     std::vector<claw_modular::Style> styles(active->nodes.size());
     styles[0].rounding=p.round_corners;
     auto packed=[&](const std::string& hex,float opacity)->ImU32{

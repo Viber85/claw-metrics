@@ -56,12 +56,17 @@ export function backgroundStyle(s:any):React.CSSProperties{
  const b=s.background,stops=b.stops.map((p:any)=>`${rgba(p.color,s.opacity)} ${p.position}%`).join(',');
  return {background:b.mode==='linear'?`linear-gradient(${b.angle}deg,${stops})`:b.mode==='radial'?`radial-gradient(circle ${b.radius*2}px at ${b.center_x}% ${b.center_y}%,${stops})`:rgba(b.color,s.opacity),borderRadius:s.rounding,boxShadow:b.outline_enabled?`inset 0 0 0 ${b.outline_width}px ${rgba(b.outline_color,b.outline_opacity)}`:undefined};
 }
-export function Graph({width,height,color,kind}:{width:number;height:number;color:string;kind:string}){
- const pts=Array.from({length:61},(_,i)=>[i*5,49+Math.sin(i*.71)*5+Math.cos(i*.23)*10+(i===31?-15:0)]);
+export function Graph({width,height,color,kind,live}:{width:number;height:number;color:string;kind:string;live?:Record<string,number[]>}){
+ const normal=live?.graph??[], gameValues=live?.['graph.game']??[], outputValues=live?.['graph.output']??[];
+ const range=Math.max(16.67,...normal,...gameValues,...outputValues);
+ const plot=(samples:number[])=>samples.map((v,i)=>[i*300/Math.max(1,samples.length-1),78-v*72/range]);
+ if(live&&(kind==='framegen'?gameValues.length+outputValues.length===0:normal.length===0))
+   return <svg width={width} height={height} viewBox="0 0 300 80" aria-label="No frame data"><text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
+ const pts=live?plot(normal):Array.from({length:61},(_,i)=>[i*5,49+Math.sin(i*.71)*5+Math.cos(i*.23)*10+(i===31?-15:0)]);
  if(kind==='framegen'){
-  const output=pts.map(([x,y])=>`${x},${y+12}`).join(' ');
-  const game=pts.filter((_,i)=>i%2===0).map(([x,y])=>`${x},${y-15}`).join(' ');
-  return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label="Simulated Game and Output frametimes">
+  const output=live?plot(outputValues).map(p=>p.join(',')).join(' '):pts.map(([x,y])=>`${x},${y+12}`).join(' ');
+  const game=live?plot(gameValues).map(p=>p.join(',')).join(' '):pts.filter((_,i)=>i%2===0).map(([x,y])=>`${x},${y-15}`).join(' ');
+  return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={live?"Live Game and Output frametimes":"Simulated Game and Output frametimes"}>
    <text x="4" y="14" fill={color} fontSize="14">Output</text><text x="65" y="14" fill="#70B1FF" fontSize="14">Game</text>
    <polyline points={game} fill="none" stroke="#70B1FF" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/>
    <polyline points={output} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke"/>
@@ -70,12 +75,12 @@ export function Graph({width,height,color,kind}:{width:number;height:number;colo
  const smooth=kind==='smooth'||kind==='dual_layer';
  const points=smooth?pts.flatMap((p,i)=>i===pts.length-1?[p]:Array.from({length:4},(_,j)=>{
   const a=pts[Math.max(0,i-1)][1],b=p[1],c=pts[i+1][1],d=pts[Math.min(pts.length-1,i+2)][1],t=j/4;
-  return [p[0]+5*t,.5*(2*b+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t)];
+  return [p[0]+(pts[i+1][0]-p[0])*t,.5*(2*b+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t)];
  })):pts;
  const line='M'+points.map(p=>p.join(',')).join(' L'),area=line+' L300,80 L0,80 Z';
  let average=points[0][1];const layer='M'+points.map(([x,y])=>{average=.85*average+.15*y;return `${x},${average}`}).join(' L');
- return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label="Simulated frametime graph">
- {kind==='bars'?pts.map(([x,y],i)=><rect key={i} x={x} y={y} width="4" height={80-y} fill={color}/>):<>
+ return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={live?"Live frametime graph":"Simulated frametime graph"}>
+ {kind==='bars'?pts.map(([x,y],i)=><rect key={i} x={x} y={y} width={live?Math.max(1,240/Math.max(1,pts.length)):4} height={80-y} fill={color}/>):<>
  {['area','dual','dual_layer'].includes(kind)&&<path d={area} fill={color} fillOpacity={kind==='area'?1:kind==='dual'?.22:.14}/>}
  {kind==='dual_layer'&&<path d={layer} fill="none" stroke={color} strokeOpacity={.43} strokeWidth="1" vectorEffect="non-scaling-stroke"/>}
  <path d={line} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke"/></>}
@@ -99,11 +104,15 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   measure();
   // A newly selected weight can load after the first layout measurement.
   // One guarded font-ready pass updates auto-width graphs without resize loops.
-  if(typeof document!=='undefined'&&document.fonts)void document.fonts.ready.then(measure);
+  const fonts=element.ownerDocument?.fonts??(typeof document!=='undefined'?document.fonts:undefined);if(fonts)void fonts.ready.then(measure);
   return()=>{alive=false};
- },[layout,s.fontsize,s.sans,s.font_weight,s.token_weights,s.unit_superscript]);
- const remaining=batteryTime(d.batteryCount??1,d.batteryStatus??'Discharging',d.batteryHours??2.25,d.batteryPlugged??false);
+ },[layout,s.fontsize,s.sans,s.font_weight,s.token_weights,s.unit_superscript,d.liveReadings]);
+ const remaining=d.liveReadings?{text:d.liveReadings["battery.time"]??"--",plugged:d.liveReadings["battery.plugged"]==="1"}:batteryTime(d.batteryCount??1,d.batteryStatus??'Discharging',d.batteryHours??2.25,d.batteryPlugged??false);
  const values:any={'fps.value':d.fps,'fps.ms':`${d.ms} ms`,'fps.average':`AVG ${d.average}`,'fps.low1':`1% LOW ${d.low1}`,'fps.game':`GAME ${Math.round(d.fps/2)}`,'fps.generated':`FG ${d.fps-Math.round(d.fps/2)}`,'fps.output':`OUT ${d.fps}`,'cpu.load':`${d.cpu}%`,'cpu.temp':`${d.cpuTemp}°C`,'cpu.clock':`${d.cpuClock} MHz`,'cpu.power':`${d.cpuPower} W`,'gpu.load':`${d.gpu}%`,'gpu.temp':`${d.gpuTemp}°C`,'gpu.clock':`${d.gpuClock} MHz`,'gpu.power':`${d.gpuPower} W`,'gpu.junction':'68°C','gpu.fan':'2800 RPM','gpu.voltage':'850 mV','ram.value':`${d.ram} GiB`,'ram.game':`GAME ${d.gameRam} GiB`,'ram.swap':`SWAP ${d.swap} GiB`,'vram.value':`${d.vram} GiB`,'vram.temp':'58°C','vram.clock':'900 MHz','battery.value':`${d.battery}%`,'battery.time':remaining.text,'battery.power':`${s.custom_labels?.draw||'DRAW'} ${d.draw} W`,'tdp.value':`${s.custom_labels?.tdp||'TDP'} ${d.tdp} W`,'tdp.reading':`${d.tdp} W`,'time.value':'22:15'};
+ if(d.liveReadings){
+   // A live render must never substitute the editor's example values.
+   for(const key of Object.keys(values))values[key]=d.liveReadings[key]??'--';
+ }
  const labels:any={fps:'FPS',cpu:'CPU',gpu:'GPU',ram:'RAM',vram:'VRAM',battery:'BATT',tdp:'TDP'};
  function render(n:Node,root=false,parentAlignment:'start'|'center'|'end'='start',parentAxis:'row'|'column'='row',inheritedWeight?:string,freeChild=false):React.ReactNode{
   if(!n.visible)return null;
@@ -121,16 +130,16 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const graphWidth=n.width===0?(freeChild?180:fitWidths[n.id]??180):n.width;
   const props:any={'data-node-id':n.id,...(isGraph(n.token)&&n.width===0?{'data-auto-width':'true','data-padding':left+right}:{}),onClick:(e:React.MouseEvent)=>{if(editing){e.stopPropagation();onSelect(n.id)}},style:base};
   if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free))}{editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
-  const value=part==='label'?(s.custom_labels?.[category]||labels[category]):values[n.token]??'--';
+  const value=part==='label'?(s.custom_labels?.[category]||(d.liveReadings?.[n.token])||labels[category]):values[n.token]??'--';
   const alignment=parentAxis==='column'&&n.selfAlign!=='auto'?n.selfAlign:parentAlignment;
   const justifyContent=alignment==='center'?'center':alignment==='end'?'flex-end':'flex-start';
   const minimumWidth:React.CSSProperties=n.minWidth?{
    minWidth:n.minWidth+left+right,boxSizing:'border-box',justifyContent
   }:{};
   if(n.token==='fps.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight}}><FpsValue value={String(value)} weight={weight} sans={Boolean(s.sans)}/></div>;
-  if(n.token==='tdp.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color,fontWeight,flexDirection:'row',gap:'.25em',alignItems:'flex-start'}}><span data-tdp-part="label" style={{color:n.color||'#'+(s.token_colors?.['tdp.label']||s.colors.tdp||s.colors.text),fontWeight:s.sans?(weights[override||s.token_weights?.['tdp.label']||s.font_weight]||400):400,lineHeight:'1em',paddingTop:s.unit_superscript?'.18em':0}}>{s.custom_labels?.tdp||'TDP'}</span><span data-tdp-part="value">{readingText('tdp.value',`${d.tdp} W`,s.unit_superscript)}</span></div>;
+  if(n.token==='tdp.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color,fontWeight,flexDirection:'row',gap:'.25em',alignItems:'flex-start'}}><span data-tdp-part="label" style={{color:n.color||'#'+(s.token_colors?.['tdp.label']||s.colors.tdp||s.colors.text),fontWeight:s.sans?(weights[override||s.token_weights?.['tdp.label']||s.font_weight]||400):400,lineHeight:'1em',paddingTop:s.unit_superscript?'.18em':0}}>{s.custom_labels?.tdp||'TDP'}</span><span data-tdp-part="value">{readingText('tdp.value',d.liveReadings?values['tdp.reading']:`${d.tdp} W`,s.unit_superscript)}</span></div>;
   if(n.token==='battery.time'&&remaining.plugged)return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color}}><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript}/><span style={{position:'absolute',left,right,top,display:'flex',justifyContent,paddingTop:s.unit_superscript?'.18em':0}}><Plug/></span></div>;
-  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style}/>:n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:slots[n.token]?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{readingText(n.token,String(value),s.unit_superscript)}</span></>:readingText(n.token,String(value),s.unit_superscript)}</div>
+  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style} live={d.liveReadings?(d.liveGraphs??{}):undefined}/>:n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:slots[n.token]?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{readingText(n.token,String(value),s.unit_superscript)}</span></>:readingText(n.token,String(value),s.unit_superscript)}</div>
  }
  const bottom=layout.anchor.startsWith('bottom'),right=layout.anchor.endsWith('right'),center=layout.anchor.endsWith('center'),middle=layout.anchor.startsWith('center-');
  return s.enabled?<div ref={host} className="modular-hud" style={{position:'absolute',top:middle?`calc(50% + ${layout.y}px)`:bottom?undefined:layout.y,bottom:bottom?layout.y:undefined,left:center?'50%':right?undefined:layout.x,right:right?layout.x:undefined,transform:center?`translateX(calc(-50% + ${layout.x}px))`:middle?'translateY(-50%)':undefined,fontSize:s.fontsize,fontFamily:s.sans?'ClawPreviewBarlow':'ClawPreviewSans',fontWeight:s.sans?(weights[s.font_weight]||400):400,fontKerning:'none',fontVariantNumeric:'normal',fontVariantLigatures:'none',letterSpacing:0,lineHeight:1.2}}>{render(layout.root,true)}</div>:null;

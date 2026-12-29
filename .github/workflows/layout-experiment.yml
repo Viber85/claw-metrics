@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.4.2 ZIP
+name: Build Claw Metrics v0.4.3 ZIP
 on:
   push:
-    branches: [test/free-layout-042]
+    branches: [test/advanced-043]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.2-fullscreen-editor
+  group: claw-metrics-v0.4.3-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -73,6 +73,8 @@ jobs:
           node tests/fullscreen_editor.test.cjs
           node tests/fullscreen_editor.test.cjs "$(command -v google-chrome)"
           node tests/free_layout.test.mjs
+          node tests/advanced_overlay.test.cjs
+          node tests/advanced_overlay.test.cjs "$(command -v google-chrome)"
           node tests/overlay_design.test.mjs
           npm run build:devlab
           node devlab/verify.mjs
@@ -322,7 +324,9 @@ jobs:
         run: |
           python3 tools/check_modular_imgui.py --font assets/fonts/BarlowSemiCondensed-Regular.ttf --render-dir modular-fixtures
       - name: Exercise modular renderer through Vulkan
-        run: python3 tools/test_modular_vulkan.py
+        run: |
+          python3 tools/test_modular_vulkan.py
+          python3 tools/test_advanced_vulkan.py
       - uses: actions/upload-artifact@v4
         with:
           name: modular-render-fixtures
@@ -333,6 +337,7 @@ jobs:
           cp plugin.json package.json main.py sensors.py diagnostics.py claw_modular.py claw_design.py README.md LICENSE THIRD_PARTY_NOTICES.md artifact/ClawMetrics/
           mkdir -p artifact/ClawMetrics/py_modules
           cp updates.py artifact/ClawMetrics/py_modules/updates.py
+          cp claw_advanced.py artifact/ClawMetrics/py_modules/claw_advanced.py
           cp framegen_setup.py artifact/ClawMetrics/py_modules/framegen_setup.py
           cp diagnostics.py artifact/ClawMetrics/py_modules/diagnostics.py
           cp claw_modular.py artifact/ClawMetrics/py_modules/claw_modular.py
@@ -349,14 +354,14 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.2.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.3.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
                       out.write(f, str(f.relative_to(root)))
           with zipfile.ZipFile(archive) as z:
               assert z.testzip() is None
-              for p in ['LICENSE','THIRD_PARTY_NOTICES.md','assets/MANGOHUD-LICENSE.txt','licenses/react-icons.txt','licenses/decky-api.txt','licenses/decky-ui.txt','licenses/tslib.txt','licenses/react.txt','licenses/react-dom.txt','claw_design.py','py_modules/claw_design.py','assets/overlay-design-rules.json','claw_modular.py','py_modules/claw_modular.py','assets/modular/two-rows.json','assets/modular/graph-focus.json','assets/modular/horizontal.json','assets/modular/vertical.json','main.py','diagnostics.py','py_modules/diagnostics.py','py_modules/updates.py','py_modules/framegen_setup.py','plugin.json','dist/index.js','native64/libMangoHud.so','native32/libMangoHud.so','native64/libMangoHud_opengl.so','native64/libMangoHud_shim.so','framegen/amd_fidelityfx_framegeneration_dx12.dll','framegen/manage_bridge.py',
+              for p in ['LICENSE','THIRD_PARTY_NOTICES.md','assets/MANGOHUD-LICENSE.txt','licenses/react-icons.txt','licenses/decky-api.txt','licenses/decky-ui.txt','licenses/tslib.txt','licenses/react.txt','licenses/react-dom.txt','claw_design.py','py_modules/claw_design.py','assets/overlay-design-rules.json','claw_modular.py','py_modules/claw_modular.py','assets/modular/two-rows.json','assets/modular/graph-focus.json','assets/modular/horizontal.json','assets/modular/vertical.json','main.py','diagnostics.py','py_modules/diagnostics.py','py_modules/claw_advanced.py','py_modules/updates.py','py_modules/framegen_setup.py','plugin.json','dist/index.js','native64/libMangoHud.so','native32/libMangoHud.so','native64/libMangoHud_opengl.so','native64/libMangoHud_shim.so','framegen/amd_fidelityfx_framegeneration_dx12.dll','framegen/manage_bridge.py',
                         'assets/ClawSans.ttf.gz.b64','assets/FONT-LICENSE.txt','assets/INTER-OFL.txt',
                         'assets/fonts/BarlowSemiCondensed-Light.ttf',
                         'assets/fonts/BarlowSemiCondensed-Regular.ttf',
@@ -368,28 +373,28 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.2', package['version']
+              assert package['version'] == '0.4.3', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.2
-          path: ClawMetrics-v0.4.2.zip
+          name: ClawMetrics-v0.4.3
+          path: ClawMetrics-v0.4.3.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Fix blank Free Layout preview when Steam reports a 1 × 1 screen. Use the actual editor viewport or a safe 1280 × 800 fallback for preview dimensions and fit zoom. Existing layouts, settings, native V8 renderer and launch command remain unchanged.
+          Adds experimental Advanced HTML/SVG live overlay using Steam notification composition and the same modular editor/layouts. Native remains the default and automatic fallback. Existing launch command supplies real telemetry through a bounded local socket. Native only stops drawing while the Advanced frontend is alive. Actual SteamOS composition and device performance need handheld verification.
 
           Simulated preview readings and automated native/browser tests do not replace physical handheld verification. Restart the game after updating to load the new renderer.
           EOF
-          gh release create v0.4.2 ClawMetrics-v0.4.2.zip \
+          gh release create v0.4.3 ClawMetrics-v0.4.3.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.2 – Free Layout preview fix" \
+            --title "Claw Metrics v0.4.3 – Advanced HTML/SVG beta" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.2.zip ClawMetrics-v0.2.4-test.132.zip
-          gh release create v0.2.4-test.132 ClawMetrics-v0.2.4-test.132.zip \
+          cp ClawMetrics-v0.4.3.zip ClawMetrics-v0.2.4-test.133.zip
+          gh release create v0.2.4-test.133 ClawMetrics-v0.2.4-test.133.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.2 – Update from older test builds" \
+            --title "Claw Metrics v0.4.3 – Update from older test builds" \
             --notes-file release-notes.txt

@@ -17,6 +17,7 @@ import {PositionCard} from "./pages/LayoutCard";
 import {ModularEditor} from "./pages/ModularEditor";
 import {MyOverlays} from "./pages/ColorsAndFontCard";
 import {ActivationCard} from "./pages/ActivationCard";
+import {AdvancedOverlay} from "./modular/AdvancedOverlay";
 import {AdvancedCard} from "./pages/AdvancedCard";
 
 /** Thin Decky shell: shared CSS, connection recovery and quick access controls. */
@@ -266,6 +267,8 @@ function Content(){
 }
 
 export default definePlugin(() => {
+  let advancedRegistered=false;
+  try{routerHook.addGlobalComponent('ClawMetricsAdvanced',AdvancedOverlay);advancedRegistered=true}catch{}
   let editorRouteRegistered=false;
   try{routerHook.addRoute(EDITOR_PATH,EditorPage,{exact:true});editorRouteRegistered=true;setEditorRouteAvailable(true)}
   catch(error){setEditorRouteAvailable(false);traceEditor('ui_error','Route registration: '+String(error))}
@@ -287,7 +290,7 @@ export default definePlugin(() => {
     titleView: <div>Claw Metrics</div>,
     content: <UiBoundary><Content /></UiBoundary>,
     icon: <FaChartLine />,
-    onDismount() { stopped = true; clearInterval(timer); disposeEditorPage(); setEditorRouteAvailable(false); if(editorRouteRegistered)routerHook.removeRoute(EDITOR_PATH); },
+    onDismount() { if(advancedRegistered)routerHook.removeGlobalComponent("ClawMetricsAdvanced"); stopped = true; clearInterval(timer); disposeEditorPage(); setEditorRouteAvailable(false); if(editorRouteRegistered)routerHook.removeRoute(EDITOR_PATH); },
   };
 });
 
