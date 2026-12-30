@@ -4,6 +4,8 @@ import { useState } from "react";
 import {
   ButtonItem,
   DialogButton,
+  DropdownItem,
+  ToggleField,
   Focusable,
   Field,
   PanelSectionRow,
@@ -12,6 +14,7 @@ import { FaPalette, FaChevronRight, FaPlay, FaPen } from "react-icons/fa";
 
 import * as Core from "../controller";
 import {styleSlotIds} from "../style-presets";
+import {fontChoices,fontFamily,fontItalicLabel,fontWeightNames} from "../modular/font-options";
 
 type FontWeight = Core.FontWeight;
 type StyleCategory = Core.StyleCategory;
@@ -53,9 +56,13 @@ export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
           {styleCategory==="global" ? <>
           <PanelSectionRow><Field label="GLOBAL" description="Global settings apply by default. Custom element overrides remain until explicitly reset." /></PanelSectionRow>
           {toggle("sans", "Use bundled font")}
-          <PanelSectionRow><Field label="Barlow Semi Condensed" description={
-            info?.condensed_fonts_ready ? "Light / Regular / SemiBold / Bold loaded."
-              : "Bundled weights unavailable; using Claw Sans."} /></PanelSectionRow>
+          <PanelSectionRow><DropdownItem label="Font family" selectedOption={fontFamily(settings.font_family)}
+            rgOptions={fontChoices} disabled={!ready||!settings.sans}
+            onChange={o=>update({font_family:fontFamily(o.data),font_italic:o.data==='barlow'?false:settings.font_italic})}/></PanelSectionRow>
+          <PanelSectionRow><ToggleField label={fontItalicLabel(fontFamily(settings.font_family))} checked={!!settings.font_italic}
+            disabled={!ready||!settings.sans||fontFamily(settings.font_family)==='barlow'} onChange={font_italic=>update({font_italic})}/></PanelSectionRow>
+          {settings.font_family==='quantico'&&<PanelSectionRow><Field description="Quantico has Regular and Bold; Light and SemiBold use the available faces."/></PanelSectionRow>}
+          {settings.font_family==='barlow'&&<PanelSectionRow><Field label="Barlow Semi Condensed" description={info?.condensed_fonts_ready?"Light / Regular / SemiBold / Bold loaded.":"Bundled weights unavailable; using Claw Sans."}/></PanelSectionRow>}
           <PanelSectionRow><Field label="Base font weight" description="Default for all elements without a custom font weight." /></PanelSectionRow>
           <GamepadGrid items={(["light","regular","semibold","bold"] as FontWeight[])}
             columns={2} className="claw-tiles claw-weight-tiles" renderItem={(weight)=>
@@ -66,7 +73,7 @@ export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
                   background:settings.font_weight===weight?"#096e9e":"#23364c",
                   border:"1px solid #406080",borderRadius:7,
                   fontSize:11,fontWeight:weight==="bold"?700:weight==="semibold"?600:weight==="light"?300:400}}>
-                {weightLabel[weight]}
+                {fontWeightNames(fontFamily(settings.font_family))[(["light","regular","semibold","bold"] as FontWeight[]).indexOf(weight)]}{settings.font_family==="quantico"&&(weight==="light"||weight==="semibold")?" (fallback)":""}
               </DialogButton>}/>
           <GamepadGrid items={colorRows} columns={3} className="claw-tiles claw-color-tiles"
             renderItem={([key,label])=><DialogButton key={key} className="claw-control-button" disabled={!ready}

@@ -11,6 +11,7 @@ function load(file,require=()=>{}){
  runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require});return module.exports;
 }
 const metrics=load('src/modular/fps-font-metrics.ts');
+const selectedFonts=load('src/modular/selected-font-assets.generated.ts');
 const iconData=load('src/modular/icon-data.ts',name=>{if(name==='./metric-icons.json')return {default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))};throw Error(name)});
 const model=load('src/modular/model.ts',name=>{if(name==='./icon-data')return iconData;throw Error(name)});
 const iconComponent=load('src/modular/MetricIcon.tsx',name=>{if(name==='./icon-data')return iconData;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};throw Error(name)});
@@ -18,6 +19,7 @@ const indicatorComponent=load('src/modular/MetricIndicator.tsx',name=>{if(name==
 const {previewFontCSS}=load('src/modular/preview-fonts.ts');
 const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./fps-font-metrics')return metrics;
+ if(name==='./selected-font-assets.generated')return selectedFonts;
  if(name==='./model')return model;
  if(name==='./icon-data')return iconData;
  if(name==='./MetricIcon')return iconComponent;
@@ -34,18 +36,20 @@ function html(node){
  if(typeof node!=='object')return escape(node);
  if(typeof node.type==='function')return html(node.type(node.props));
  if(typeof node.type!=='string')return html(node.props.children);
+ if(node.type==='style')return '';
  const attrs=Object.entries(node.props).filter(([key,val])=>key!=='children'&&key!=='key'&&!key.startsWith('on')&&val!==undefined).map(([key,value])=>{
   if(key==='style')value=Object.entries(value).filter(([,v])=>v!==undefined).map(([k,v])=>`${k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())}:${typeof v==='number'&&!unitless.has(k)?v+'px':v}`).join(';');
-  return `${key==='className'?'class':key}="${escape(value)}"`;
+  return `${key==='className'?'class':key==='fontSize'?'font-size':key==='fontFamily'?'font-family':key==='fontWeight'?'font-weight':key==='textAnchor'?'text-anchor':key}="${escape(value)}"`;
  }).join(' ');
  return `<${node.type} ${attrs}>${html(node.props.children)}</${node.type}>`;
 }
+const selectedCSS=[...new Set(cases.filter(c=>c.family&&c.family!=='barlow').map(c=>selectedFonts.extraFontCSS[c.family][c.italic?'italic':'normal']))].join('\n');
 const rendered=cases.map((item,index)=>{
- const settings={enabled:true,sans:true,fontsize:item.size,font_weight:item.weight,unit_superscript:item.units,colors:{text:'FFFFFF'},background:{mode:'solid',color:'#446688',stops:[]},opacity:100,rounding:10};
+ const settings={enabled:true,sans:true,fontsize:item.size,font_weight:item.weight,font_family:item.family||'barlow',font_italic:!!item.italic,unit_superscript:item.units,colors:{text:'FFFFFF'},background:{mode:'solid',color:'#446688',stops:[]},opacity:100,rounding:10};
  return `<section class="parity-case" id="case-${index}">${html(ModularHud({layout:item.layout,settings,data:initialData,selected:'',onSelect:()=>{},editing:false}))}</section>`;
 }).join('');
 const script=`(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);const cases=${JSON.stringify(cases)};const failures=[];let maxError=0;for(let i=0;i<cases.length;i++){const host=document.getElementById('case-'+i),origin=host.getBoundingClientRect();for(const node of host.querySelectorAll('[data-node-id]')){const r=node.getBoundingClientRect(),expected=cases[i].boxes[node.dataset.nodeId],actual=[r.x-origin.x,r.y-origin.y,r.width,r.height];for(let axis=0;axis<4;axis++){const error=Math.abs(actual[axis]-expected[axis]);maxError=Math.max(maxError,error);if(error>.6)failures.push({case:i,id:node.dataset.nodeId,axis,expected:expected[axis],actual:actual[axis]});}}const checkRadius=n=>{if(n.cornerRadius!==undefined){const element=host.querySelector('[data-node-id=\"'+n.id+'\"]'),radius=parseFloat(getComputedStyle(element).borderTopLeftRadius);if(radius!==n.cornerRadius)failures.push({case:i,id:n.id,axis:'radius',expected:n.cornerRadius,actual:radius});}n.children.forEach(checkRadius)};checkRadius(cases[i].layout.root);}document.body.dataset.parity=btoa(JSON.stringify({maxError,failures}));})();`;
-writeFileSync(output,`<!doctype html><meta charset="utf-8"><style>${previewFontCSS}*{box-sizing:border-box}body{margin:0}.parity-case{position:relative;width:1280px;height:800px}.hud-node{white-space:nowrap;min-width:0}</style>${rendered}<script>${script}</script>`);
+writeFileSync(output,`<!doctype html><meta charset="utf-8"><style>${previewFontCSS}${selectedCSS}*{box-sizing:border-box}body{margin:0}.parity-case{position:relative;width:1280px;height:800px}.hud-node{white-space:nowrap;min-width:0}</style>${rendered}<script>${script}</script>`);
 if(browser==='--emit'){console.log(output);process.exit(0)}
 // Headless Chrome occasionally exits --dump-dom before embedded WOFF2 faces
 // settle, especially under CI CPU contention. Retry *only* missing marker

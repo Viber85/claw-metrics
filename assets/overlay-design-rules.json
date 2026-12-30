@@ -57,11 +57,23 @@
     "hud_orientation": [
       "horizontal",
       "vertical"
+    ],
+    "font_family": [
+      "barlow",
+      "anybody",
+      "georama",
+      "archivo",
+      "tomorrow",
+      "victormono",
+      "quantico",
+      "baijamjuree",
+      "sciencegothic"
     ]
   },
   "booleans": [
     "sans",
-    "unit_superscript"
+    "unit_superscript",
+    "font_italic"
   ],
   "colors": [
     "text",
@@ -173,6 +185,8 @@
     "rounding": 10,
     "opacity": 80,
     "graph_style": "line",
-    "unit_superscript": false
+    "unit_superscript": false,
+    "font_family": "barlow",
+    "font_italic": false
   }
 }

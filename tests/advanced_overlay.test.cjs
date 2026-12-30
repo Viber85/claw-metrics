@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {AdvancedOverlay} from './src/modular/AdvancedOverlay';
 import {defaults} from './src/controller';
 import {group,metric} from './src/modular/model';
-window.settings={...defaults,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph'),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load'),metric('indicator.fps.ms',{width:128,height:16,indicator:{shape:'segmented',min:0,max:50,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[],segmentCount:12,segmentGap:3}}),metric('indicator.gpu.temp',{width:72,height:72,indicator:{shape:'radial-segments',min:0,max:100,thickness:8,rounded:false,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:60,color:'#FFAA00'}],segmentCount:16,segmentGap:2}})])}};
+window.settings={...defaults,font_family:'sciencegothic',font_italic:true,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph'),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load'),metric('indicator.fps.ms',{width:128,height:16,indicator:{shape:'segmented',min:0,max:50,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[],segmentCount:12,segmentGap:3}}),metric('indicator.gpu.temp',{width:72,height:72,indicator:{shape:'radial-segments',min:0,max:100,thickness:8,rounded:false,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:60,color:'#FFAA00'}],segmentCount:16,segmentGap:2}})])}};
 window.active=true;window.calls=[];window.requests=[];
 window.SteamUIStore={WindowStore:{GamepadUIMainWindowInstance:{m_locationPathname:'/apprunning',BrowserWindow:window,CompositionStateStore:{
  AddMinimumCompositionStateRequest:(...x)=>window.requests.push(['add',...x]),
@@ -30,6 +30,9 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       await document.fonts.ready;await settle();
       const host=document.querySelector('#claw-metrics-advanced'),fps=host.querySelector('[data-fps-ink]');
       if(fps.getAttribute('aria-label')!=='59 FPS')throw Error('Missing live FPS');
+      const fontFamily=getComputedStyle(host.querySelector('.modular-hud')).fontFamily;
+      if(!fontFamily.includes('ClawFont-sciencegothic-italic')||!document.fonts.check('400 24px ClawFont-sciencegothic-italic'))throw Error('Selected real font not loaded in Advanced overlay');
+
       const box=fps.getBoundingClientRect();
       if(box.width<36||box.height<24)throw Error('300% vector glyph not visible');
       const icon=host.querySelector('[data-metric-icon="icon.cpu"]');

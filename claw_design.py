@@ -64,6 +64,7 @@ def appearance(value):
             if not isinstance(b["stops"], list) or not 2 <= len(b["stops"]) <= 8: raise ValueError("Expected 2–8 gradient stops")
             target["stops"] = [{"position":number(s["position"],0,100),"color":color(s["color"])} for s in b["stops"]]
             target["stops"].sort(key=lambda s:s["position"])
+    if out["font_family"] == "barlow": out["font_italic"] = False
     return out
 
 

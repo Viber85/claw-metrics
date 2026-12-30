@@ -51,6 +51,10 @@ jobs:
           (target / "OFL.txt").write_bytes(license_text)
           print("Four font weights and OFL license bundled successfully")
           PY
+      - name: Generate licensed selected font assets
+        run: |
+          python3 -m pip install fonttools==4.61.1 brotli==1.1.0
+          python3 tools/build_font_pack.py
       - name: Python tests
         env:
           CLAW_METRICS_SKIP_FONT_DOWNLOAD: "1"

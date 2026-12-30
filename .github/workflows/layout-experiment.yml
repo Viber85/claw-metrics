@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.12 ZIP
+name: Build Claw Metrics v0.4.13 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.12-fullscreen-editor
+  group: claw-metrics-v0.4.13-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -53,6 +53,10 @@ jobs:
           (target / "OFL.txt").write_bytes(license_text)
           print("Four font weights and OFL license bundled successfully")
           PY
+      - name: Generate the eight licensed selected font families
+        run: |
+          python3 -m pip install fonttools==4.61.1 brotli==1.1.0
+          python3 tools/build_font_pack.py
       - name: Python tests
         env:
           CLAW_METRICS_SKIP_FONT_DOWNLOAD: "1"
@@ -405,7 +409,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.12.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.13.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -423,29 +427,40 @@ jobs:
               for bits, elf in (('32', 1), ('64', 2)):
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
+              manifest=json.loads(z.read('ClawMetrics/assets/fonts/selected/manifest.json'))
+              assert len(manifest['families']) == 8
+              import hashlib
+              for family,entry in manifest['families'].items():
+                  assert 'ClawMetrics/assets/fonts/selected/'+family+'-OFL.txt' in z.namelist()
+                  for style,faces in entry['faces'].items():
+                      assert len(faces)==4
+                      for weight,face in faces.items():
+                          blob=z.read('ClawMetrics/assets/fonts/selected/'+face['file'])
+                          assert hashlib.sha256(blob).hexdigest()==face['sha256']
+                          assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.12', package['version']
+              assert package['version'] == '0.4.13', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.12
-          path: ClawMetrics-v0.4.12.zip
+          name: ClawMetrics-v0.4.13
+          path: ClawMetrics-v0.4.13.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Add Background skew (-20° to +20°) to each editable group in the Style section. Only the group's background and outline are sheared about their center; text, icons, gauges, graphs, layout geometry and selection remain unchanged. Rounded corners, opacity and outline settings are retained. The control is available to Copy/Paste Style.
+          Adds eight user-selected OFL font families: Anybody Condensed, Georama Condensed, Archivo Condensed, Tomorrow, Victor Mono, Quantico, Bai Jamjuree and Science Gothic. Choose Overlay > Typography > Font family (or Colors & Font). Four standard weight selections are retained; Quantico has only Regular and Bold and maps the other selections to real available cuts. True italic is used for seven families; Science Gothic uses its native -10 degree slant axis.
 
-          Both Advanced and Native renderers support the setting. Older layouts without a nonzero skew use their original transport (V6–V10); skewed layouts use V11. Existing layouts default to zero. Physical handheld validation remains to be done.
+          The selected font and style apply globally; per-element weights remain independent. Offline font assets, portable designs, saved styles, both renderers and existing default Barlow layouts are supported. Only the selected family/style is loaded into the runtime atlas. On-device validation remains outstanding.
           EOF
-          gh release create v0.4.12 ClawMetrics-v0.4.12.zip \
+          gh release create v0.4.13 ClawMetrics-v0.4.13.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.12 – Background skew" \
+            --title "Claw Metrics v0.4.13 – Selected typography" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.12.zip ClawMetrics-v0.2.4-test.142.zip
-          gh release create v0.2.4-test.142 ClawMetrics-v0.2.4-test.142.zip \
+          cp ClawMetrics-v0.4.13.zip ClawMetrics-v0.2.4-test.143.zip
+          gh release create v0.2.4-test.143 ClawMetrics-v0.2.4-test.143.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.12 – Update from older test builds" \
+            --title "Claw Metrics v0.4.13 – Update from older test builds" \
             --notes-file release-notes.txt

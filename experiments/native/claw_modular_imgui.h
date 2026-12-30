@@ -108,7 +108,7 @@ inline Size reading_size(const Text& text,const std::string& token,float size,bo
 }
 inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
                      std::map<std::string,Text> readings, std::vector<float> graph,
-                     size_t root,Size screen,Anchor anchor,float x,float y,float font,bool unit_superscript=false,const FontFaces& faces={}) {
+                     size_t root,Size screen,Anchor anchor,float x,float y,float font,bool unit_superscript=false,const FontFaces& faces={},bool reserve_widest_digit=false) {
     if(nodes.empty()||nodes.size()>96||root>=nodes.size()||styles.size()!=nodes.size()||graph.size()>30000)throw std::invalid_argument("Invalid drawing snapshot");
     for(const auto& s:styles)if(!range(s.rounding,0,1000)||!range(s.outline_width,0,12)||!range(s.separator_opacity,0,100)||!range(s.background_skew,-20,20))throw std::invalid_argument("Invalid drawing style");
     for(float value:graph)if(!range(value,0,1000000))throw std::invalid_argument("Invalid graph sample");
@@ -149,7 +149,15 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
             for(char& digit:eights)if(digit>='0'&&digit<='9')digit='8';
             auto zeroes=eights;
             for(char& digit:zeroes)if(digit=='8')digit='0';
-            for(const auto* reference:{&eights,&zeroes}){
+            auto widest=eights;
+            if(reserve_widest_digit){
+                char chosen='0';
+                for(char digit='1';digit<='9';++digit)
+                    if(text.font->GetCharAdvance(digit)>text.font->GetCharAdvance(chosen))chosen=digit;
+                for(char& digit:widest)if(digit=='8')digit=chosen;
+            }
+            for(const auto* reference:{&eights,&zeroes,reserve_widest_digit?&widest:nullptr}){
+                if(!reference)continue;
                 auto slot=reading_size(text,token,size,unit_superscript,*reference);
                 extent.w=std::max(extent.w,slot.w);extent.h=std::max(extent.h,slot.h);
             }

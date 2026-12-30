@@ -62,3 +62,4 @@ devlab/public/
 
 # Hash-verified Barlow assets fetched by release workflow
 assets/fonts/
+/src/modular/selected-font-assets.generated.ts

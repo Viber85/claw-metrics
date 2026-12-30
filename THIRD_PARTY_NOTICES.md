@@ -10,3 +10,7 @@ Claw Metrics original project code is licensed under GPL-3.0-only. This does not
 The Advanced renderer's Steam notification-composition discovery is adapted from Hooandee/Panel de Control (`src/platform/overGameComposition.tsx`, GPL-3.0; https://github.com/Hooandee/panel-de-control). This project retains the GPL-3.0-only license; the local telemetry bridge and rendering are Claw Metrics code.
 
 The exact corresponding Claw Metrics code and build scripts for each release are available via its GitHub tag.
+
+## Selected overlay fonts (v0.4.13)
+
+Anybody, Georama, Archivo, Tomorrow, Victor Mono, Quantico, Bai Jamjuree and Science Gothic are distributed under their respective SIL Open Font Licenses. Their original notices and licenses are packaged as `assets/fonts/selected/<family>-OFL.txt`. Source files are obtained from the immutable Google Fonts tree identified in `tools/build_font_pack.py`; variable-derived static faces have distinct internal Claw names. The manifest records the original file and verified static TTF checksum for every face. The browser WOFF2 assets are derived from those same static TTF bytes.

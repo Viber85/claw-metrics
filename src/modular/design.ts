@@ -25,6 +25,7 @@ export function validateAppearance(value:any):Record<string,any>{
   for(const [k,lo,hi] of [['angle',0,360],['outline_width',1,6],['outline_opacity',0,100],['center_x',0,100],['center_y',0,100],['radius',1,200]] as [string,number,number][])if(k in b)t[k]=number(b[k],lo,hi);
   if('stops' in b){if(!Array.isArray(b.stops)||b.stops.length<2||b.stops.length>8)throw Error('Expected 2–8 gradient stops');t.stops=b.stops.map((s:any)=>({position:number(s.position,0,100),color:color(s.color)})).sort((a:any,b:any)=>a.position-b.position)}
  }
+ if(out.font_family==='barlow')out.font_italic=false;
  return out;
 }
 export function parseDesign(text:string):{layout:Layout;appearance:Record<string,any>}{

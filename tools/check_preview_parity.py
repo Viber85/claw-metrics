@@ -124,6 +124,32 @@ def run(args):
                 assert actual==original,'Background skew must not change native layout geometry'
                 cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=actual))
                 if free and angle==20:raster(target.with_suffix('.json'))
+        # Test all eight selected families and both actual orientations, using
+        # the same static bytes that the game loads and the browser WOFF2 derives from.
+        selected_dir=pathlib.Path(args.font_dir)/'selected'
+        selected_manifest=selected_dir/'manifest.json'
+        if selected_manifest.is_file():
+            fonts=json.loads(selected_manifest.read_text())['families']
+            for family,entry in fonts.items():
+                for style,face in entry['faces'].items():
+                    aliases=tmp/(family+'-'+style);aliases.mkdir()
+                    for key,label in (('light','Light'),('regular','Regular'),('semibold','SemiBold'),('bold','Bold')):
+                        src=selected_dir/face[key]['file']
+                        assert hashlib.sha256(src.read_bytes()).hexdigest()==face[key]['sha256']
+                        shutil.copyfile(src,aliases/('BarlowSemiCondensed-'+label+'.ttf'))
+                    doc=fixture()
+                    # Keep font-scaled text, units, inherited and override weights,
+                    # and an FPS reading using true selected-family digit ink.
+                    doc['root']['children'].append(node('selected-fps',token='fps.value'))
+                    name=f'font-{family}-{style}'
+                    transport=tmp/'layout';transport.write_text(schema.encode_native(doc))
+                    target=output/name
+                    subprocess.run([str(probe),str(aliases/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),'18','1','selected'],check=True)
+                    boxes=json.loads(target.with_suffix('.json').read_text())['boxes']
+                    cases.append(dict(layout=doc,size=18,units=True,weight='regular',family=family,italic=style=='italic',boxes=boxes))
+                    if family=='sciencegothic' and style=='italic':raster(target.with_suffix('.json'))
+        else:
+            print('Selected font pack absent; legacy parity only.',flush=True)
         manifest=output/'cases.json';manifest.write_text(json.dumps(cases))
         print(f'PASS real ImGui: {len(cases)} padded CPU/GPU/RAM/VRAM cases, matching card widths, nested scale, 4 font weights and both unit modes.',flush=True)
         if not args.native_only:

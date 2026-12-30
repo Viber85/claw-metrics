@@ -24,8 +24,8 @@ with tempfile.TemporaryDirectory() as directory:
     (tmp/'modular.json').write_text(json.dumps(manifest))
     def atomic(path,text):
         staging=path.with_suffix('.tmp');staging.write_text(text);os.replace(staging,path)
-    def settings(size=24, style="line", background="linear", enabled=True, units=False):
-        value=main.normalize({'unit_superscript':units,'token_colors':{'tdp.label':'FFAC12','tdp.value':'DDEEFF'},'token_weights':{'tdp.label':'bold','tdp.value':'light'},'modular_enabled':enabled,'modular_layout':docs['two-rows'],'graph_style':style,'background':{'mode':background,'outline_enabled':True,'outline_width':2,'outline_opacity':60},'rounding':1000,'opacity':0 if background=='solid' else 80,'fontsize':size,'fps':True,'cpu':True,'gpu':True,'ram':True,'vram':True,'battery':True,'tdp':True,'draw':True,'frametime':True,'time':True,'hud_position':'top-left','metrics':{'graph':True,'fps_average':True,'fps_low1':True,'ram_game':True,'ram_swap':True}})
+    def settings(size=24, style="line", background="linear", enabled=True, units=False, family="barlow", italic=False):
+        value=main.normalize({'font_family':family,'font_italic':italic,'unit_superscript':units,'token_colors':{'tdp.label':'FFAC12','tdp.value':'DDEEFF'},'token_weights':{'tdp.label':'bold','tdp.value':'light'},'modular_enabled':enabled,'modular_layout':docs['two-rows'],'graph_style':style,'background':{'mode':background,'outline_enabled':True,'outline_width':2,'outline_opacity':60},'rounding':1000,'opacity':0 if background=='solid' else 80,'fontsize':size,'fps':True,'cpu':True,'gpu':True,'ram':True,'vram':True,'battery':True,'tdp':True,'draw':True,'frametime':True,'time':True,'hud_position':'top-left','metrics':{'graph':True,'fps_average':True,'fps_low1':True,'ram_game':True,'ram_swap':True}})
         atomic(config,main.mango_config(value,native_spacing=True)+'fps_limit=60\n')
         # Match the production Apply layout contract: the native loader watches
         # modular.layout.enabled, not modular_enabled in MangoHud.conf.
@@ -73,9 +73,9 @@ with tempfile.TemporaryDirectory() as directory:
             if stop.wait(2):return
             atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'area','radial',units=True)
             if stop.wait(2):return
-            settings(26,'bars','solid',units=True)
+            settings(26,'bars','solid',units=True,family="tomorrow",italic=True) if (ROOT/"assets/fonts/selected/manifest.json").is_file() else settings(26,'bars','solid',units=True)
             if stop.wait(2):return
-            settings(26,'dual','linear')
+            settings(26,'dual','linear',family='sciencegothic',italic=True) if (ROOT/'assets/fonts/selected/manifest.json').is_file() else settings(26,'dual','linear')
             if stop.wait(2):return
             settings(26,'smooth','radial')
             if stop.wait(2):return
@@ -101,6 +101,10 @@ with tempfile.TemporaryDirectory() as directory:
     assert result.returncode==0,('Vulkan process failed',result.returncode)
     matches=re.findall(r'CLAW_MODULAR nodes=(\d+) root=(\S+) fps=([\d.]+) vertices=(\d+) outside=(\d+) frame=(\d+)',log)
     assert matches,'Modular path never drew'
+    if (ROOT/'assets/fonts/selected/manifest.json').is_file():
+        for family in ('tomorrow','sciencegothic'):
+            assert re.search(r'CLAW_FONT_FACE configured=.*ClawFont-'+family+r'-italic-regular.ttf regular=.*'+family+r'-italic-regular',log),('Live native font reload did not load selected face',family)
+
     assert {int(m[0]) for m in matches}==expected_counts,matches
     for count,key,fps,vertices,outside,frame in matches:
         assert float(fps)>0 and int(vertices)>100 and outside=='0',matches

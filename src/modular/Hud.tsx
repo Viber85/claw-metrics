@@ -4,6 +4,7 @@ import {MetricIcon} from './MetricIcon';
 import {MetricIndicator} from './MetricIndicator';
 import {metricIcons} from './icon-data';
 import {fpsFontMetrics} from './fps-font-metrics';
+import {extraFontCSS,extraFontMetrics} from './selected-font-assets.generated';
 const weights:any={light:300,regular:400,semibold:600,bold:700};
 // Match the native renderer's reserved reading widths so alignment and spacing
 // do not change when sample values are shorter than live values.
@@ -32,8 +33,8 @@ export function readingText(token:string,value:string,superscript:boolean){
 // Preserve the widest 0/8 glyph for the CURRENT digit count, not a fixed
 // three-digit/three-decimal box. Digit-count changes may grow naturally.
 export function readingReference(value:string,fallback:string){return (value||fallback).replace(/[0-9]/g,'8')}
-export function ReservedReading({token,value,reference,superscript}:{token:string;value:string;reference:string;superscript:boolean}){
- return <span aria-hidden="true" style={{visibility:'hidden',display:'grid'}}>{[reference,reference.replace(/8/g,'0'),value].map((text,index)=><span key={index} style={{gridArea:'1 / 1',display:'flex'}}>{readingText(token,text,superscript)}</span>)}</span>;
+export function ReservedReading({token,value,reference,superscript,widest}:{token:string;value:string;reference:string;superscript:boolean;widest?:string}){
+ return <span aria-hidden="true" style={{visibility:'hidden',display:'grid'}}>{[reference,reference.replace(/8/g,'0'),...(widest?[reference.replace(/8/g,widest)]:[]),value].map((text,index)=><span key={index} style={{gridArea:'1 / 1',display:'flex'}}>{readingText(token,text,superscript)}</span>)}</span>;
 }
 export function batteryTime(count:number,status:string,hours:number,online=false){
  if(count<=0)return {text:'--',plugged:false};
@@ -43,13 +44,24 @@ export function batteryTime(count:number,status:string,hours:number,online=false
  return {text:total<1?'--':`${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`,plugged:false};
 }
 export function Plug(){return <svg aria-label="Charger connected" width=".8em" height="1em" viewBox="0 0 80 100" style={{display:'block'}}><path d="M25 8V35 M55 8V35 M40 60V84H68" fill="none" stroke="currentColor" strokeWidth="7"/><rect x="12" y="30" width="56" height="34" rx="10" fill="currentColor"/></svg>}
-export function fpsBox(value:string,weight:string='regular',sans=true){
- const metrics=fpsFontMetrics[(!sans?'sans':weight in fpsFontMetrics&&weight!=='sans'?weight:'regular') as keyof typeof fpsFontMetrics];
+export function fpsBox(value:string,weight:string='regular',sans=true,family='barlow',style='normal',atlasSize=18){
+ let metrics=(sans?extraFontMetrics?.[family]?.[style]?.[weight]:null)||fpsFontMetrics[(!sans?'sans':weight in fpsFontMetrics&&weight!=='sans'?weight:'regular') as keyof typeof fpsFontMetrics];
+ // Selected fonts include the source glyph bounding boxes. Convert the
+ // STB atlas's 2× horizontal / 1× vertical bitmap envelope back to font
+ // units, so the SVG and native selection box have identical dimensions.
+ if(metrics.digitBounds&&atlasSize>0){
+  const scale=atlasSize/metrics.lineUnits;
+  const boxes=Object.entries(metrics.digitBounds as Record<string,number[]>).map(([digit,[x0,y0,x1,y1]])=>{
+   const dx=(metrics.advance-metrics.advances[digit])/2;
+   return [(Math.floor(x0*scale*2)/2-.25)/scale+dx,Math.floor(y0*scale)/scale,(Math.ceil(x1*scale*2)/2+.25)/scale+dx,Math.ceil(y1*scale)/scale];
+  });
+  metrics={...metrics,left:Math.min(...boxes.map(b=>b[0])),bottom:Math.min(...boxes.map(b=>b[1])),right:Math.max(...boxes.map(b=>b[2])),top:Math.max(...boxes.map(b=>b[3]))};
+ }
  const text=/^[0-9-]+$/.test(value)?value:'--';
  return {metrics,text,width:Math.max(0,text.length-1)*metrics.advance+metrics.right-metrics.left,height:metrics.top-metrics.bottom};
 }
-export function FpsValue({value,weight,sans}:{value:string;weight:string;sans:boolean}){
- const {metrics:m,text,width,height}=fpsBox(value,weight,sans);
+export function FpsValue({value,weight,sans,family='barlow',style='normal',atlasSize=18}:{value:string;weight:string;sans:boolean;family?:string;style?:string;atlasSize?:number}){
+ const {metrics:m,text,width,height}=fpsBox(value,weight,sans,family,style,atlasSize);
  return <svg data-fps-ink="true" role="img" aria-label={`${text} FPS`} width={`${width/m.lineUnits}em`} height={`${height/m.lineUnits}em`} viewBox={`${m.left} ${-m.top} ${width} ${height}`} style={{display:'block',overflow:'visible',fill:'currentColor',fontFamily:'inherit',fontWeight:'inherit'}}>
  {Array.from(text).map((digit,index)=><text key={index} x={index*m.advance+(m.advance-m.advances[digit as keyof typeof m.advances])/2} y={0} fontSize={m.lineUnits} style={{fontVariantNumeric:'normal',fontKerning:'none'}}>{digit}</text>)}
  </svg>;
@@ -109,7 +121,10 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   // One guarded font-ready pass updates auto-width graphs without resize loops.
   const fonts=element.ownerDocument?.fonts??(typeof document!=='undefined'?document.fonts:undefined);if(fonts)void fonts.ready.then(measure);
   return()=>{alive=false};
- },[layout,s.fontsize,s.sans,s.font_weight,s.token_weights,s.unit_superscript,d.liveReadings]);
+ },[layout,s.fontsize,s.sans,s.font_weight,s.font_family,s.font_italic,s.token_weights,s.unit_superscript,d.liveReadings]);
+ const faceStyle=s.font_italic?'italic':'normal';
+ const family=s.sans&&extraFontCSS?.[s.font_family]?.[faceStyle]?s.font_family:'barlow';
+ const customCSS=extraFontCSS?.[family]?.[faceStyle];
  const remaining=d.liveReadings?{text:d.liveReadings["battery.time"]??"--",plugged:d.liveReadings["battery.plugged"]==="1"}:batteryTime(d.batteryCount??1,d.batteryStatus??'Discharging',d.batteryHours??2.25,d.batteryPlugged??false);
  const values:any={'fps.value':d.fps,'fps.ms':`${d.ms} ms`,'fps.average':`AVG ${d.average}`,'fps.low1':`1% LOW ${d.low1}`,'fps.game':`GAME ${Math.round(d.fps/2)}`,'fps.generated':`FG ${d.fps-Math.round(d.fps/2)}`,'fps.output':`OUT ${d.fps}`,'cpu.load':`${d.cpu}%`,'cpu.temp':`${d.cpuTemp}°C`,'cpu.clock':`${d.cpuClock} MHz`,'cpu.power':`${d.cpuPower} W`,'gpu.load':`${d.gpu}%`,'gpu.temp':`${d.gpuTemp}°C`,'gpu.clock':`${d.gpuClock} MHz`,'gpu.power':`${d.gpuPower} W`,'gpu.junction':'68°C','gpu.fan':'2800 RPM','gpu.voltage':'850 mV','ram.value':`${d.ram} GiB`,'ram.game':`GAME ${d.gameRam} GiB`,'ram.swap':`SWAP ${d.swap} GiB`,'vram.value':`${d.vram} GiB`,'vram.temp':'58°C','vram.clock':'900 MHz','battery.value':`${d.battery}%`,'battery.time':remaining.text,'battery.power':`${s.custom_labels?.draw||'DRAW'} ${d.draw} W`,'tdp.value':`${s.custom_labels?.tdp||'TDP'} ${d.tdp} W`,'tdp.reading':`${d.tdp} W`,'time.value':'22:15'};
  if(d.liveReadings){
@@ -124,6 +139,8 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const inheritedToken=n.token==='tdp.reading'?'tdp.value':n.token;
   const weight=override||s.token_weights?.[n.token]||s.token_weights?.[inheritedToken]||s.font_weight||'regular';
   const fontWeight=s.sans?(weights[weight]||400):400;
+  const advances=extraFontMetrics?.[family]?.[faceStyle]?.[weight]?.advances;
+  const widest=advances?Array.from('0123456789').reduce((a,b)=>advances[b]>advances[a]?b:a,'0'):undefined;
   const palette=n.token==='fps.label'?'fps_label':n.token==='fps.value'?'fps_value':n.token==='battery.power'?'draw':n.token==='time.value'?'time':isGraph(n.token)?'graph':n.token==='separator'?'separator':part==='label'?category:'text';
   const color=n.color||'#'+(s.token_colors?.[n.token]||s.token_colors?.[inheritedToken]||s.colors[palette]||s.colors.text);
   const padding=root?layout:n;
@@ -157,12 +174,12 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const minimumWidth:React.CSSProperties=n.minWidth?{
    minWidth:n.minWidth+left+right,boxSizing:'border-box',justifyContent
   }:{};
-  if(n.token==='fps.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight}}><FpsValue value={String(value)} weight={weight} sans={Boolean(s.sans)}/></div>;
+  if(n.token==='fps.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight}}><FpsValue value={String(value)} weight={weight} sans={Boolean(s.sans)} family={family} style={faceStyle} atlasSize={s.fontsize}/></div>;
   if(n.token==='tdp.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color,fontWeight,flexDirection:'row',gap:'.25em',alignItems:'flex-start'}}><span data-tdp-part="label" style={{color:n.color||'#'+(s.token_colors?.['tdp.label']||s.colors.tdp||s.colors.text),fontWeight:s.sans?(weights[override||s.token_weights?.['tdp.label']||s.font_weight]||400):400,lineHeight:'1em',paddingTop:s.unit_superscript?'.18em':0}}>{s.custom_labels?.tdp||'TDP'}</span><span data-tdp-part="value">{readingText('tdp.value',d.liveReadings?values['tdp.reading']:`${d.tdp} W`,s.unit_superscript)}</span></div>;
-  if(n.token==='battery.time'&&remaining.plugged)return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color}}><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript}/><span style={{position:'absolute',left,right,top,display:'flex',justifyContent,paddingTop:s.unit_superscript?'.18em':0}}><Plug/></span></div>;
-  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style} live={d.liveReadings?(d.liveGraphs??{}):undefined}/>:n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:slots[n.token]?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{readingText(n.token,String(value),s.unit_superscript)}</span></>:readingText(n.token,String(value),s.unit_superscript)}</div>
+  if(n.token==='battery.time'&&remaining.plugged)return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color}}><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript} widest={widest}/><span style={{position:'absolute',left,right,top,display:'flex',justifyContent,paddingTop:s.unit_superscript?'.18em':0}}><Plug/></span></div>;
+  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style} live={d.liveReadings?(d.liveGraphs??{}):undefined}/>:n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:slots[n.token]?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript} widest={widest}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{readingText(n.token,String(value),s.unit_superscript)}</span></>:readingText(n.token,String(value),s.unit_superscript)}</div>
  }
  const bottom=layout.anchor.startsWith('bottom'),right=layout.anchor.endsWith('right'),center=layout.anchor.endsWith('center'),middle=layout.anchor.startsWith('center-');
- return s.enabled?<div ref={host} className="modular-hud" style={{position:'absolute',top:middle?`calc(50% + ${layout.y}px)`:bottom?undefined:layout.y,bottom:bottom?layout.y:undefined,left:center?'50%':right?undefined:layout.x,right:right?layout.x:undefined,transform:center?`translateX(calc(-50% + ${layout.x}px))`:middle?'translateY(-50%)':undefined,fontSize:s.fontsize,fontFamily:s.sans?'ClawPreviewBarlow':'ClawPreviewSans',fontWeight:s.sans?(weights[s.font_weight]||400):400,fontKerning:'none',fontVariantNumeric:'normal',fontVariantLigatures:'none',letterSpacing:0,lineHeight:1.2}}>{render(layout.root,true)}</div>:null;
+ return s.enabled?<div ref={host} className="modular-hud" style={{position:'absolute',top:middle?`calc(50% + ${layout.y}px)`:bottom?undefined:layout.y,bottom:bottom?layout.y:undefined,left:center?'50%':right?undefined:layout.x,right:right?layout.x:undefined,transform:center?`translateX(calc(-50% + ${layout.x}px))`:middle?'translateY(-50%)':undefined,fontSize:s.fontsize,fontFamily:s.sans?(customCSS?'ClawFont-'+family+'-'+faceStyle:'ClawPreviewBarlow'):'ClawPreviewSans',fontWeight:s.sans?(weights[s.font_weight]||400):400,fontKerning:'none',fontVariantNumeric:'normal',fontVariantLigatures:'none',letterSpacing:0,lineHeight:1.2}}>{customCSS&&<style>{customCSS}</style>}{render(layout.root,true)}</div>:null;
 }
 

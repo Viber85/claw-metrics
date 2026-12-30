@@ -47,6 +47,7 @@ import { arrangeGroups, selectableGroup, type Alignment, type Arrange } from './
 import { copyGroupStyle, canPasteGroupStyle, pasteGroupStyle, groupStyleFields, groupStyleValue, type GroupStyleClipboard, type GroupStyleKey } from './group-style';
 import { useResizeEditor } from './ResizeEditor';
 import { previewFontCSS } from './preview-fonts';
+import {fontChoices,fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
 import { scene } from './scene';
 import { studioCSS } from './studio-css';
 import { BackgroundEditor } from '../pages/BackgroundEditor';
@@ -450,6 +451,8 @@ export function Studio(p: StudioProps) {
         fontsize,
         sans,
         font_weight,
+        font_family:fontFamily(saved.font_family),
+        font_italic:fontFamily(saved.font_family)!=="barlow"&&!!saved.font_italic,
         token_weights,
         token_colors,
         custom_labels,
@@ -676,6 +679,11 @@ export function Studio(p: StudioProps) {
         return (
           <>
             <CompactToggle label="Use bundled font" checked={s.sans} onChange={(sans) => look({ sans })} />
+            <CompactSelect label="Font family" value={fontFamily(s.font_family)} disabled={!s.sans}
+              options={fontChoices} onChange={(value)=>look({font_family:fontFamily(value),font_italic:value==='barlow'?false:s.font_italic})}/>
+            <CompactToggle label={fontItalicLabel(fontFamily(s.font_family))} checked={!!s.font_italic}
+              disabled={!s.sans||fontFamily(s.font_family)==='barlow'} onChange={(font_italic)=>look({font_italic})}/>
+            {s.font_family==='quantico'&&<small>Quantico has Regular and Bold. Light and SemiBold use the available cuts.</small>}
             <CompactNumber
               label="Text size (px)"
               min={12}
@@ -688,7 +696,7 @@ export function Studio(p: StudioProps) {
               label="Font weight"
               value={s.font_weight}
               disabled={!s.sans}
-              options={['light', 'regular', 'semibold', 'bold'].map((data) => ({ data, label: data }))}
+              options={['light', 'regular', 'semibold', 'bold'].map((data,index) => ({data,label:fontWeightNames(fontFamily(s.font_family))[index]+(s.font_family==='quantico'&&[0,2].includes(index)?' (fallback)':'')}))}
               onChange={(value) => look({ font_weight: value as Settings['font_weight'] })}
             />
             <CompactToggle

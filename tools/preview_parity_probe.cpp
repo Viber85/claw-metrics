@@ -6,7 +6,8 @@
 #include <sstream>
 using namespace claw_modular;
 int main(int argc,char**argv){
- if(argc!=7)return 2;
+ if(argc!=7&&argc!=8)return 2;
+ const bool selected_font=argc==8;
  const float size=std::stof(argv[5]);
  ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;
  io.DisplaySize={1280,800};io.DeltaTime=1.f/60;io.BackendFlags|=ImGuiBackendFlags_RendererHasVtxOffset;
@@ -35,7 +36,7 @@ int main(int argc,char**argv){
   if(a.outline){const unsigned rgb=std::stoul(a.outline_color,nullptr,16);styles[i].outline=IM_COL32(rgb>>16,(rgb>>8)&255,rgb&255,int(a.outline_opacity*255/100));styles[i].outline_width=a.outline_width;}
   if(!a.background.empty()){const unsigned rgb=std::stoul(a.background,nullptr,16);styles[i].fill=IM_COL32(rgb>>16,(rgb>>8)&255,rgb&255,255);}
  }
- auto frame=prepare(doc.nodes,styles,readings,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces);
+ auto frame=prepare(doc.nodes,styles,readings,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font);
  for(size_t i=0;i<doc.nodes.size();++i){const auto& id=doc.nodes[i].id;
   if(id=="ram-light"&&frame.node_readings[i].font!=faces[1])return 5;
   if(id=="ram-bold"&&frame.node_readings[i].font!=faces[4])return 5;
@@ -45,7 +46,7 @@ int main(int argc,char**argv){
  auto changed=readings;
  changed["cpu.clock"].value="2545 MHz";changed["gpu.clock"].value="2545 MHz";
  changed["ram.value"].value="46.2 GiB";changed["vram.value"].value="2.2 GiB";
- auto live=prepare(doc.nodes,styles,changed,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces);
+ auto live=prepare(doc.nodes,styles,changed,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font);
  // Values with the SAME count of digits must have stable geometry. When
  // a digit disappears, the explicit zero-padding design must shrink instead.
  for(size_t i=0;i<doc.nodes.size();++i){
@@ -55,7 +56,7 @@ int main(int argc,char**argv){
  auto compact=readings;
  compact["gpu.clock"].value="600 MHz";
  compact["ram.value"].value="5.4 GiB";
- auto shrunk=prepare(doc.nodes,styles,compact,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces);
+ auto shrunk=prepare(doc.nodes,styles,compact,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font);
  for(size_t i=0;i<doc.nodes.size();++i){
   if(doc.nodes[i].id=="gpu-clock"||doc.nodes[i].id=="ram-value"){
    if(!(shrunk.geometry.boxes[i].w+0.5f<frame.geometry.boxes[i].w))return 6;

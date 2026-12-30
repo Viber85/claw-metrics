@@ -48,6 +48,7 @@ METRICS = {
 }
 TOKEN_SLOTS = ["fps.label","fps.value","fps.ms","cpu.label","cpu.load","cpu.temp","cpu.clock","cpu.power","gpu.label","gpu.load","gpu.temp","gpu.clock","gpu.power","gpu.junction","gpu.fan","gpu.voltage","ram.label","ram.value","vram.label","vram.value","vram.temp","vram.clock","battery.label","battery.value","battery.time","battery.power","time.value","tdp.value","fps.average","fps.low1","ram.game","ram.swap","tdp.label","fps.game","fps.generated","fps.output"]
 FONT_WEIGHTS = ("inherit", "light", "regular", "semibold", "bold")
+FONT_FAMILIES = ("barlow", "anybody", "georama", "archivo", "tomorrow", "victormono", "quantico", "baijamjuree", "sciencegothic")
 FONT_DIGITS = {name: str(index) for index, name in enumerate(FONT_WEIGHTS)}
 
 
@@ -140,6 +141,8 @@ def normalize_style_presets(payload):
         preset = {
             "colors": {**COLORS, **stored_colors},
             "font_weight": item.get("font_weight") if item.get("font_weight") in FONT_WEIGHTS[1:] else "regular",
+            "font_family": item.get("font_family") if item.get("font_family") in FONT_FAMILIES else "barlow",
+            "font_italic": item.get("font_italic") is True and item.get("font_family") in FONT_FAMILIES[1:],
             "fps_bold": item.get("fps_bold") if type(item.get("fps_bold")) is bool else True,
             "token_weights": normalize_token_weights(item.get("token_weights")),
             "token_colors": normalize_token_colors(item.get("token_colors")),
@@ -272,7 +275,7 @@ DEFAULTS = {
     "group_gap_x": 0, "inner_gap": 4, "inline_metrics": True, "fps_bold": True, "graph_style": "line", "unit_superscript": False,
     "vertical_graph_style": "smooth",
     "colors": COLORS,
-    "font_weight": "regular",
+    "font_weight": "regular", "font_family": "barlow", "font_italic": False,
     "token_weights": {}, "token_colors": {}, "style_presets": {},
     "active_style": None, "custom_labels": {}, "style_names": {},
     "order": ORDER, "metrics": METRICS,
@@ -912,6 +915,10 @@ def normalize(payload):
         d["metrics"]["gpu_power"] = False
     if payload.get("font_weight") in ("light", "regular", "semibold", "bold"):
         d["font_weight"] = payload["font_weight"]
+    if payload.get("font_family") in FONT_FAMILIES:
+        d["font_family"] = payload["font_family"]
+    if d["font_family"] == "barlow":
+        d["font_italic"] = False
     if isinstance(payload.get("colors"), dict):
         for key, value in payload["colors"].items():
             if key in COLORS and isinstance(value, str):
@@ -1009,6 +1016,38 @@ def sans_font(weight="regular"):
     if path.is_file() and valid_git_font(path.read_bytes(), BARLOW_BLOBS[weight][1]):
         return str(path)
     return str(font_path())
+
+
+def selected_font_paths(family, italic=False):
+    """Install only the selected family/style; validate every packaged face.
+    Do not load arbitrary paths from settings, and do not synthesize italics.
+    """
+    if family not in FONT_FAMILIES[1:]:
+        return None
+    style = "italic" if italic else "normal"
+    root = pathlib.Path(__file__).resolve().parent / "assets" / "fonts" / "selected"
+    try:
+        manifest = json.loads((root / "manifest.json").read_text())
+        faces = manifest["families"][family]["faces"][style]
+        result = {}
+        for weight in FONT_WEIGHTS[1:]:
+            name = family + "-" + style + "-" + weight + ".ttf"
+            info = faces[weight]
+            if info["file"] != name or not re.fullmatch(r"[a-f0-9]{64}", info["sha256"]):
+                raise ValueError("Invalid selected font manifest")
+            source = root / name
+            dest = BASE / ("ClawFont-" + name)
+            def valid(blob):
+                return blob[:4] in (bytes([0,1,0,0]), b"OTTO") and hashlib.sha256(blob).hexdigest() == info["sha256"]
+            if not dest.is_file() or not valid(dest.read_bytes()) or dest.stat().st_mode & 0o777 != 0o644:
+                data = source.read_bytes()
+                if not valid(data): raise ValueError("Selected font checksum mismatch: " + name)
+                write_atomic(dest, data)
+            result[weight] = str(dest)
+        return result
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("Claw Metrics: selected font unavailable: " + str(error))
+        return None
 
 
 def install_font():
@@ -1218,12 +1257,12 @@ def mango_config(settings, native_spacing=False, show_framegen=False):
         if not is_horizontal:
             lines.append("claw_vertical_category_gap=" + str(d["vertical_category_gap"]))
     if d["sans"]:
-        primary = sans_font(d["font_weight"])
+        chosen = selected_font_paths(d["font_family"], d["font_italic"])
+        primary = chosen[d["font_weight"]] if chosen else sans_font(d["font_weight"])
         lines += ["font_file=" + primary, "font_file_text=" + primary]
-        if native_spacing and condensed_fonts_ready():
-            lines.append("claw_bold_font_file=" + str(condensed_font_path("bold")))
-            for weight in ("light", "regular", "semibold"):
-                lines.append("claw_" + weight + "_font_file=" + str(condensed_font_path(weight)))
+        if native_spacing and (chosen or condensed_fonts_ready()):
+            for weight in ("bold", "light", "regular", "semibold"):
+                lines.append("claw_" + weight + "_font_file=" + (chosen[weight] if chosen else str(condensed_font_path(weight))))
     display = {"fps": "fps", "frametime": "frame_timing", "cpu": "cpu_stats",
                "gpu": "gpu_stats", "ram": "ram", "vram": "vram",
                "battery": "battery", "time": "time"}

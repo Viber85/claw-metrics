@@ -11,7 +11,7 @@ const row=group('Readings',[fps,frame,graph],{axis:'column',gap:10});
 window.ids={fps:fps.id,frame:frame.id,graph:graph.id,row:row.id};
 const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[row],{axis:'row'})};
 window.original=structuredClone(doc);
-createRoot(document.getElementById('root')).render(<Builder initial={doc} preferFree={true} topSafeInset={56} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={doc=>window.applied=doc}/>);
+createRoot(document.getElementById('root')).render(<Builder initial={doc} preferFree={true} topSafeInset={56} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={(doc,appearance)=>{window.applied=doc;window.appearance=appearance}}/>);
 `},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const GamepadButton={DIR_LEFT:1,DIR_RIGHT:2,DIR_UP:3,DIR_DOWN:4};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
  const probe=async()=>{
   const settle=()=>new Promise(r=>setTimeout(r,80)),q=s=>document.querySelector(s),buttons=()=>[...document.querySelectorAll('button')];
@@ -59,6 +59,14 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    check(findDoc(window.applied.root,window.ids.frame).freeY===132,'Exact Y did not persist');
    await click('Undo');await click('Apply layout');
    check(findDoc(window.applied.root,window.ids.frame).freeY===before.freeY,'Undo did not restore offset');
+   await click('Overlay');await click('Typography');await click('Font family');await click('Tomorrow');await document.fonts.ready;await settle();
+   check(getComputedStyle(q('.modular-hud')).fontFamily.includes('ClawFont-tomorrow-normal'),'Selected family missing from real preview');
+   await click('Italic');await document.fonts.ready;await settle();
+   const selectedFamily=getComputedStyle(q('.modular-hud')).fontFamily;
+   check(selectedFamily.includes('ClawFont-tomorrow-italic')&&document.fonts.check('700 20px ClawFont-tomorrow-italic'),'Real italic font not loaded');
+   await click('Apply layout');check(window.appearance.font_family==='tomorrow'&&window.appearance.font_italic===true,'Font choice not persisted');
+   await click('Undo');check(getComputedStyle(q('.modular-hud')).fontFamily.includes('ClawFont-tomorrow-normal'),'Italic undo failed');
+   await click('Redo');check(getComputedStyle(q('.modular-hud')).fontFamily.includes('ClawFont-tomorrow-italic'),'Italic redo failed');
    await click('New');await click('Blank overlay');await settle();await click('Apply layout');
    check(window.applied.root.free&&window.applied.root.children.length===0,'Blank overlay not Free by default');
    document.body.dataset.result='PASS Free defaults, compact rows, single press, hold +/−, release/cancel, Y exact, undo';

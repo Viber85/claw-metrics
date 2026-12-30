@@ -174,7 +174,7 @@ bool ClawTryModular() {
     try {
         const auto size=ImGui::GetIO().DisplaySize;
         const ImU32 root_fill=styles[0].fill;styles[0].fill=0;
-        auto frame=claw_modular::prepare(active->nodes,styles,readings,graph,0,{size.x,size.y},active->anchor,active->x,active->y,p.font_size*p.font_scale,p.claw_unit_superscript,{nullptr,claw_metric_light,claw_metric_regular,claw_metric_semibold,claw_bold_fps_font});
+        auto frame=claw_modular::prepare(active->nodes,styles,readings,graph,0,{size.x,size.y},active->anchor,active->x,active->y,p.font_size*p.font_scale,p.claw_unit_superscript,{nullptr,claw_metric_light,claw_metric_regular,claw_metric_semibold,claw_bold_fps_font},p.font_file.find("ClawFont-")!=std::string::npos);
         frame.graph_style=int(p.claw_graph_style);
         frame.framegen=framegen;
         const auto& box=frame.geometry.boxes[0];
@@ -188,6 +188,13 @@ bool ClawTryModular() {
         auto* draw=ImGui::GetForegroundDrawList();const int before=draw->VtxBuffer.Size;
         claw_modular::paint(frame,draw);
         if(std::getenv("CLAW_METRICS_VERIFY")){
+            static std::string previous_font;
+            const auto loaded_name=claw_metric_regular?claw_metric_regular->GetDebugName():"missing";
+            const std::string font_signature=p.font_file+"|"+loaded_name;
+            if(previous_font!=font_signature){
+                previous_font=font_signature;
+                std::fprintf(stderr,"CLAW_FONT_FACE configured=%s regular=%s\n",p.font_file.c_str(),loaded_name);
+            }
             static std::string previous;
             const auto key=active->nodes[0].id;
             const auto signature=key+std::to_string(p.claw_graph_style)+std::to_string(p.claw_background_mode)+std::to_string(p.claw_unit_superscript)+std::to_string(int(active->anchor));

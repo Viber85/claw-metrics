@@ -162,6 +162,12 @@ The DevLab uses `src/modular/Builder.tsx` and `Hud.tsx`, with browser adapters u
 
 # Claw Metrics v0.2.4-test.109 — Group corners and individual font weights
 
+### Selected font families
+
+Open **Overlay → Typography → Font family** (or **Colors & Font → Global**). In addition to the original Barlow Semi Condensed and Claw Sans, the following offline families are available: Anybody Condensed, Georama Condensed, Archivo Condensed, Tomorrow, Victor Mono, Quantico, Bai Jamjuree and Science Gothic. The selection applies to the whole overlay; individual groups and elements retain independent weight overrides.
+
+Light, Regular, SemiBold and Bold are real font cuts. Quantico offers only Regular and Bold, so its Light and SemiBold selections use those available faces respectively. Seven families supply true italics; Science Gothic uses its designer-supplied −10° variable slant. Barlow's established normal faces and existing layouts are unchanged. Font settings are included in saved styles and portable designs; the game runtime only installs/loads the selected family/style. Font assets are generated from the pinned Google Fonts revision with the included OFL licenses. No runtime network access is required.
+
 Select a group in the editor and open **Appearance → Corner radius** to choose 0–1000 px, including a pill shape. Its background and outline follow the same curve. Overlay retains its existing global Corner radius control.
 
 **Style → Background skew (°)** tilts only the selected group’s background and border from −20° to +20°. Text, icons, gauges and graphs remain upright; group positioning, snapping, resizing and selection use the original rectangular box. The default 0° restores the original appearance. This is included in Copy/Paste Style and portable overlay designs, and works in both renderers. The root overlay remains a rectangular canvas; allow a little extra side padding or spacing for skewed group edges near the screen boundary. Nonzero skew uses the V11 native transport; older documents keep their previous V6–V10 representation.
