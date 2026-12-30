@@ -100,6 +100,9 @@ jobs:
           node tests/group_style_editor.test.cjs "$(command -v google-chrome)"
           node tests/align.test.mjs
           node tests/align_editor.test.cjs "$(command -v google-chrome)"
+          node tests/selection.test.mjs
+          node tests/selection_editor.test.cjs "$(command -v google-chrome)"
+          CLAW_SELECTION_VIEWPORT=800,500 node tests/selection_editor.test.cjs "$(command -v google-chrome)"
           node tests/resize.test.mjs
           node tests/resize_editor.test.cjs "$(command -v google-chrome)"
           node tests/advanced_overlay.test.cjs
