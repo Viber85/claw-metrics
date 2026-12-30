@@ -653,7 +653,7 @@ export function Studio(p: StudioProps) {
         return (
           <>
             <CompactToggle label="Auto scale to resolution" checked={layout.autoScale!==false} onChange={autoScale=>{p.commit({...layout,autoScale});fitMode(true)}}/>
-            <small>{layout.autoScale!==false?'Design resolution · '+p.screenSize.width+' × '+p.screenSize.height:'Pixel-perfect · no automatic scaling'}</small>
+            <small>{layout.autoScale!==false?'Design resolution · '+p.screenSize.width+' × '+p.screenSize.height:'Fixed pixel size · no automatic scaling'}</small>
             <small className="cm-label">Anchor</small>
             <Focusable flow-children="column" className="cm-anchor-layout">
               <Focusable flow-children="column" className="cm-anchor-grid" aria-label="Overlay anchor">
