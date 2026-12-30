@@ -50,9 +50,18 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       const sourceLayout=window.settings.modular_layout;
       const check=async(w,h,factor)=>{
        Object.assign(host.style,{width:w+'px',height:h+'px'});
-       await new Promise(r=>setTimeout(r,500));
-       const root=host.querySelector('.modular-hud').getBoundingClientRect(),native=host.querySelector('[data-metric-icon="icon.cpu"]').getBoundingClientRect();
-       if(Math.abs(native.width-36*factor)>.06||Math.abs(root.x-10*factor)>.06||Math.abs(root.y-12*factor)>.06)throw Error('Incorrect scaled anchor/icon at '+w+'x'+h+' factor '+factor);
+       // The Steam surface may throttle resize observer callbacks. Allow
+       // a few telemetry frames to commit the new measured viewport, but
+       // check the exact same geometry and report the observed dimensions.
+       let detail='';
+       for(let attempt=0;attempt<15;attempt++){
+        await new Promise(r=>setTimeout(r,100));
+        const root=host.querySelector('.modular-hud').getBoundingClientRect(),native=host.querySelector('[data-metric-icon="icon.cpu"]').getBoundingClientRect();
+        const scale=+host.querySelector('[data-resolution-scale]').dataset.resolutionScale;
+        detail=' actual viewport '+host.clientWidth+'x'+host.clientHeight+' scale '+scale+' icon '+native.width+' anchor '+root.x+','+root.y;
+        if(Math.abs(scale-factor)<.001&&Math.abs(native.width-36*factor)<=.06&&Math.abs(root.x-10*factor)<=.06&&Math.abs(root.y-12*factor)<=.06)return;
+       }
+       throw Error('Incorrect scaled anchor/icon at '+w+'x'+h+' factor '+factor+detail);
       };
       await check(1280,800,2/3);
       await check(1920,1200,1);
@@ -74,7 +83,7 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
   fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#222;color:white}</style><div id="root"></div><script>'+bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
   if(process.argv[2]==='--emit'){console.log(html);return}
   try{
-   const output=execFileSync(process.argv[2],['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--window-size=1280,800','--virtual-time-budget=12000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',timeout:60000,maxBuffer:10000000,stdio:['ignore','pipe','pipe']});
+   const output=execFileSync(process.argv[2],['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--window-size=1280,800','--virtual-time-budget=20000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',timeout:60000,maxBuffer:10000000,stdio:['ignore','pipe','pipe']});
    const result=output.match(/data-result="([^"]+)"/)?.[1];
    assert.ok(result?.startsWith('PASS'),result||'Live browser geometry test did not finish');console.log(result);
   }finally{fs.rmSync(dir,{recursive:true,force:true})}

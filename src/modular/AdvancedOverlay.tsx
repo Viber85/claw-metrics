@@ -80,14 +80,14 @@ class OverlayBoundary extends Component<{children:ReactNode;failed:()=>void},{fa
 // screen dimensions; CSS scales the authored SVG/text as vectors.
 function ResolutionHud({layout,settings,sample,host}:{layout:Layout;settings:Settings;sample:Sample;host:HTMLElement}){
  const read=()=>({width:host.clientWidth||host.ownerDocument.defaultView?.innerWidth||1920,height:host.clientHeight||host.ownerDocument.defaultView?.innerHeight||1200});
- const [viewport,setViewport]=useState(read);
+ const [,setViewport]=useState(read);
  useEffect(()=>{
   const update=()=>{const v=read();setViewport(old=>old.width===v.width&&old.height===v.height?old:v)};
   update();const win=host.ownerDocument.defaultView;win?.addEventListener('resize',update);
   const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update);observer?.observe(host);
   return ()=>{observer?.disconnect();win?.removeEventListener('resize',update)};
  },[host]);
- const logical=logicalResolution(layout,viewport);
+ // Read the current composition surface on each telemetry frame as well.\n // A hidden or throttled CEF surface may defer ResizeObserver notifications.\n const logical=logicalResolution(layout,read());
  return <div data-resolution-scale={logical.scale} style={{position:'absolute',top:0,left:0,width:logical.width,height:logical.height,transform:'scale('+logical.scale+')',transformOrigin:'top left'}}>
    <ModularHud layout={layout} settings={settings} data={{liveReadings:sample.readings,liveGraphs:sample.graphs}} selected="" onSelect={()=>{}} editing={false}/>
  </div>;
