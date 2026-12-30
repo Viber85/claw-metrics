@@ -1056,7 +1056,7 @@ def mango_config(settings, native_spacing=False, show_framegen=False):
         required = set()
         def scan(node):
             if not node["visible"]: return
-            if node["kind"] == "metric": required.add(node["token"])
+            if node["kind"] == "metric": required.add(node["token"].removeprefix("indicator."))
             for child in node["children"]: scan(child)
         scan(d["modular_layout"]["root"])
         metric_flags = {"fps.ms":"fps_ms", "fps.average":"fps_average", "fps.low1":"fps_low1",
@@ -1825,6 +1825,41 @@ class Plugin:
             return {"version": version}
         except (OSError, ValueError, TypeError) as error:
             raise RuntimeError("Unable to read the installed plugin package version.") from error
+
+    async def _restart_install_identity(self):
+        """Stable within one installation; different after reinstall/update.
+
+        Decky extracts package.json anew when installing a ZIP. Its inode and
+        modification time change on reinstall, but chmod/chown and restarting
+        the plugin or loader do not change these values.
+        """
+        version = (await self.get_installed_version())["version"]
+        package = pathlib.Path(__file__).with_name("package.json")
+        info = package.stat()
+        identity = f"{version}:{info.st_dev}:{info.st_ino}:{info.st_mtime_ns}"
+        return {"version": version, "install_id": hashlib.sha256(identity.encode()).hexdigest()}
+
+    async def get_restart_offer(self):
+        """Read-only check; never starts/restarts a service."""
+        identity = await self._restart_install_identity()
+        try:
+            acknowledged = (BASE / "restart-offer.json").read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            acknowledged = ""
+        return {**identity, "pending": acknowledged != identity["install_id"]}
+
+    async def acknowledge_restart_offer(self, install_id: str):
+        """Persist the user's decision before a loader restart is requested.
+
+        The exact current installation must match, so an old UI instance
+        cannot silence a newly installed version or restart during an update.
+        There is deliberately no backend shell/systemctl restart command.
+        """
+        identity = await self._restart_install_identity()
+        if not isinstance(install_id, str) or install_id != identity["install_id"]:
+            return {"acknowledged": False}
+        write_atomic(BASE / "restart-offer.json", install_id + "\n")
+        return {"acknowledged": True}
 
     async def check_updates(self):
         """Optional updater: errors must not affect the plugin's core settings."""

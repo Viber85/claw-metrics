@@ -1,4 +1,4 @@
-import { anchorName, designName } from './design-name';
+import { designName } from './design-name';
 import { themeCSS } from '../ui-theme';
 import {
   FiArrowLeft,
@@ -14,6 +14,7 @@ import {
   FiChevronRight,
   FiPlus,
   FiMinus,
+  FiLayers, FiEdit2, FiSliders, FiMoreHorizontal,
 } from 'react-icons/fi';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -68,6 +69,8 @@ export type StudioProps = {
   patchAppearance: (a: Partial<BuilderAppearance>) => void;
   appearance: BuilderAppearance;
   elementFields: ReactNode;
+  dataFields?: ReactNode;
+  actionFields?: ReactNode;
   spacingFields: ReactNode;
   appearanceFields: ReactNode;
   positionFields: ReactNode;
@@ -94,26 +97,23 @@ export type StudioProps = {
   topSafeInset: number;
   guardTextEnter: (event: any) => void;
 };
-type Panel = 'layout' | 'metrics' | 'colors' | 'background' | 'position' | 'new' | 'library' | 'add' | null;
-const panels = [
-  ['layout', 'Layout'],
-  ['metrics', 'Metrics'],
-  ['colors', 'Colors & font'],
-  ['background', 'Background'],
-  ['position', 'Position'],
-] as const;
+type Panel = 'metrics' | 'colors' | 'background' | 'position' | 'new' | 'library' | 'add' | null;
+const tabs = ['Elements', 'Edit', 'Overlay'] as const;
+const editSections = ['Size & position', 'Style', 'Data'] as const;
+const globalSections = ['Position', 'Appearance', 'Typography'] as const;
+const globalPanels = ['position', 'background', 'colors'] as const;
 const scenes = ['Landscape', 'Dark', 'Light', 'Grid'] as const;
-const icons: Record<string, [typeof FaChartBar, string]> = {
-  fps: [FaChartLine, '#a4f64f'],
-  cpu: [FaMicrochip, '#2ae4ff'],
-  gpu: [FaDesktop, '#9ceb46'],
-  ram: [FaMemory, '#d596fc'],
-  vram: [FaMemory, '#e781c0'],
-  battery: [FaBatteryThreeQuarters, '#75edbb'],
-  time: [FaClock, '#fff'],
-  tdp: [FaBolt, '#ffd472'],
-  graph: [FaChartLine, '#60efad'],
-  separator: [FaMinus, '#bed1e3'],
+const icons: Record<string, typeof FaChartBar> = {
+  fps: FaChartLine,
+  cpu: FaMicrochip,
+  gpu: FaDesktop,
+  ram: FaMemory,
+  vram: FaMemory,
+  battery: FaBatteryThreeQuarters,
+  time: FaClock,
+  tdp: FaBolt,
+  graph: FaChartLine,
+  separator: FaMinus,
 };
 export function compactLayout(): Layout {
   const row = (name: string, ...keys: string[]) =>
@@ -158,9 +158,23 @@ export function Studio(p: StudioProps) {
   const { layout, active, settings: s, patchAppearance: look, choose, Inspect, inspect } = p;
   const [panel, set] = useState<Panel>('metrics'),
     [reading, selectReading] = useState('fps.value');
+  const [indicatorReading,setIndicatorReading]=useState('indicator.cpu.load');
+  const [editSection,setEditSection] = useState<typeof editSections[number]>('Size & position');
+  const [overlaySection,setOverlaySection] = useState<typeof globalSections[number]>('Position');
+  const [addSection,setAddSection] = useState<'Readings'|'Icons'|'Indicators'|'Groups'>('Readings');
+  const [more,setMore] = useState(false);
+  const [colorDetails,setColorDetails] = useState(false);
+  useEffect(()=>setMore(false),[active.id]);
   const [reorder, grip] = useState(''),
     scroll = useRef<HTMLDivElement>(null);
   const [expanded, expand] = useState<Set<string>>(new Set());
+  useEffect(()=>{
+    if(!inspect)return;
+    const parents:string[]=[];
+    let current=parent(layout.root,active.id);
+    while(current&&current.id!==layout.root.id){parents.push(current.id);current=parent(layout.root,current.id)}
+    if(parents.length)expand(previous=>parents.every(id=>previous.has(id))?previous:new Set([...previous,...parents]));
+  },[inspect,active.id,layout.root]);
   const [fit, fitMode] = useState(true);
   // Reordering is a draft within the draft. Confirming creates one undo step.
   const [previewOrder, stageOrder] = useState<Layout | null>(null);
@@ -188,13 +202,6 @@ export function Studio(p: StudioProps) {
   const design = p.currentSlot
     ? p.styleStore.names[p.currentSlot] || 'Style ' + p.currentSlot
     : designName(layout);
-  const summaries = {
-    layout: root.free ? 'Free Layout' : root.axis === 'column' ? 'Vertical' : 'Horizontal',
-    metrics: root.children.filter((n) => n.visible).length + ' visible',
-    colors: (s.sans ? 'Barlow' : 'Claw Sans') + ' · ' + s.fontsize + ' px',
-    background: s.opacity + '%',
-    position: anchorName(layout.anchor),
-  };
   const display = p.screenSize.width + ' × ' + p.screenSize.height;
   const toggleMove = (id: string) => {
     if (reorder) {
@@ -212,39 +219,56 @@ export function Studio(p: StudioProps) {
     if (n && n.id !== root.id) toggleMove(n.id);
   };
 
+  useEffect(()=>{if(inspect&&(panel==='add'||panel==='library'||panel==='new'))set('metrics')},[inspect,panel]);
+  const screenTab = inspect ? 'Edit' : panel === 'position' || panel === 'colors' || panel === 'background' ? 'Overlay' : 'Elements';
+  const transient = p.saveOpen || panel === 'add' || panel === 'library' || panel === 'new';
+  const tabBlocked = !!reorder || resize.active || p.saving;
   const open = (next: Panel) => {
     if(resize.active)resize.finish(false);
     if (p.saveOpen) p.toggleSave();
-    focusMetric('');
+    setMore(false);focusMetric('');
     set(next);
     stageOrder(null);
     grip('');
     Inspect(false);
   };
-  const rootSelect = () => {
-    choose(root.id);
-    Inspect(false);
-  };
   const reveal = (id: string) => {
-    focusMetric('');
+    focusMetric(id);
     choose(id);
     set('metrics');
+    setMore(false);
     grip('');
+  };
+  const switchTab=(tab:typeof tabs[number])=>{
+    if(tabBlocked)return;
+    if(tab==='Elements'){open('metrics');return}
+    if(tab==='Overlay'){open(globalPanels[globalSections.indexOf(overlaySection)]);return}
+    const id=highlight&&find(layout.root,highlight)?highlight:active.id;
+    if(p.saveOpen)p.toggleSave();
+    set('metrics');setMore(false);choose(id);
+  };
+  const cycleTab=(delta:number)=>{
+    if(tabBlocked||transient)return;
+    const index=tabs.indexOf(screenTab);
+    switchTab(tabs[(index+delta+tabs.length)%tabs.length]);
   };
   const back = () => {
     if(resize.active)resize.finish(false);
-    else if (p.saveOpen) p.toggleSave();
+    else if (p.saveOpen) open('metrics');
     else if (reorder) finishMove(false);
-    else if (inspect) {
-      focusMetric('');
-      rootSelect();
-      if (panel === 'add') set('metrics');
-    } else if (panel === 'add' || panel === 'library' || panel === 'new') open('metrics');
+    else if(more)setMore(false);
+    else if (inspect) open('metrics');
+    else if (panel === 'add' || panel === 'library' || panel === 'new'||screenTab==='Overlay') open('metrics');
     else p.close();
   };
   const add = () => {
-    if (!inspect) rootSelect();
-    open('add');
+    if (!inspect) {
+      // The tree is the source of selection: add to a focused group or
+      // the selected metric's parent; a blank overlay targets its root.
+      const id=highlight&&find(layout.root,highlight)?highlight:active.id;
+      choose(id);
+    }
+    setAddSection('Readings');setEditSection('Size & position');open('add');
   };
   const {width:virtualWidth,height:virtualHeight}=p.screenSize;
   const fitZoom = layout.root.free ? Math.min(1,Math.max(.01,Math.min((p.previewViewport.width-22)/virtualWidth,(p.previewViewport.height-22)/virtualHeight))) : Math.min(
@@ -262,13 +286,25 @@ export function Studio(p: StudioProps) {
   useEffect(() => {
     if (fit && p.overlaySize.width && Math.abs(fitZoom - p.zoom) > 0.001) p.setZoom(fitZoom);
   }, [fit, fitZoom, p.overlaySize.width, p.zoom]);
+  const pageKey=transient ? (p.saveOpen?'save':panel==='add'?addSection:panel) : screenTab==='Edit' ? (more?'actions':resize.mode?'scale':editSection) : screenTab==='Overlay' ? overlaySection : 'layers';
   useEffect(() => {
-    const el = scroll.current;
-    if (!el) return;
-    const current = el.querySelector<HTMLElement>('[data-expanded="true"]');
-    el.scrollTop =
-      inspect || p.saveOpen || panel === 'metrics' || !current ? 0 : Math.max(0, current.offsetTop - 4);
-  }, [panel, inspect, p.saveOpen, active.id]);
+    const el=scroll.current;
+    if(el)el.scrollTop=0;
+  },[pageKey,active.id]);
+  // Restore focus to the selected layer when going back from its inspector,
+  // and to the new section when controller tabs remove the previous target.
+  useEffect(()=>{
+    const el=scroll.current;
+    const doc=el?.ownerDocument;
+    if(!el||!doc)return;
+    const timer=setTimeout(()=>{
+      if(doc.activeElement!==doc.body&&doc.activeElement?.isConnected)return;
+      const candidates=Array.from(el.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)'));
+      const selected=screenTab==='Elements'&&candidates.find(n=>n.dataset.layerId===active.id);
+      (selected||candidates[0])?.focus();
+    },0);
+    return()=>clearTimeout(timer);
+  },[pageKey,screenTab,active.id]);
   const load = (doc: Layout, look?: Partial<BuilderAppearance>, slot?: string) => {
     p.replaceDraft(doc, look, slot);
     open('metrics');
@@ -368,14 +404,15 @@ export function Studio(p: StudioProps) {
       flatten(n)
         .find((v) => v.kind === 'metric')
         ?.token.split('.')[0] || '';
-    const [Icon, color] = icons[category] || [FaLayerGroup, '#bfd8ec'];
+    const Icon = n.kind==='metric'&&n.token.startsWith('indicator.')?FaChartBar:icons[category] || FaLayerGroup;
     const spread = tree && expanded.has(n.id);
     return (
       <div key={n.id}>
         <Focusable
           flow-children="row"
           className="cm-row"
-          style={{ paddingLeft: Math.min(depth, 5) * 11 }}
+          style={{ paddingLeft: Math.min(depth, 4) * 8 }}
+          data-selected={active.id===n.id || highlight===n.id}
           data-muted={!n.visible}
           data-moving={reorder === n.id}
           onFocusCapture={() => focusMetric(n.id)}
@@ -409,8 +446,8 @@ export function Studio(p: StudioProps) {
           >
             <FaGripVertical />
           </DialogButton>
-          <DialogButton className="cm-name" onClick={() => (reorder ? finishMove(true) : reveal(n.id))}>
-            {n.kind==='metric'&&isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color={n.color||'#c5c9d5'}/>:<Icon style={{ color }} />}
+          <DialogButton className="cm-name" data-layer-id={n.id} onClick={() => (reorder ? finishMove(true) : reveal(n.id))}>
+            {n.kind==='metric'&&isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color="currentColor"/>:<Icon />}
             <span>{n.name}</span>
           </DialogButton>
           <DialogButton
@@ -420,7 +457,8 @@ export function Studio(p: StudioProps) {
             {n.visible ? <FiEye /> : <FiEyeOff />}
           </DialogButton>
           <DialogButton
-            aria-label={(tree && n.kind === 'group' ? 'Expand ' : 'Edit ') + n.name}
+            aria-label={(tree && n.kind === 'group' ? (spread?'Collapse ':'Expand ') : 'Edit ') + n.name}
+            aria-expanded={tree&&n.kind==='group'?spread:undefined}
             onClick={() => {
               if (reorder) {
                 finishMove(true);
@@ -478,34 +516,36 @@ export function Studio(p: StudioProps) {
       case 'metrics':
         return (
           <>
-            {root.children.map((n) => row(n))}
-            {!root.children.length && <DialogButton onClick={add}>Add metric</DialogButton>}
-          </>
-        );
-      case 'layout':
-        return (
-          <>
-            <DialogButton disabled={!!reorder} onClick={()=>{p.commit(enableFree(layout,root.id,readFreeBoxes(previewRef.current,p.zoom)));fitMode(true)}}>{root.free?'Switch to Structured Layout':'Switch to Free Layout'}</DialogButton>
-            {root.free&&<><ToggleField label="Snap / smart guides" checked={snap} onChange={setSnap}/><small>Drag a reading or group. Y + D-pad moves 1 px. Layers: Backward / Forward.</small></>}
-            <DialogButton onClick={() => reveal(root.id)}>Edit overlay group</DialogButton>
             {root.children.map((n) => row(n, 0, true))}
-            <DialogButton
-              onClick={() => {
-                rootSelect();
-                open('add');
-              }}
-            >
-              Add to overlay
-            </DialogButton>
+            {!root.children.length && <DialogButton onClick={add}>Add metric</DialogButton>}
           </>
         );
       case 'position':
         return (
           <>
-            {p.positionFields}
-            <DialogButton onClick={() => p.commit({ ...layout, x: 0, y: 0 })}>
-              Reset X / Y offsets
-            </DialogButton>
+            <small className="cm-label">Anchor</small>
+            <Focusable flow-children="row" className="cm-anchor-layout">
+              <Focusable flow-children="column" className="cm-anchor-grid" aria-label="Overlay anchor">
+                {[
+                  ['top-left','top-center','top-right'],
+                  ['center-left',null,'center-right'],
+                  ['bottom-left','bottom-center','bottom-right']
+                ].map((line,i)=><Focusable key={i} flow-children="row" className="cm-anchor-row">
+                  {line.map((anchor,j)=>anchor?<DialogButton key={anchor} aria-label={'Anchor '+anchor.replace('-', ' ')} aria-pressed={layout.anchor===anchor} onClick={()=>p.commit({...layout,anchor,y:anchor.startsWith('center-')?(layout.anchor.startsWith('center-')?layout.y:0):Math.max(0,layout.y)})}><span className="cm-anchor-dot"/></DialogButton>:<span key={j} className="cm-anchor-empty" aria-hidden="true"/>)}
+                </Focusable>)}
+              </Focusable>
+              <Focusable flow-children="column" className="cm-layout-mode">
+                <small>Layout mode · {root.free?'Free':'Structured'}</small>
+                <DialogButton disabled={!!reorder} onClick={()=>{p.commit(enableFree(layout,root.id,readFreeBoxes(previewRef.current,p.zoom)));fitMode(true)}}>{root.free?'Switch to Structured Layout':'Switch to Free Layout'}</DialogButton>
+                {root.free&&<ToggleField label="Snap / smart guides" checked={snap} onChange={setSnap}/>}
+              </Focusable>
+            </Focusable>
+            <LayoutSliderField label="Horizontal offset" min={0} max={2000} step={1} value={layout.x} onChange={x=>p.commit({...layout,x})}/>
+            <LayoutSliderField label={layout.anchor.startsWith('center-')?'Vertical offset from center':'Vertical offset'} min={layout.anchor.startsWith('center-')?-2000:0} max={2000} step={1} value={layout.y} onChange={y=>p.commit({...layout,y})}/>
+            <Focusable flow-children="row" className="claw-builder-tools">
+              <DialogButton onClick={()=>p.commit({...layout,x:0,y:0})}>Reset X / Y offsets</DialogButton>
+              <DialogButton onClick={()=>reveal(root.id)}>Edit overlay group</DialogButton>
+            </Focusable>
           </>
         );
       case 'colors':
@@ -532,6 +572,8 @@ export function Studio(p: StudioProps) {
               checked={s.unit_superscript}
               onChange={(unit_superscript) => look({ unit_superscript })}
             />
+            <DialogButton aria-expanded={colorDetails} onClick={()=>setColorDetails(!colorDetails)}>Metric colors {colorDetails?<FiChevronUp/>:<FiChevronDown/>}</DialogButton>
+            {colorDetails&&<>
             {[...colorRows, ['fps_value', 'FPS value'] as [ColorKey, string]].map(([key, label]) => (
               <DialogButton key={key} onClick={() => pick(key, label)}>
                 <span className="cm-dot" style={{ background: '#' + s.colors[key] }} />
@@ -544,6 +586,7 @@ export function Studio(p: StudioProps) {
             <DialogButton onClick={() => look({ token_colors: {}, token_weights: {} })}>
               Clear inherited token overrides
             </DialogButton>
+            </>}
           </>
         );
       case 'background':
@@ -578,7 +621,7 @@ export function Studio(p: StudioProps) {
         );
     }
   };
-  const detail = inspect || p.saveOpen || panel === 'add' || panel === 'library' || panel === 'new';
+  const detail = transient || inspect;
   const info = p.saveOpen
     ? 'Save style'
     : inspect
@@ -593,8 +636,19 @@ export function Studio(p: StudioProps) {
       className="cm-studio"
       flow-children="column"
       style={{ paddingTop: p.topSafeInset }}
-      onKeyDownCapture={e=>{if(!resize.key(e))p.guardTextEnter(e)}}
+      onKeyDownCapture={e=>{
+        if(resize.key(e))return;
+        if(e.altKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')&&!tabBlocked&&!transient){e.preventDefault();e.stopPropagation();cycleTab(e.key==='ArrowLeft'?-1:1);return}
+        p.guardTextEnter(e)
+      }}
       onGamepadDirection={resize.direction}
+      onButtonDown={event=>{
+        if(tabBlocked||transient||event.detail.is_repeat)return;
+        if(event.detail.button===GamepadButton.BUMPER_LEFT||event.detail.button===GamepadButton.BUMPER_RIGHT){
+          event.preventDefault();event.stopPropagation();
+          cycleTab(event.detail.button===GamepadButton.BUMPER_LEFT?-1:1);
+        }
+      }}
       onKeyUpCapture={p.guardTextEnter}
       onCancelButton={(e) => {
         e.preventDefault();
@@ -607,14 +661,14 @@ export function Studio(p: StudioProps) {
         if(resize.mode)resize.togglePad();
         else if (!p.saving && !reorder && !resize.active) add();
       }}
-      onSecondaryActionDescription={resize.mode?'Toggle resize / navigation':'Add metric'}
+      onSecondaryActionDescription={resize.mode?'Toggle resize / navigation':'Add element'}
       onOptionsButton={(event) => {
         if(resize.mode){event.preventDefault();event.stopPropagation();resize.finish(true);return}
         if(reorder){event.preventDefault();event.stopPropagation();finishMove(true);return}
         if(inspect&&!p.saveOpen){event.preventDefault();event.stopPropagation();resize.open(active.id);return}
         if (
           !p.saveOpen &&
-          (inspect ? active.children.length > 0 : panel === 'metrics' || panel === 'layout')
+          (inspect ? active.children.length > 0 : panel === 'metrics')
         ) {
           event.preventDefault();
           event.stopPropagation();
@@ -651,51 +705,49 @@ export function Studio(p: StudioProps) {
         </DialogButton>
       </Focusable>
       <Focusable flow-children="row" className="cm-main">
-        <div ref={scroll} className="cm-scroll">
-          <Focusable flow-children="column" className="cm-side">
-            {detail ? (
-              <div className="cm-card" data-expanded="true">
-                <DialogButton className="cm-heading" onClick={back}>
-                  <FiArrowLeft />
-                  {info}
-                </DialogButton>
-                <Focusable flow-children="column" className="cm-fields">
+        <Focusable flow-children="column" className="cm-sidebar">
+          <Focusable flow-children="row" className="cm-tabs" aria-label="Editor sections">
+            {tabs.map((tab,i)=>{
+              const Icon=[FiLayers,FiEdit2,FiSliders][i];
+              return <DialogButton key={tab} className="cm-tab" aria-pressed={screenTab===tab&&!transient} disabled={tabBlocked} onClick={()=>switchTab(tab)}><Icon/>{tab}</DialogButton>
+            })}
+          </Focusable>
+          <Focusable flow-children="column" className="cm-fixed-head">
+            {detail ? <>
+              {transient?<DialogButton className="cm-heading" onClick={back}><FiArrowLeft/>{info}</DialogButton>:
+                <div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to elements" onClick={back}><FiArrowLeft/></DialogButton><div><strong>{active.name}</strong><small>{(p.owner?.name||'Overlay')+' · '+(active.kind==='group'?'Group':isIcon(active.token)?'Icon':active.token.startsWith('indicator.')?'Indicator':'Reading')}</small></div></div>}
+              {inspect&&!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-segment" aria-label="Element settings">
+                {editSections.map(section=><DialogButton key={section} aria-pressed={editSection===section&&!more} onClick={()=>{setEditSection(section);setMore(false)}}>{section}</DialogButton>)}
+              </Focusable>}
+              {panel==='add'&&!p.saveOpen&&!inspect&&<>
+                <small>Adding to {active.kind==='group'?active.name:p.owner?.name}</small>
+                <Focusable flow-children="row" className="cm-segment cm-add-tabs" aria-label="Element type">
+                  {(['Readings','Icons','Indicators','Groups'] as const).map(section=><DialogButton key={section} aria-pressed={addSection===section} onClick={()=>setAddSection(section)}>{section}</DialogButton>)}
+                </Focusable>
+              </>}
+            </>:screenTab==='Overlay'?<>
+              <div className="cm-section-head"><strong>Overlay settings</strong><small>Global</small></div>
+              <Focusable flow-children="row" className="cm-segment" aria-label="Overlay settings">
+                {globalSections.map((section,i)=><DialogButton key={section} aria-pressed={overlaySection===section} onClick={()=>{setOverlaySection(section);set(globalPanels[i])}}>{section}</DialogButton>)}
+              </Focusable>
+            </>:<div className="cm-section-head"><strong>Layers</strong><small>{flatten(root).length} elements</small></div>}
+          </Focusable>
+          <div ref={scroll} className="cm-scroll">
+            <Focusable flow-children="column" className="cm-side">
+              {detail ? (
+                <>
+                  <Focusable flow-children="column" className="cm-fields">
                   {p.saveOpen ? (
                     p.saveForm
-                  ) : inspect ? (
-                    resize.mode ? resize.fields : <>
-                      {active.kind === 'group' && (
-                        <>
-                          {(find(root, active.id) ?? active).children.map((n) => row(n))}
-                          <DialogButton onClick={add}>Add to group</DialogButton>
-                        </>
-                      )}
-                      {p.owner && (
-                        <DialogButton onClick={() => reveal(p.owner!.id)}>
-                          Parent · {p.owner.name}
-                        </DialogButton>
-                      )}
-                      <DialogButton disabled={!active.visible} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>
-                      <small>Drag corners for proportional scale or sides for box resizing.</small>
+                  ) : inspect && !transient ? (
+                    resize.mode ? resize.fields : more ? p.actionFields||p.elementFields : editSection==='Style'?p.appearanceFields:editSection==='Data'?<>
+                      {p.dataFields}
+                      {active.token.endsWith('.label')&&active.kind==='metric'&&<TextField label="Display label" value={s.custom_labels[active.token.split('.')[0]]||''} onChange={(e)=>look({custom_labels:{...s.custom_labels,[active.token.split('.')[0]]:e.target.value.replace(/[=,]/g,'').slice(0,24)}})}/>}
+                    </>:<>
+                      {active.kind==='group'&&<DialogButton onClick={add}>Add to group</DialogButton>}
                       {p.elementFields}
-                      {active.token.endsWith('.label') && active.kind === 'metric' && (
-                        <TextField
-                          label="Display label"
-                          value={s.custom_labels[active.token.split('.')[0]] || ''}
-                          onChange={(e) =>
-                            look({
-                              custom_labels: {
-                                ...s.custom_labels,
-                                [active.token.split('.')[0]]: e.target.value
-                                  .replace(/[=,]/g, '')
-                                  .slice(0, 24),
-                              },
-                            })
-                          }
-                        />
-                      )}
                       {p.spacingFields}
-                      {p.appearanceFields}
+                      {p.owner&&<DialogButton onClick={()=>reveal(p.owner!.id)}>Parent · {p.owner.name}</DialogButton>}
                     </>
                   ) : panel === 'new' ? (
                     <>
@@ -731,48 +783,54 @@ export function Studio(p: StudioProps) {
                     </>
                   ) : (
                     <>
-                      <small>Adding to {active.kind === 'group' ? active.name : p.owner?.name}</small>
-                      <DropdownItem
-                        label="Reading"
-                        selectedOption={reading}
-                        rgOptions={Object.entries(catalog).filter(([token])=>!isIcon(token)).map(([data, label]) => ({ data, label }))}
-                        onChange={(o) => selectReading(String(o.data))}
-                      />
-                      <DialogButton onClick={() => p.add('metric', reading)}>Add reading</DialogButton>
-                      <DialogButton onClick={() => p.add('group')}>Add group</DialogButton>
+                      {addSection==='Readings'&&<>
+                      <DropdownItem label="Reading" selectedOption={reading} rgOptions={Object.entries(catalog).filter(([token])=>!isIcon(token)&&!token.startsWith('indicator.')).map(([data,label])=>({data,label}))} onChange={o=>selectReading(String(o.data))}/>
+                      <DialogButton onClick={()=>p.add('metric',reading)}>Add reading</DialogButton>
+                      </>}
+                      {addSection==='Groups'&&<DialogButton onClick={()=>p.add('group')}>Add group</DialogButton>}
+                      {addSection==='Icons'&&<>
                       <strong className="cm-icon-heading">Metric icons</strong>
-                      <small>Separate vector elements · choose an icon to add it.</small>
                       <Focusable flow-children="column" className="cm-icon-grid">
                         {Array.from({length:Math.ceil(Object.keys(metricIcons).length/3)},(_,row)=><Focusable key={row} flow-children="row" className="cm-icon-grid-row">
-                          {Object.entries(metricIcons).slice(row*3,row*3+3).map(([token,icon])=>isIcon(token)&&<DialogButton key={token} aria-label={'Add '+icon.label+' icon'} onClick={()=>p.add('metric',token)}><MetricIcon token={token} width="1.7em" height="1.7em" color="#e2e4ee"/><span>{icon.label}</span></DialogButton>)}
+                          {Object.entries(metricIcons).slice(row*3,row*3+3).map(([token,icon])=>isIcon(token)&&<DialogButton key={token} aria-label={'Add '+icon.label+' icon'} onClick={()=>p.add('metric',token)}><MetricIcon token={token} width="1.7em" height="1.7em" color="currentColor"/><span>{icon.label}</span></DialogButton>)}
                         </Focusable>)}
-                      </Focusable>
+                      </Focusable></>}
+                      {addSection==='Indicators'&&<>
+                        <small>Choose the live reading. Change the bar or gauge shape in Edit.</small>
+                        <DropdownItem label="Metric" selectedOption={indicatorReading} rgOptions={Object.entries(catalog).filter(([token])=>token.startsWith('indicator.')).map(([data,label])=>({data,label}))} onChange={o=>setIndicatorReading(String(o.data))}/>
+                        <Focusable flow-children="row" className="cm-indicator-samples" aria-hidden="true">
+                          {['horizontal','vertical','ring','arc'].map(shape=><span key={shape} className={'cm-sample-'+shape}/>)}
+                        </Focusable>
+                        <DialogButton className="cm-primary" onClick={()=>p.add('metric',indicatorReading)}><FiPlus/>Add indicator</DialogButton>
+                      </>}
                     </>
                   )}
                 </Focusable>
-              </div>
-            ) : (
-              panels.map(([key, title]) => (
-                <div key={key} className="cm-card" data-expanded={panel === key}>
-                  <DialogButton
-                    className="cm-heading"
-                    aria-expanded={panel === key}
-                    onClick={() => open(key === panel ? null : key)}
-                  >
-                    <strong>{title}</strong>
-                    <small>{summaries[key]}</small>
-                    {panel === key ? <FiChevronUp /> : <FiChevronDown />}
-                  </DialogButton>
-                  {panel === key && (
-                    <Focusable flow-children="column" className={key === 'metrics' ? 'cm-list' : 'cm-fields'}>
-                      {controls(key)}
-                    </Focusable>
-                  )}
-                </div>
-              ))
-            )}
-          </Focusable>
-        </div>
+                </>
+              ) : screenTab==='Overlay' ? (
+                <>
+                  <Focusable flow-children="column" className="cm-fields">
+                    {controls(globalPanels[globalSections.indexOf(overlaySection)])}
+
+                  </Focusable>
+                </>
+              ) : (
+                <>
+                  <Focusable flow-children="row" className="cm-root-row">
+                    <DialogButton className="cm-name" data-layer-id={root.id} onClick={()=>reveal(root.id)}><FiLayers/><span>{root.name}</span></DialogButton>
+                    <small>Group</small>
+                  </Focusable>
+                  <Focusable flow-children="column" className="cm-list">{controls('metrics')}</Focusable>
+                </>
+              )}
+            </Focusable>
+          </div>
+          {!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-panel-actions">
+            {screenTab==='Elements'?<><DialogButton className="cm-primary" disabled={tabBlocked} onClick={add}><FiPlus/>Add element</DialogButton></>:
+             screenTab==='Edit'?<><DialogButton disabled={tabBlocked||!active.visible} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>{p.actionFields&&<DialogButton aria-pressed={more} onClick={()=>setMore(!more)}><FiMoreHorizontal/>{more?'Done':'More'}</DialogButton>}</>:
+             <DialogButton onClick={()=>{fitMode(true);p.setZoom(fitZoom)}}><FiMaximize/>Fit to screen</DialogButton>}
+          </Focusable>}
+        </Focusable>
         <Focusable flow-children="column" className="cm-right">
           <Focusable flow-children="row" className="cm-preview-head">
             <strong>Preview</strong>
@@ -833,6 +891,7 @@ export function Studio(p: StudioProps) {
       </Focusable>
       {p.error && <div role="alert">{p.error}</div>}
       <Focusable flow-children="row" className="cm-footer">
+        <span className="cm-bumpers"><kbd>LB</kbd><kbd>RB</kbd> Tabs</span>
         <span>
           <b>A</b> {reorder?'Confirm':resize.mode?'Select':'Edit'}
         </span>
@@ -840,9 +899,9 @@ export function Studio(p: StudioProps) {
           <b>B</b> {reorder || resize.mode ? 'Cancel' : 'Back'}
         </DialogButton>
         <DialogButton onClick={resize.mode?resize.togglePad:add} disabled={p.saving || !!reorder}>
-          <b>X</b> {resize.mode?(resize.padMode?'Navigate':'Resize'):'Add metric'}
+          <b>X</b> {resize.mode?(resize.padMode?'Navigate':'Resize'):'Add element'}
         </DialogButton>
-        {(inspect || panel === 'metrics' || panel === 'layout') &&
+        {(inspect || panel === 'metrics') &&
           !p.saveOpen &&
           root.children.length > 0 && (
             <DialogButton onClick={()=>resize.mode?resize.finish(true):reorder?finishMove(true):inspect?resize.open(active.id):moveFocus()}>

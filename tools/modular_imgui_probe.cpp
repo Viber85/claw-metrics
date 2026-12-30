@@ -22,7 +22,11 @@ int main(int argc,char**argv){
  std::ifstream layout_file(argv[5]);
  std::string bytes((std::istreambuf_iterator<char>(layout_file)),{});
  auto document=decode(bytes);auto nodes=document.nodes;std::map<std::string,Text> values;
- for(const auto& n:nodes)if(!n.group&&n.token!="graph"&&!is_icon(n.token))values[n.token]={reading(n.token),n.token=="fps.value"?large:font,color(n.token)};
+ for(const auto& n:nodes)if(!n.group&&n.token!="graph"&&!is_icon(n.token)&&!is_indicator(n.token))values[n.token]={reading(n.token),n.token=="fps.value"?large:font,color(n.token)};
+ for(const auto& n:nodes)if(!n.group&&is_indicator(n.token)){
+    const auto source=indicator_source(n.token);
+    values[source]={reading(source),font,color(source)};
+ }
  std::vector<Style> styles(nodes.size());styles[0].fill=IM_COL32(16,24,38,240);styles[0].outline=IM_COL32(107,126,153,150);styles[0].rounding=argc==8&&std::string(argv[7])=="pill"?1000:10;
  for(size_t i=0;i<nodes.size();++i){
   const auto& appearance=document.appearance[i];
@@ -130,6 +134,39 @@ int main(int argc,char**argv){
  catch(const std::invalid_argument&){rejected=true;}
  assert(rejected);
  ImGui::NewFrame();
+ // Test independent gauge rendering using actual draw-list vertices.
+ for(const auto shape:{IndicatorShape::Horizontal,IndicatorShape::Vertical,IndicatorShape::Ring,IndicatorShape::Semicircle}){
+    Node root;root.id="indicator-probe-root";root.children={1};
+    Node gauge;gauge.id="indicator-probe";gauge.group=false;gauge.token="indicator.gpu.load";gauge.width=96;gauge.height=48;gauge.indicator.shape=shape;
+    gauge.indicator.thickness=8;gauge.indicator.track_color="303237";gauge.indicator.track_opacity=100;
+    gauge.indicator.thresholds={{70,"00FF00"},{90,"FF0000"}};
+    std::vector<Style> indicator_styles(2);indicator_styles[1].text=IM_COL32(0,255,255,255);
+    auto render_indicator=[&](const std::string& value){
+        auto sample=prepare({root,gauge},indicator_styles,{{"gpu.load",{value,font}}},{},0,{float(width),float(height)},Anchor::TopLeft,10,10,24,false);
+        assert(sample.geometry.boxes[1].w==96&&sample.geometry.boxes[1].h==48);
+        ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();paint(sample,&ink);
+        int green=0,red=0,cyan=0,track=0;
+        for(const auto& vertex:ink.VtxBuffer){
+            const auto rgb=vertex.col&0xffffff;
+            if(rgb==(IM_COL32(0,255,0,255)&0xffffff))++green;
+            if(rgb==(IM_COL32(255,0,0,255)&0xffffff))++red;
+            if(rgb==(IM_COL32(0,255,255,255)&0xffffff))++cyan;
+            if(rgb==(IM_COL32(48,50,55,255)&0xffffff))++track;
+        }
+        assert(track>0);
+        return std::array<int,3>{green,red,cyan};
+    };
+    auto unavailable=render_indicator("--"),zero=render_indicator("0%"),green=render_indicator("72%"),red=render_indicator("95%");
+    assert(unavailable[0]==0&&unavailable[1]==0&&unavailable[2]>0); // dashes
+    assert(zero[0]==0&&zero[1]==0&&zero[2]==0);
+    assert(green[0]>0&&green[1]==0&&green[2]==0);
+    assert(red[0]==0&&red[1]>0&&red[2]==0);
+ }
+ double measured=0;
+ assert(indicator_value("cpu.temp","122°F",measured)&&std::abs(measured-50)<.001);
+ assert(indicator_value("battery.power","Total Draw 12.5 W",measured)&&std::abs(measured-12.5)<.001);
+ assert(indicator_value("ram.value","12.6 GiB",measured)&&std::abs(measured-12.6)<.001);
+ assert(!indicator_value("cpu.temp","0°C",measured)&&!indicator_value("gpu.load","--",measured)&&!indicator_value("gpu.load","101%",measured));
  // Three instances of one token: local Light/Bold overrides and inherited
  // Semibold must control both measurement and the actual glyph UVs drawn.
  if(fps_faces.size()==5){

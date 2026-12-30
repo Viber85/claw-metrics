@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.4.5 ZIP
+name: Build Claw Metrics v0.4.6 ZIP
 on:
   push:
-    branches: [test/icons-045]
+    branches: [test/editor-046]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.5-fullscreen-editor
+  group: claw-metrics-v0.4.6-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -57,11 +57,18 @@ jobs:
         run: python3 -m unittest discover -s tests
       - name: Install Decky dependencies
         run: npm install --no-audit --no-fund
+      - name: Audit the redesigned Overlay Studio
+        run: |
+          scratch="$(mktemp -d)"
+          cp src/modular/Studio.tsx "$scratch/"
+          python3 -c 'from pathlib import Path; print(Path("src/modular/studio-css.ts").read_text().split(chr(96), 2)[1])' > "$scratch/studio.css"
+          npx -y unslop-mcp@2.1.2 audit "$scratch" --fail-under 95
       - name: Test frontend style persistence and responsive slider contract
         run: |
           node tests/style_presets.test.mjs
           node tests/slider_field.test.mjs
           node tests/settings_save.test.mjs
+          node tests/restart_confirmation.test.cjs
           node tests/session_reports.test.mjs
           node tests/editor_page.test.mjs
           node tests/generated_frames.test.mjs
@@ -75,7 +82,9 @@ jobs:
           node tests/free_layout.test.mjs
           python3 tools/generate_metric_icons.py --check
           node tests/metric_icons.test.mjs
+          node tests/metric_indicators.test.mjs
           node tests/metric_icons_editor.test.cjs "$(command -v google-chrome)"
+          node tests/metric_indicators_editor.test.cjs "$(command -v google-chrome)"
           node tests/resize.test.mjs
           node tests/resize_editor.test.cjs "$(command -v google-chrome)"
           node tests/advanced_overlay.test.cjs
@@ -359,7 +368,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.5.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.6.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -378,28 +387,32 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.5', package['version']
+              assert package['version'] == '0.4.6', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.5
-          path: ClawMetrics-v0.4.5.zip
+          name: ClawMetrics-v0.4.6
+          path: ClawMetrics-v0.4.6.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Adds 15 original vector metric icons as independent overlay elements: FPS, CPU, GPU, RAM, VRAM, battery, clock, power, TDP, temperature, fan, frametime, clock speed, voltage and swap/storage. Add them from the Metric icons gallery. Each has independent size, position, color, background, visibility and duplicate/undo controls. The Advanced renderer draws crisp SVG; Native draws the same paths directly without an icon font. Existing layouts remain unchanged.
+          The new editor uses three fixed tabs: Elements, Edit and Overlay. Color, data and geometry controls are scoped to the selected element; the preview and Save/Apply actions stay in place. LB/RB switches tabs. Existing layout and style documents remain compatible. The design follows the Linear Precision Unslop system.
 
-          Automated tests check the editor, all icon paths and document transport, real ImGui fixtures, Vulkan drawing and Advanced live SVG. Physical testing on the handheld remains to be done.
+          Standalone metric indicators support horizontal and vertical bars, circular and semicircular gauges, editable source, dimensions, fill/track colors, thickness, opacity and thresholds, and both Advanced SVG and Native rendering.
+
+          After installing or updating, Claw Metrics offers Restart Decky or Later. It uses Decky Loader's normal restart route only when explicitly confirmed, never reboots the handheld or restarts a game.
+
+          Automated tests check the editor, rendering, document transport and the restart confirmation. Physical testing on the handheld remains to be done.
           EOF
-          gh release create v0.4.5 ClawMetrics-v0.4.5.zip \
+          gh release create v0.4.6 ClawMetrics-v0.4.6.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.5 – Metric icons" \
+            --title "Claw Metrics v0.4.6 – Editor & indicators" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.5.zip ClawMetrics-v0.2.4-test.135.zip
-          gh release create v0.2.4-test.135 ClawMetrics-v0.2.4-test.135.zip \
+          cp ClawMetrics-v0.4.6.zip ClawMetrics-v0.2.4-test.136.zip
+          gh release create v0.2.4-test.136 ClawMetrics-v0.2.4-test.136.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.5 – Update from older test builds" \
+            --title "Claw Metrics v0.4.6 – Update from older test builds" \
             --notes-file release-notes.txt

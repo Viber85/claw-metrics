@@ -3,9 +3,41 @@ export {isIcon,iconCatalog} from './icon-data';
 export const MIN_ELEMENT_SCALE=50, MAX_ELEMENT_SCALE=300;
 export type Axis='row'|'column';
 export type FontWeight='light'|'regular'|'semibold'|'bold';
+export const indicatorSources:Record<string,{label:string;unit:string;max:number;min?:number}> = {
+ 'indicator.fps.value':{label:'FPS',unit:'',max:120},
+ 'indicator.fps.ms':{label:'Frametime',unit:'ms',max:50},
+ 'indicator.cpu.load':{label:'CPU load',unit:'%',max:100},
+ 'indicator.gpu.load':{label:'GPU load',unit:'%',max:100},
+ 'indicator.cpu.temp':{label:'CPU temperature',unit:'°C',max:100},
+ 'indicator.gpu.temp':{label:'GPU temperature',unit:'°C',max:100},
+ 'indicator.gpu.junction':{label:'GPU junction',unit:'°C',max:110},
+ 'indicator.vram.temp':{label:'VRAM temperature',unit:'°C',max:100},
+ 'indicator.cpu.clock':{label:'CPU clock',unit:'MHz',max:5000},
+ 'indicator.gpu.clock':{label:'GPU clock',unit:'MHz',max:3000},
+ 'indicator.vram.clock':{label:'VRAM clock',unit:'MHz',max:3000},
+ 'indicator.cpu.power':{label:'CPU power',unit:'W',max:40},
+ 'indicator.gpu.power':{label:'GPU power',unit:'W',max:40},
+ 'indicator.tdp.reading':{label:'TDP',unit:'W',max:40},
+ 'indicator.battery.power':{label:'Power draw',unit:'W',max:60},
+ 'indicator.ram.value':{label:'RAM usage',unit:'GiB',max:32},
+ 'indicator.vram.value':{label:'VRAM usage',unit:'GiB',max:8},
+ 'indicator.battery.value':{label:'Battery charge',unit:'%',max:100},
+};
+export const indicatorCatalog:Record<string,string>=Object.fromEntries(Object.entries(indicatorSources).map(([token,source])=>[token,source.label+' indicator']));
+export const isIndicator=(token:string)=>Object.prototype.hasOwnProperty.call(indicatorSources,token);
+export const indicatorShapes=['horizontal','vertical','ring','semicircle'] as const;
+export type IndicatorShape=typeof indicatorShapes[number];
+export type IndicatorSettings={shape:IndicatorShape;min:number;max:number;thickness:number;rounded:boolean;fillOpacity:number;trackOpacity:number;trackColor:string;thresholds:{value:number;color:string}[]};
+export function indicatorSettings(token:string):IndicatorSettings {
+ const source=indicatorSources[token];
+ return {shape:'horizontal',min:source?.min??0,max:source?.max??100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[]};
+}
+export function indicatorDimensions(shape:IndicatorShape):{width:number;height:number}{
+ return shape==='horizontal'?{width:96,height:16}:shape==='vertical'?{width:16,height:64}:shape==='ring'?{width:56,height:56}:{width:64,height:40};
+}
 type Padding={paddingX?:number;paddingY?:number;paddingLeft?:number;paddingRight?:number;paddingTop?:number;paddingBottom?:number};
 export const paddingSides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
-export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;separatorOpacity?:number;fontWeight?:FontWeight;children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;separatorOpacity?:number;indicator?:IndicatorSettings;fontWeight?:FontWeight;children:Node[];token:string;width:number;height:number};
 export type Layout=Padding & {schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
 export const catalog:Record<string,string>={
@@ -14,12 +46,12 @@ export const catalog:Record<string,string>={
  'cpu.label':'CPU label','cpu.load':'CPU load','cpu.temp':'CPU temperature','cpu.clock':'CPU clock','cpu.power':'CPU power',
  'gpu.label':'GPU label','gpu.load':'GPU load','gpu.temp':'GPU temperature','gpu.clock':'GPU clock','gpu.power':'GPU power','gpu.junction':'GPU junction','gpu.fan':'GPU fan','gpu.voltage':'GPU voltage',
  'ram.label':'RAM label','ram.value':'RAM usage','ram.game':'Game RAM','ram.swap':'SWAP','vram.label':'VRAM label','vram.value':'VRAM usage','vram.temp':'VRAM temperature','vram.clock':'VRAM clock',
- 'battery.label':'Battery label','battery.value':'Battery charge','battery.time':'Battery time','battery.power':'Power draw','time.value':'Clock','tdp.label':'TDP label','tdp.reading':'TDP reading','tdp.value':'TDP (legacy combined)','graph':'Frametime graph','separator':'Separator line',...iconCatalog};
+ 'battery.label':'Battery label','battery.value':'Battery charge','battery.time':'Battery time','battery.power':'Power draw','time.value':'Clock','tdp.label':'TDP label','tdp.reading':'TDP reading','tdp.value':'TDP (legacy combined)','graph':'Frametime graph','separator':'Separator line',...iconCatalog,...indicatorCatalog};
 export const isGraph=(token:string)=>token==='graph'||token==='graph.framegen';
 let serial=0;
 export const uid=()=>`n-${Date.now().toString(36)}-${++serial}`;
 export function node(kind:Node['kind'],name:string,extra:Partial<Node>={}):Node{return {id:uid(),kind,name,visible:true,axis:'row',gap:8,padding:0,align:'center',selfAlign:'auto',scale:100,color:'',background:'',opacity:85,outline:false,children:[],token:'fps.value',width:180,height:44,...extra}}
-export const metric=(token:string,extra:Partial<Node>={})=>node('metric',catalog[token]||token,{token,...(token==='separator'?{width:160,height:2}:isIcon(token)?{width:22,height:22}:{}),...extra});
+export const metric=(token:string,extra:Partial<Node>={})=>node('metric',catalog[token]||token,{token,...(token==='separator'?{width:160,height:2}:isIcon(token)?{width:22,height:22}:isIndicator(token)?{...indicatorDimensions('horizontal'),indicator:indicatorSettings(token)}:{}),...extra});
 export const group=(name:string,children:Node[],extra:Partial<Node>={})=>node('group',name,{children,...extra,padding:0});
 export function find(root:Node,id:string):Node|undefined{if(root.id===id)return root;for(const c of root.children){const found=find(c,id);if(found)return found}}
 export function parent(root:Node,id:string):Node|undefined{if(root.children.some(c=>c.id===id))return root;for(const c of root.children){const found=parent(c,id);if(found)return found}}
@@ -138,14 +170,24 @@ export function validate(input:any):Layout{
   if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
   if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,2000);
   if(depth>0)for(const key of ['paddingX','paddingY',...paddingSides] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,160);
-  if(v.kind==='metric'&&!isGraph(v.token)&&!isIcon(v.token)&&!['separator','tdp.value'].includes(v.token)&&v.minWidth!==undefined)extras.minWidth=number(v.minWidth,0,240);
+  if(v.kind==='metric'&&!isGraph(v.token)&&!isIcon(v.token)&&!isIndicator(v.token)&&!['separator','tdp.value'].includes(v.token)&&v.minWidth!==undefined)extras.minWidth=number(v.minWidth,0,240);
   for(const key of ['outlineWidth','outlineOpacity'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,key==='outlineWidth'?12:100);
   if(v.outlineColor!==undefined)extras.outlineColor=color(v.outlineColor);
   if(depth>0&&(v.kind==='group'||v.token==='separator')&&v.cornerRadius!==undefined)extras.cornerRadius=number(v.cornerRadius,0,1000);
   if(v.kind==='metric'&&v.token==='separator'&&v.separatorOpacity!==undefined)extras.separatorOpacity=number(v.separatorOpacity,0,100);
   if(v.fontWeight!==undefined){if(!['light','regular','semibold','bold'].includes(v.fontWeight))throw new Error('Invalid font weight.');extras.fontWeight=v.fontWeight;}
-  const icon=v.kind==='metric'&&isIcon(v.token);const widthMin=v.kind==='metric'?(icon?8:isGraph(v.token)?0:v.token==='separator'?4:40):40;
-  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,icon?8:v.token==='separator'?1:16,240),children:v.children.map((c:any)=>visit(c,depth+1))};
+  const indicator=v.kind==='metric'&&isIndicator(v.token);
+  if(indicator){
+   const i=v.indicator;if(!i||!indicatorShapes.includes(i.shape)||typeof i.rounded!=='boolean'||!Array.isArray(i.thresholds)||i.thresholds.length>2)throw new Error('Invalid indicator settings.');
+   const min=number(i.min,-1000000,1000000),max=number(i.max,-1000000,1000000);
+   if(max<=min)throw new Error('Indicator maximum must exceed minimum.');
+   const trackColor=color(i.trackColor);if(!trackColor)throw new Error('Indicator track color required.');
+   const thresholds=i.thresholds.map((t:any)=>{if(!t||!color(t.color))throw new Error('Invalid threshold color.');return {value:number(t.value,min,max),color:t.color}});
+   if(thresholds.some((t:any,index:number)=>index>0&&t.value<=thresholds[index-1].value))throw new Error('Thresholds must increase.');
+   extras.indicator={shape:i.shape,min,max,thickness:number(i.thickness,1,120),rounded:i.rounded,fillOpacity:number(i.fillOpacity,0,100),trackOpacity:number(i.trackOpacity,0,100),trackColor,thresholds};
+  }
+  const icon=v.kind==='metric'&&isIcon(v.token);const widthMin=v.kind==='metric'?(icon||indicator?8:isGraph(v.token)?0:v.token==='separator'?4:40):40;
+  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,icon||indicator?8:v.token==='separator'?1:16,240),children:v.children.map((c:any)=>visit(c,depth+1))};
  };
  const root=visit(input.root,0);if(root.kind!=='group')throw new Error('Root must be a group.');
  return {schema:'claw-modular-layout',version:1,anchor:input.anchor,x:number(input.x,0,2000),y:number(input.y,input.anchor.startsWith('center-')?-2000:0,2000),...Object.fromEntries(['paddingX','paddingY',...paddingSides].filter(key=>input[key]!==undefined).map(key=>[key,number(input[key],0,160)])),root};

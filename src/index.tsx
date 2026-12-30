@@ -19,6 +19,7 @@ import {MyOverlays} from "./pages/ColorsAndFontCard";
 import {ActivationCard} from "./pages/ActivationCard";
 import {AdvancedOverlay} from "./modular/AdvancedOverlay";
 import {AdvancedCard} from "./pages/AdvancedCard";
+import {installRestartConfirmation} from "./restart-confirmation";
 
 /** Thin Decky shell: shared CSS, connection recovery and quick access controls. */
 function Content(){
@@ -267,6 +268,7 @@ function Content(){
 }
 
 export default definePlugin(() => {
+  const disposeRestartConfirmation=installRestartConfirmation();
   let advancedRegistered=false;
   try{routerHook.addGlobalComponent('ClawMetricsAdvanced',AdvancedOverlay);advancedRegistered=true}catch{}
   let editorRouteRegistered=false;
@@ -290,7 +292,7 @@ export default definePlugin(() => {
     titleView: <div>Claw Metrics</div>,
     content: <UiBoundary><Content /></UiBoundary>,
     icon: <FaChartLine />,
-    onDismount() { if(advancedRegistered)routerHook.removeGlobalComponent("ClawMetricsAdvanced"); stopped = true; clearInterval(timer); disposeEditorPage(); setEditorRouteAvailable(false); if(editorRouteRegistered)routerHook.removeRoute(EDITOR_PATH); },
+    onDismount() { disposeRestartConfirmation(); if(advancedRegistered)routerHook.removeGlobalComponent("ClawMetricsAdvanced"); stopped = true; clearInterval(timer); disposeEditorPage(); setEditorRouteAvailable(false); if(editorRouteRegistered)routerHook.removeRoute(EDITOR_PATH); },
   };
 });
 

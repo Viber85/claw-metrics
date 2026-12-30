@@ -1,6 +1,7 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {isGraph,isIcon,type Layout,type Node} from './model';
+import {isGraph,isIcon,isIndicator,type Layout,type Node} from './model';
 import {MetricIcon} from './MetricIcon';
+import {MetricIndicator} from './MetricIndicator';
 import {metricIcons} from './icon-data';
 import {fpsFontMetrics} from './fps-font-metrics';
 const weights:any={light:300,regular:400,semibold:600,bold:700};
@@ -132,6 +133,11 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const graphWidth=n.width===0?(freeChild?180:fitWidths[n.id]??180):n.width;
   const props:any={'data-node-id':n.id,...(isGraph(n.token)&&n.width===0?{'data-auto-width':'true','data-padding':left+right}:{}),onClick:(e:React.MouseEvent)=>{if(editing){e.stopPropagation();onSelect(n.id)}},style:base};
   if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free))}{editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
+  if(isIndicator(n.token)){
+   const source=n.token.slice('indicator.'.length);
+   const tint=n.color||'#'+(s.token_colors?.[source]||s.colors[source==='fps.value'?'fps_value':source==='battery.power'?'draw':'text']||s.colors.text);
+   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color:tint}}><MetricIndicator node={n} reading={values[source]} color={tint}/></div>;
+  }
   if(isIcon(n.token)){
    const icon=metricIcons[n.token];
    const tint=n.color||'#'+(s.token_colors?.[icon.reading]||s.colors[icon.palette]||s.colors.text);

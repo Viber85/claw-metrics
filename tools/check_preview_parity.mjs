@@ -14,12 +14,14 @@ const metrics=load('src/modular/fps-font-metrics.ts');
 const iconData=load('src/modular/icon-data.ts',name=>{if(name==='./metric-icons.json')return {default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))};throw Error(name)});
 const model=load('src/modular/model.ts',name=>{if(name==='./icon-data')return iconData;throw Error(name)});
 const iconComponent=load('src/modular/MetricIcon.tsx',name=>{if(name==='./icon-data')return iconData;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};throw Error(name)});
+const indicatorComponent=load('src/modular/MetricIndicator.tsx',name=>{if(name==='./model')return model;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};throw Error(name)});
 const {previewFontCSS}=load('src/modular/preview-fonts.ts');
 const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./fps-font-metrics')return metrics;
  if(name==='./model')return model;
  if(name==='./icon-data')return iconData;
  if(name==='./MetricIcon')return iconComponent;
+ if(name==='./MetricIndicator')return indicatorComponent;
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
  if(name==='react')return {useLayoutEffect:()=>{},useRef:()=>({current:null}),useState:init=>[typeof init==='function'?init():init,()=>{}]};
  throw Error(name);

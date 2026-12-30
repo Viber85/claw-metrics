@@ -1,0 +1,65 @@
+const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path'),{execFileSync}=require('child_process'),esbuild=require(path.resolve('node_modules/esbuild'));
+(async()=>{
+ const app=await esbuild.build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+import {createRoot} from 'react-dom/client';
+import {Builder} from './src/modular/Builder';
+import {Studio} from './src/modular/Studio';
+import {group,metric} from './src/modular/model';
+import {defaults} from './src/controller';
+const fps=metric('fps.value',{scale:100,freeX:20,freeY:20}),graph=metric('graph',{width:120,height:40,freeX:30,freeY:110});
+const row=group('Readings',[fps,graph],{free:true,gap:10,freeX:70,freeY:60});
+window.ids={fps:fps.id,graph:graph.id,row:row.id};
+const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[row],{free:true})};
+createRoot(document.getElementById('root')).render(<Builder initial={doc} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={doc=>window.applied=doc}/>);
+`},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const GamepadButton={DIR_LEFT:1,DIR_RIGHT:2,DIR_UP:3,DIR_DOWN:4};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
+ const probe=async()=>{
+  const settle=()=>new Promise(r=>setTimeout(r,80)),q=s=>document.querySelector(s),buttons=()=>[...document.querySelectorAll('button')];
+  const click=async text=>{const el=buttons().find(b=>b.textContent.trim()===text||b.getAttribute('aria-label')===text);if(!el||el.disabled)throw Error('Missing button: '+text);el.click();await settle()};
+  const check=(yes,msg)=>{if(!yes)throw Error(msg)};
+  const get=(n,token)=>n.token===token?n:n.children.map(c=>get(c,token)).find(Boolean);
+  try{
+   for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
+   await document.fonts.ready;await settle();
+   const change=async(label,value)=>{
+    const el=[...document.querySelectorAll('label.web-field')].find(l=>l.firstChild?.textContent===label)?.querySelector('select');
+    check(el,'Missing dropdown '+label);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));await settle();
+   };
+   const adjust=async(label,value)=>{
+    const el=[...document.querySelectorAll('.claw-slider-control')].find(e=>e.querySelector('.claw-slider-label')?.textContent===label)?.querySelector('input');
+    check(el,'Missing slider '+label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));el.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+   };
+   await click('Readings');await click('Add to group');await click('Indicators');
+   await change('Metric','indicator.cpu.load');await click('Add indicator');
+   const gauge=()=>q('.claw-builder-stage [data-metric-indicator="indicator.cpu.load"]');
+   check(gauge()?.getAttribute('width')==='96'&&gauge()?.getAttribute('height')==='16','Missing default bar');
+   check(Number(gauge().dataset.indicatorFraction)>0,'Preview reading missing');
+   await change('Indicator style','ring');
+   check(gauge()?.getAttribute('width')==='56'&&gauge()?.getAttribute('height')==='56','Ring size');
+   await click('Style');
+   await adjust('Thickness (px)',10);
+   check(gauge()?.querySelector('path[data-indicator-fill]')?.getAttribute('stroke-width')==='10','Gauge thickness did not update');
+   const thresholdButton=buttons().find(b=>b.textContent.trim().startsWith('Threshold colors'));
+   check(thresholdButton,'Missing threshold disclosure');thresholdButton.click();await settle();
+   await click('Add threshold');await adjust('Threshold 1 value',20);
+   check(gauge()?.querySelector('[data-indicator-fill]')?.getAttribute('stroke')?.toUpperCase()==='#D7A642','Threshold did not change fill color');
+   await click('Data');await adjust('Maximum value',72);
+   check(Math.abs(Number(gauge().dataset.indicatorFraction)-.5)<.05,'Live range not updated');
+   await click('Apply layout');
+   const node=get(window.applied.root,'indicator.cpu.load');
+   check(node?.indicator?.shape==='ring'&&node.indicator.thickness===10&&node.indicator.max===72&&node.indicator.thresholds[0]?.value===20,'Indicator settings not persisted '+JSON.stringify(node?.indicator));
+   await click('More');await click('Duplicate reading');
+   check(document.querySelectorAll('[data-metric-indicator="indicator.cpu.load"]').length===2,'Indicator duplicate failed');
+   await click('Undo');check(document.querySelectorAll('[data-metric-indicator="indicator.cpu.load"]').length===1,'Undo duplicate failed');
+   document.body.dataset.result='PASS Add indicator, ring geometry, live thresholds, data bounds, Apply, Duplicate, Undo';
+  }catch(e){document.body.dataset.result='FAIL '+e.message}
+ };
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-indicators-'));const html=path.join(dir,'editor.html');
+ fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
+ if(process.argv[2]==='--emit'){console.log(html);return}
+ if(process.env.CLAW_ICONS_FIXTURE){fs.copyFileSync(html,process.env.CLAW_ICONS_FIXTURE)}
+ try{
+  const browser=process.argv[2];assert.ok(browser,'Pass actual Chromium executable');
+  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+  const result=dom.match(/data-result="([^"]+)"/)?.[1];assert.ok(result?.startsWith('PASS'),result||'Metric indicators browser test did not finish');console.log(result);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})().catch(err=>{console.error(err);process.exit(1)});

@@ -16,6 +16,24 @@ enum class Align { Start, Center, End };
 enum class SelfAlign { Auto, Start, Center, End };
 // Append new anchors: existing transport IDs 0..5 must remain stable.
 enum class Anchor { TopLeft, TopCenter, TopRight, BottomLeft, BottomCenter, BottomRight, CenterLeft, CenterRight };
+enum class IndicatorShape { Horizontal, Vertical, Ring, Semicircle };
+struct Indicator {
+    IndicatorShape shape=IndicatorShape::Horizontal;
+    double low=0,high=100;
+    float thickness=8;
+    bool rounded=true;
+    float fill_opacity=100,track_opacity=80;
+    std::string track_color="50545C";
+    std::vector<std::pair<double,std::string>> thresholds;
+};
+inline std::string indicator_source(const std::string& token){
+    static const std::string prefix="indicator.";
+    if(token.compare(0,prefix.size(),prefix)!=0)return {};
+    const auto source=token.substr(prefix.size());
+    static const std::string allowed=" fps.value fps.ms cpu.load gpu.load cpu.temp gpu.temp gpu.junction vram.temp cpu.clock gpu.clock vram.clock cpu.power gpu.power tdp.reading battery.power ram.value vram.value battery.value ";
+    return !source.empty()&&allowed.find(" "+source+" ")!=std::string::npos?source:std::string{};
+}
+inline bool is_indicator(const std::string& token){return !indicator_source(token).empty();}
 struct Node {
     std::string id,token;
     bool group=true,visible=true,free=false;
@@ -29,6 +47,7 @@ struct Node {
     // Negative one inherits the corresponding legacy symmetric inset.
     float padding_left=-1,padding_right=-1,padding_top=-1,padding_bottom=-1;
     float min_width=0;
+    Indicator indicator;
     std::vector<size_t> children;
 };
 inline bool is_graph(const std::string& token) { return token=="graph" || token=="graph.framegen"; }
@@ -45,6 +64,15 @@ inline float horizontal_insets(const Node& node) { return inset_left(node)+inset
 inline float vertical_insets(const Node& node) { return inset_top(node)+inset_bottom(node); }
 inline bool finite(float x) { return std::isfinite(x); }
 inline bool range(float x,float lo,float hi) { return finite(x)&&x>=lo&&x<=hi; }
+inline bool valid_indicator(const Indicator& i){
+    if(int(i.shape)<0||int(i.shape)>3||!range(i.low,-1000000,1000000)||!range(i.high,-1000000,1000000)||i.high<=i.low||
+       !range(i.thickness,1,120)||!range(i.fill_opacity,0,100)||!range(i.track_opacity,0,100)||i.thresholds.size()>2)return false;
+    auto rgb=[](const std::string& c){return c.size()==6&&c.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos;};
+    if(!rgb(i.track_color))return false;
+    double prior=i.low-1;
+    for(const auto& t:i.thresholds){if(!range(t.first,i.low,i.high)||t.first<=prior||!rgb(t.second))return false;prior=t.first;}
+    return true;
+}
 inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
                      Anchor anchor,float x,float y,float font,const Measure& measure,const NodeMeasure& node_measure={}) {
     if(nodes.empty()||nodes.size()>96||root>=nodes.size()||!nodes[root].group||
@@ -66,8 +94,8 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
            (n.font_weight<0||n.font_weight>4)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
            !range(n.min_width,0,240)||
            !range(n.gap,0,n.group?240.f:80.f)||!range(n.padding,0,80)||!range(n.scale,.5,3.0)||
-           !range(n.width,!n.group&&(is_icon(n.token)?8.f:is_graph(n.token)?0.f:n.token=="separator"?4.f:40.f),is_icon(n.token)?240.f:1000.f)||!range(n.height,is_icon(n.token)?8.f:n.token=="separator"?1.f:16.f,240)||(!n.group&&!n.children.empty())||
-           (!n.group&&n.token.empty()))throw std::invalid_argument("Invalid node");
+           !range(n.width,!n.group&&((is_icon(n.token)||is_indicator(n.token))?8.f:is_graph(n.token)?0.f:n.token=="separator"?4.f:40.f),is_icon(n.token)?240.f:1000.f)||!range(n.height,(is_icon(n.token)||is_indicator(n.token))?8.f:n.token=="separator"?1.f:16.f,240)||(!n.group&&!n.children.empty())||
+           (!n.group&&n.token.empty())||(!n.group&&is_indicator(n.token)&&!valid_indicator(n.indicator)))throw std::invalid_argument("Invalid node");
         ids.push_back(n.id);
         for(auto child:n.children)validate(child,depth+1);
     };
@@ -82,7 +110,7 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
             // Graph dimensions are CSS/device pixels, like DevLab's SVG attributes.
             if(n.token=="separator")
                 out=n.axis==Axis::Column?Size{n.height,n.width}:Size{n.width,n.height};
-            else if(is_graph(n.token)||is_icon(n.token))
+            else if(is_graph(n.token)||is_icon(n.token)||is_indicator(n.token))
                 out={n.width,n.height};
             else
                 out=node_measure?node_measure(i,n.token,font*scale):measure(n.token,font*scale);

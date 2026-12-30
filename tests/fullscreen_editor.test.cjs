@@ -53,9 +53,13 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         el.click();await settle();
       };
       try{
-        for(let i=0;i<60&&!q('.cm-heading');i++)await settle();
+        for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
         await document.fonts.ready;await settle();
-        [...document.querySelectorAll('.cm-heading')].find(b=>b.textContent.includes('Layout')).click();
+        const initialPreview=q('.cm-preview').getBoundingClientRect();
+        const eqPreview=()=>{const r=q('.cm-preview').getBoundingClientRect(); if(Math.abs(r.width-initialPreview.width)>1||Math.abs(r.height-initialPreview.height)>1||Math.abs(r.left-initialPreview.left)>1||Math.abs(r.top-initialPreview.top)>1)throw Error('Preview shifted on tab change')};
+        await click('Edit');eqPreview();await click('Style');eqPreview();await click('Data');eqPreview();await click('Elements');eqPreview();
+        await click('Overlay');eqPreview();
+        for(const selector of ['.cm-tabs','.cm-footer','.cm-top','.cm-panel-actions']){const el=q(selector);if(!el)throw Error('Missing fixed '+selector);const r=el.getBoundingClientRect();if(r.right>innerWidth+.5||r.bottom>innerHeight+.5||el.scrollWidth>el.clientWidth+2)throw Error('Clipped fixed '+selector)}
         await settle();await click('Switch to Free Layout');await settle();
         const canvas=q('.claw-builder-game-screen'),host=q('.modular-hud > .hud-group-node');
         const cr=canvas.getBoundingClientRect(),hr=host.getBoundingClientRect();
@@ -77,6 +81,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
       }catch(e){document.body.dataset.result='FAIL '+e.message}
     };
     fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}});</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
+    if(process.argv[2]==='--emit'){console.log(html);return}
     try{
       const browser=process.argv[2];
       const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=12000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:10000000,timeout:60000,stdio:['ignore','pipe','pipe']});
@@ -112,9 +117,9 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
       await settle();
     };
     for (let i = 0; i < 100 && !find('Hide CPU'); i++) await settle();
-    assert.equal(window.document.querySelectorAll('.cm-heading').length, 5);
+    assert.equal(window.document.querySelectorAll('.cm-tab').length, 3);
     const q = (selector) => window.document.querySelector(selector);
-    assert.equal(window.document.querySelectorAll('.cm-name svg').length, 5);
+    assert.equal(window.document.querySelectorAll('.cm-list .cm-name svg').length, 5);
     assert.equal(q('.cm-title').textContent, 'Compact vertical');
     assert.equal(q('.cm-preview').dataset.scene, 'Landscape');
     await click('Preview background: Landscape');
@@ -125,9 +130,9 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.match(q('.modular-hud > div > :nth-child(2)').style.outline, /solid/);
     await click('Reorder CPU');
     await click('Move up');
-    assert.equal(q('.cm-name').textContent, 'CPU');
+    assert.equal(q('.cm-list .cm-name').textContent, 'CPU');
     await click('B Cancel');
-    assert.equal(q('.cm-name').textContent, 'FPS');
+    assert.equal(q('.cm-list .cm-name').textContent, 'FPS');
     assert.ok(!q('.cm-dirty'));
     await click('Hide CPU');
     assert.ok(q('.cm-dirty'));
@@ -139,7 +144,12 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Reorder CPU');
     await click('Move up');
     await click('Reorder CPU');
-    await click('Edit CPU');
+    await click('CPU');
+    assert.equal(q('.cm-tab[aria-pressed=true]').textContent,'Edit');
+    await click('Style');
+    assert.equal(q('.cm-segment [aria-pressed=true]').textContent,'Style');
+    await click('Data');
+    assert.equal(q('.cm-segment [aria-pressed=true]').textContent,'Data');
     await click('B Back');
     await click('Save style');
     await click('Save new style');
@@ -154,8 +164,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.equal(window.applied.doc.root.axis, 'column');
     assert.equal(window.applied.appearance.opacity, 87);
     const previous=structuredClone(window.applied.doc);
-    const heading=Array.from(window.document.querySelectorAll('.cm-heading')).find(b=>b.textContent.includes('Layout'));
-    heading.click();await settle();
+    await click('Overlay');
     await click('Switch to Free Layout');
     assert.equal(q('.modular-hud > .hud-group-node').dataset.free,'true');
     assert.equal(q('.cm-preview-head small').textContent,'1920 × 1200');
@@ -165,6 +174,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.ok(parseFloat(canvas.style.height)>100);
     assert.ok(Math.abs(parseFloat(canvas.style.width)/parseFloat(canvas.style.height)-1.6)<.01);
     const before=Number.parseFloat(q('.modular-hud > .hud-group-node > .hud-node').style.marginLeft);
+    await click('Elements');
     await click('Reorder CPU');
     const grip=find('Reorder CPU');
     grip.dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
@@ -180,6 +190,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.equal(window.applied.doc.root.free,true);
     assert.equal(window.applied.doc.root.children[0].freeX,before+1);
     assert.equal(window.applied.doc.root.children[0].id,previous.root.children[0].id);
+    await click('Overlay');
     await click('Switch to Structured Layout');
     await click('Apply layout');
     assert.equal(window.applied.doc.root.free,false);

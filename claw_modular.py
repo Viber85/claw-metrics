@@ -7,6 +7,13 @@ TOKENS = set(('fps.label fps.value fps.ms fps.average fps.low1 fps.game fps.gene
               'gpu.fan gpu.voltage ram.label ram.value ram.game ram.swap vram.label vram.value '
               'vram.temp vram.clock battery.label battery.value battery.time battery.power '
               'time.value tdp.value tdp.label tdp.reading graph graph.framegen separator icon.fps icon.cpu icon.gpu icon.ram icon.vram icon.battery icon.clock icon.power icon.tdp icon.temp icon.fan icon.graph icon.speed icon.voltage icon.swap').split())
+INDICATOR_TOKENS = {'indicator.' + source for source in (
+    'fps.value', 'fps.ms', 'cpu.load', 'gpu.load', 'cpu.temp', 'gpu.temp',
+    'gpu.junction', 'vram.temp', 'cpu.clock', 'gpu.clock', 'vram.clock',
+    'cpu.power', 'gpu.power', 'tdp.reading', 'battery.power', 'ram.value',
+    'vram.value', 'battery.value')}
+INDICATOR_SHAPES = ('horizontal', 'vertical', 'ring', 'semicircle')
+TOKENS.update(INDICATOR_TOKENS)
 ICON_TOKENS = {token for token in TOKENS if token.startswith('icon.')}
 PADDING_SIDES = ('paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom')
 ANCHORS = ('top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right', 'center-left', 'center-right')
@@ -43,7 +50,8 @@ def validate_layout(value):
         out['selfAlign'] = v.get('selfAlign', 'auto')
         out['token'] = v['token'] if v['kind'] == 'metric' else 'fps.value'
         icon = v['kind']=='metric' and v['token'] in ICON_TOKENS
-        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 300), ('opacity', 0, 100), ('width', 8 if icon else ({'graph': 0, 'graph.framegen': 0, 'separator': 4}.get(v['token'], 40) if v['kind'] == 'metric' else 40), 240 if icon else 1000), ('height', 8 if icon else 1 if v['token'] == 'separator' else 16, 240)):
+        indicator = v['kind']=='metric' and v['token'] in INDICATOR_TOKENS
+        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 300), ('opacity', 0, 100), ('width', 8 if icon or indicator else ({'graph': 0, 'graph.framegen': 0, 'separator': 4}.get(v['token'], 40) if v['kind'] == 'metric' else 40), 240 if icon else 1000), ('height', 8 if icon or indicator else 1 if v['token'] == 'separator' else 16, 240)):
             out[key] = number(v.get(key, 0) if key == 'padding' and v['kind'] == 'group' else v.get(key), low, high)
         # Legacy scalar padding remains readable; explicit X/Y padding defaults to zero.
         out['padding'] = 0
@@ -55,7 +63,7 @@ def validate_layout(value):
             out.update({key:number(v[key],0,2000) for key in ('freeX','freeY') if key in v})
         if depth > 0:
             out.update({key:number(v[key],0,160) for key in ('paddingX', 'paddingY', *PADDING_SIDES) if key in v})
-        if v['kind'] == 'metric' and v['token'] not in ('graph', 'graph.framegen', 'separator', 'tdp.value') and not icon and 'minWidth' in v:
+        if v['kind'] == 'metric' and v['token'] not in ('graph', 'graph.framegen', 'separator', 'tdp.value') and not icon and not indicator and 'minWidth' in v:
             out['minWidth'] = number(v['minWidth'], 0, 240)
         for key,limit in (('outlineWidth',12),('outlineOpacity',100)):
             if key in v:out[key]=number(v[key],0,limit)
@@ -66,6 +74,27 @@ def validate_layout(value):
         if 'fontWeight' in v:
             if v['fontWeight'] not in ('light','regular','semibold','bold'):raise ValueError('Invalid font weight')
             out['fontWeight']=v['fontWeight']
+        if indicator:
+            i = v.get('indicator')
+            if not isinstance(i, dict) or i.get('shape') not in INDICATOR_SHAPES or type(i.get('rounded')) is not bool or not isinstance(i.get('thresholds'), list) or len(i['thresholds']) > 2:
+                raise ValueError('Invalid indicator settings')
+            low = number(i.get('min'), -1000000, 1000000)
+            high = number(i.get('max'), -1000000, 1000000)
+            track = color(i.get('trackColor'))
+            if high <= low or not track:
+                raise ValueError('Invalid indicator range or track color')
+            thresholds = []
+            for t in i['thresholds']:
+                if not isinstance(t, dict):
+                    raise ValueError('Invalid threshold')
+                at = number(t.get('value'), low, high)
+                tint = color(t.get('color'))
+                if not tint or (thresholds and at <= thresholds[-1]['value']):
+                    raise ValueError('Thresholds must increase and supply a color')
+                thresholds.append({'value': at, 'color': tint})
+            out['indicator'] = {'shape': i['shape'], 'min': low, 'max': high, 'rounded': i['rounded'],
+                'thickness':number(i.get('thickness'),1,120), 'fillOpacity':number(i.get('fillOpacity'),0,100),
+                'trackOpacity':number(i.get('trackOpacity'),0,100), 'trackColor':track, 'thresholds':thresholds}
         out['color'] = color(v.get('color'))
         out['background'] = color(v.get('background'))
         out['children'] = [visit(c, depth + 1) for c in v['children']]
@@ -101,10 +130,11 @@ def encode_native(value):
     flatten(layout['root'])
     def numeric(value):
         return format(value, '.17g')
-    free = any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
+    indicators = any(n['token'] in INDICATOR_TOKENS for n, _ in nodes)
+    free = indicators or any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
     extended = free or any(key in layout for key in PADDING_SIDES) or any(
         any(key in node for key in (*PADDING_SIDES, 'minWidth')) for node, _ in nodes)
-    lines = ['CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    lines = ['CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
     for index, (n, children) in enumerate(nodes):
         fields = [n['id'].encode().hex() or '-', n['token'], str(int(n['kind'] == 'group')),
                   str(int(n['visible'])), str(int(n['axis'] == 'column')),
@@ -125,6 +155,12 @@ def encode_native(value):
             fields.append(numeric(n.get('minWidth', 0)))
         if free:
             fields += [str(int(n.get('free',False))),numeric(n.get('freeX',0)),numeric(n.get('freeY',0))]
+        if n['token'] in INDICATOR_TOKENS:
+            i = n['indicator']
+            fields += [str(INDICATOR_SHAPES.index(i['shape'])), numeric(i['min']), numeric(i['max']), numeric(i['thickness']),
+                       str(int(i['rounded'])), numeric(i['fillOpacity']), numeric(i['trackOpacity']), i['trackColor'][1:], str(len(i['thresholds']))]
+            for t in i['thresholds']:
+                fields += [numeric(t['value']), t['color'][1:]]
         fields += [str(child) for child in children]
         lines.append(' '.join(fields))
     encoded = '\n'.join(lines) + '\n'

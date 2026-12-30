@@ -55,6 +55,8 @@ with tempfile.TemporaryDirectory() as directory:
     free['root']['children'][1].update(freeX=30,freeY=180)
     icon=copy.deepcopy(metric);icon.update(id='free-cpu-icon',token='icon.cpu',name='CPU icon',width=36,height=36,color='#00FFFF',freeX=5,freeY=310)
     free['root']['children'].append(icon)
+    indicator=copy.deepcopy(metric);indicator.update(id='free-fps-indicator',token='indicator.fps.value',name='FPS indicator',width=120,height=16,color='#00FFFF',freeX=5,freeY=365,indicator=dict(shape='horizontal',min=0,max=100,thickness=8,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[]))
+    free['root']['children'].append(indicator)
     def count(n):return 1+sum(count(c) for c in n['children'])
     expected_counts={count(x['root']) for x in [*docs.values(),stress,free]}
     stress['x']=0
@@ -104,6 +106,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert any(k==second and int(f)>400 for _,k,_,_,_,f in matches),('Active modular draw did not survive font reload',matches)
     assert any(k=='stress-root' and int(v)>65535 for _,k,_,v,_,_ in matches),('Large-mesh path not exercised',matches)
     assert re.search(r'CLAW_METRIC_ICON token=icon.cpu color=ffffff00 vertices=[1-9]\d+ rgb_ok=1',log),'Native icon was not painted with its own color'
+    assert re.search(r'CLAW_METRIC_INDICATOR token=indicator.fps.value valid=1 fraction=[0-9.]+ color=ffffff00 vertices=[1-9]\d+',log),'Native live indicator was not painted with real FPS'
     assert any(k=='free-test-root' for _,k,_,_,_,_ in matches),('V8 Free Layout did not render',matches)
     assert matches[-1][1]==second,('Did not re-enable modular rendering',matches)
     positions=re.findall(r'CLAW_MODULAR .*? width=([\d.]+) height=([\d.]+) screen=([\d.]+)x([\d.]+).*? anchor=([67]) x=([\d.-]+) y=([\d.-]+)',log)

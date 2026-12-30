@@ -18,9 +18,9 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
   const check=(yes,msg)=>{if(!yes)throw Error(msg)};
   const get=(n,token)=>n.token===token?n:n.children.map(c=>get(c,token)).find(Boolean);
   try{
-   for(let i=0;i<60&&!q('.cm-heading');i++)await settle();
+   for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
    await document.fonts.ready;await settle();
-   await click('Readings');await click('Add to group');
+   await click('Readings');await click('Add to group');await click('Icons');
    check(document.querySelectorAll('.cm-icon-grid button').length===15,'Missing icon chooser');
    await click('Add CPU icon');
    const icon=q('.claw-builder-stage [data-metric-icon="icon.cpu"]');

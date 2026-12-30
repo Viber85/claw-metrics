@@ -103,8 +103,8 @@ def run(args):
             font=tmp/'ClawSans.ttf';font.write_bytes(gzip.decompress(base64.b64decode((ROOT/'assets/ClawSans.ttf.gz.b64').read_bytes())))
             import main
             assert hashlib.sha256(font.read_bytes()).hexdigest()==main.FONT_SHA256
-        for name in (() if args.classic_only else ('metric-icons',) if args.icons_only else ('fps-tight',) if args.fps_only else ('element-styles',) if args.elements_only else ('pill-overlay',) if args.pill_only else ('battery-discharging','battery-charging') if args.battery_only else ('group-tight','group-spaced') if args.spacing_only else ('graph-color',) if args.graph_only else ('two-rows','graph-focus','horizontal','vertical','graph-below','separator','superscript','center-left','center-right','graph-color','group-tight','group-spaced','battery-discharging','battery-charging','pill-overlay','element-styles','fps-tight','metric-icons')):
-            source='group-spacing' if name=='metric-icons' or name.startswith(('group-','battery-','pill-','element-','fps-')) else 'graph-focus' if name=='graph-color' else 'vertical' if name.startswith('center-') else 'graph-below' if name=='separator' else 'horizontal' if name=='superscript' else name
+        for name in (() if args.classic_only else ('metric-indicators',) if args.indicators_only else ('metric-icons',) if args.icons_only else ('fps-tight',) if args.fps_only else ('element-styles',) if args.elements_only else ('pill-overlay',) if args.pill_only else ('battery-discharging','battery-charging') if args.battery_only else ('group-tight','group-spaced') if args.spacing_only else ('graph-color',) if args.graph_only else ('two-rows','graph-focus','horizontal','vertical','graph-below','separator','superscript','center-left','center-right','graph-color','group-tight','group-spaced','battery-discharging','battery-charging','pill-overlay','element-styles','fps-tight','metric-icons','metric-indicators')):
+            source='group-spacing' if name in ('metric-icons','metric-indicators') or name.startswith(('group-','battery-','pill-','element-','fps-')) else 'graph-focus' if name=='graph-color' else 'vertical' if name.startswith('center-') else 'graph-below' if name=='separator' else 'horizontal' if name=='superscript' else name
             preset=ROOT/('tests/fixtures' if source in ('graph-below','group-spacing') else 'assets/modular' if source in ('horizontal','vertical') else 'experiments/modular')/(source+'.json')
             document=schema.load_layout(preset.read_text())
             if name=='metric-icons':
@@ -117,6 +117,17 @@ def run(args):
                 document['root'].update(axis='row',align='center',gap=8,children=[metric])
                 for i,(token,icon) in enumerate(icons.items()):
                     n=deepcopy(metric);n.update(id='fixture-'+token,token=token,name=icon['label'],width=24+i*2,height=24+i*2,color='#ABCDEF',scale=100)
+                    document['root']['children'].append(n)
+                document=schema.validate_layout(document)
+            if name=='metric-indicators':
+                from copy import deepcopy
+                metric=deepcopy(document['root']['children'][0]['children'][0]['children'][0])
+                metric.update(id='indicator-fixture-fps',token='fps.value',name='FPS',width=180,height=44,scale=100)
+                document.update(anchor='top-left',x=10,y=10,paddingX=10,paddingY=10)
+                document['root'].update(axis='row',align='center',gap=12,children=[metric])
+                for i,(shape,token,w,h) in enumerate([('horizontal','indicator.cpu.load',110,16),('vertical','indicator.gpu.load',16,64),('ring','indicator.ram.value',64,64),('semicircle','indicator.vram.value',88,44),('horizontal','indicator.vram.temp',110,16)]):
+                    n=deepcopy(metric)
+                    n.update(id='fixture-indicator-'+str(i),token=token,width=w,height=h,color='#00FFFF',indicator=dict(shape=shape,min=0,max=32 if token=='indicator.ram.value' else 16 if token=='indicator.vram.value' else 100,thickness=8,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[{'value':16 if token=='indicator.ram.value' else 8 if token=='indicator.vram.value' else 60,'color':'#FFAA00'}]))
                     document['root']['children'].append(n)
                 document=schema.validate_layout(document)
             if name=='fps-tight':
@@ -164,12 +175,12 @@ def run(args):
             subprocess.run(['g++','-std=c++14','-O1','-I',str(imgui),'-I',str(tmp),'-I',str(ROOT/'experiments/native'),
                             str(ROOT/'tools/modular_imgui_probe.cpp'),*[str(imgui/n) for n in HASHES if n.endswith('.cpp')],'-o',str(binary)],check=True)
             for width,height in (((1280,800),) if name=='superscript' else ((1280,800),(1920,1080))):
-                for style in (range(1) if name in ('superscript','metric-icons') or name.startswith(('center-','group-','battery-','pill-','element-','fps-')) else range(6)):
+                for style in (range(1) if name in ('superscript','metric-icons','metric-indicators') or name.startswith(('center-','group-','battery-','pill-','element-','fps-')) else range(6)):
                     target=output/f'{name}-{width}x{height}-style{style}'
                     subprocess.run([str(binary),str(font),str(width),str(height),str(target),str(transport),str(style),*(['pill'] if name=='pill-overlay' else ['charging' if name=='battery-charging' else '1'] if name in ('superscript','fps-tight') or name.startswith('battery-') else [])],check=True)
                     raster(target.with_suffix('.json'))
 
-        if args.graph_only or args.spacing_only or args.battery_only or args.pill_only or args.elements_only or args.fps_only or args.icons_only:return
+        if args.graph_only or args.spacing_only or args.battery_only or args.pill_only or args.elements_only or args.fps_only or args.icons_only or args.indicators_only:return
 
         binary=tmp/'classic-probe'
         subprocess.run(['g++','-std=c++14','-O1','-I',str(imgui),'-I',str(ROOT/'experiments/native'),str(ROOT/'tools/classic_units_probe.cpp'),*[str(imgui/n) for n in HASHES if n.endswith('.cpp')],'-o',str(binary)],check=True)
@@ -185,4 +196,4 @@ def run(args):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--imgui-dir');parser.add_argument('--font');parser.add_argument('--classic-only',action='store_true');parser.add_argument('--graph-only',action='store_true');parser.add_argument('--spacing-only',action='store_true');parser.add_argument('--battery-only',action='store_true');parser.add_argument('--pill-only',action='store_true');parser.add_argument('--elements-only',action='store_true');parser.add_argument('--fps-only',action='store_true');parser.add_argument('--icons-only',action='store_true');parser.add_argument('--render-dir',required=True);run(parser.parse_args())
+    parser=argparse.ArgumentParser();parser.add_argument('--imgui-dir');parser.add_argument('--font');parser.add_argument('--classic-only',action='store_true');parser.add_argument('--graph-only',action='store_true');parser.add_argument('--spacing-only',action='store_true');parser.add_argument('--battery-only',action='store_true');parser.add_argument('--pill-only',action='store_true');parser.add_argument('--elements-only',action='store_true');parser.add_argument('--fps-only',action='store_true');parser.add_argument('--icons-only',action='store_true');parser.add_argument('--indicators-only',action='store_true');parser.add_argument('--render-dir',required=True);run(parser.parse_args())

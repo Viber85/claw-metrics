@@ -9,6 +9,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
+#include <sstream>
+#include <locale>
 
 namespace claw_modular {
 struct Text {
@@ -26,6 +28,8 @@ struct Text {
 struct Style {
     ImU32 fill=0,outline=0,text=0;
     float rounding=0,outline_width=1,separator_opacity=100;
+    ImU32 indicator_track=0;
+    std::array<ImU32,2> indicator_threshold_colors{};
 };
 using FontFaces=std::array<ImFont*,5>; // 0 is automatic.
 struct Frame {
@@ -184,6 +188,104 @@ inline void paint_metric_icon(ImDrawList* draw,const IconShape& icon,ImVec2 top,
         for(size_t i=0;i<path.size();++i)draw->AddCircleFilled(points[i],stroke*.5f,color,12);
     }
 }
+// The indicator source is an existing immutable reading, identical to the
+// Advanced transport. Reject missing/ambiguous readings rather than assuming zero.
+inline bool indicator_value(const std::string& source,std::string text,double& out){
+    if(source.empty()||text.empty()||text.size()>128||text.find("--")!=std::string::npos)return false;
+    auto trim=[](std::string& value){const auto first=value.find_first_not_of(" ");if(first==std::string::npos){value.clear();return;}value=value.substr(first,value.find_last_not_of(" ")-first+1);};
+    trim(text);
+    std::string suffix;
+    bool fahrenheit=false;
+    if(source=="cpu.temp"||source=="gpu.temp"||source=="vram.temp"||source=="gpu.junction"){
+        fahrenheit=text.size()>=3&&text.compare(text.size()-3,3,"°F")==0;
+        suffix=fahrenheit?"°F":"°C";
+    }else if(source=="cpu.load"||source=="gpu.load"||source=="battery.value")suffix="%";
+    else if(source=="ram.value"||source=="vram.value")suffix="GiB";
+    else if(source=="cpu.clock"||source=="gpu.clock"||source=="vram.clock")suffix="MHz";
+    else if(source=="fps.ms")suffix="ms";
+    else if(source=="battery.power"||source=="tdp.reading"||source=="cpu.power"||source=="gpu.power")suffix="W";
+    if(!suffix.empty()){
+        if(text.size()<=suffix.size()||text.compare(text.size()-suffix.size(),suffix.size(),suffix)!=0)return false;
+        text.resize(text.size()-suffix.size());trim(text);
+    }
+    if(source=="battery.power"){const auto split=text.find_last_of(' ');if(split!=std::string::npos)text.erase(0,split+1);}
+    // Match the decimal grammar used by the SVG, no exponent/NaN/partial parse.
+    size_t i=text.size()&&text[0]=='-'?1:0,start=i;
+    while(i<text.size()&&text[i]>='0'&&text[i]<='9')++i;
+    if(i==start)return false;
+    if(i<text.size()&&text[i]=='.'){start=++i;while(i<text.size()&&text[i]>='0'&&text[i]<='9')++i;if(i==start)return false;}
+    if(i!=text.size())return false;
+    std::istringstream parser(text);parser.imbue(std::locale::classic());
+    double value;if(!(parser>>value)||!std::isfinite(value)||!parser.eof())return false;
+    if(fahrenheit)value=(value-32)*5/9;
+    if(!std::isfinite(value)||std::abs(value)>1000000)return false;
+    if((suffix=="%"&&(value<0||value>100))||
+       ((source=="cpu.temp"||source=="gpu.temp"||source=="vram.temp"||source=="gpu.junction")&&(value<=0||value>150))||
+       (suffix=="MHz"&&value<=0)||(suffix=="GiB"&&value<0)||(source=="fps.value"&&value<=0)||(source=="fps.ms"&&value<=0)||
+       (suffix=="W"&&source!="battery.power"&&value<0))return false;
+    out=value;return true;
+}
+inline ImU32 indicator_rgb(const std::string& hex){
+    const auto rgb=std::stoul(hex,nullptr,16);return IM_COL32((rgb>>16)&255,(rgb>>8)&255,rgb&255,255);
+}
+inline ImU32 indicator_alpha(ImU32 color,float opacity){
+    return (color&0xffffff)|(ImU32(std::round((color>>24)*opacity/100.f))<<24);
+}
+// Render only bounded vector primitives. Geometry matches the SVG path and
+// independently resizes its pixel box without stretching curved gauges.
+inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,const std::map<std::string,Text>& readings,ImVec2 origin,Size box){
+    const auto& config=n.indicator;
+    const auto source=indicator_source(n.token);
+    const auto found=readings.find(source);
+    double value=0;const bool valid=found!=readings.end()&&indicator_value(source,found->second.value,value);
+    const float fraction=valid?float(std::max(0.,std::min(1.,(value-config.low)/(config.high-config.low)))):0.f;
+    const auto base=style.text?style.text:found!=readings.end()?found->second.color:IM_COL32(240,242,245,255);
+    auto fill=base;
+    if(valid)for(size_t i=0;i<config.thresholds.size();++i)if(value>=config.thresholds[i].first)fill=style.indicator_threshold_colors[i]?style.indicator_threshold_colors[i]:indicator_rgb(config.thresholds[i].second);
+    fill=indicator_alpha(fill,config.fill_opacity);
+    const auto track=indicator_alpha(style.indicator_track?style.indicator_track:indicator_rgb(config.track_color),config.track_opacity);
+    const float w=box.w,h=box.h;
+    const bool horizontal=config.shape==IndicatorShape::Horizontal,vertical=config.shape==IndicatorShape::Vertical,ring=config.shape==IndicatorShape::Ring;
+    const float t=std::max(1.f,std::min(config.thickness,horizontal?h:vertical?w:std::min(w,h)*.8f));
+    auto p=[&](float x,float y){return ImVec2(origin.x+x,origin.y+y);};
+    auto rect=[&](float x,float y,float rw,float rh,ImU32 ink){
+        if(rw<=0||rh<=0||!(ink>>24))return;
+        draw->AddRectFilled(p(x,y),p(x+rw,y+rh),ink,config.rounded?std::min(rw,rh)/2:0);
+    };
+    const int first=draw->VtxBuffer.Size;
+    draw->PushClipRect(origin,p(w,h),true);
+    if(horizontal||vertical){
+        const float x=horizontal?0:(w-t)/2,y=horizontal?(h-t)/2:0,tw=horizontal?w:t,th=horizontal?t:h;
+        rect(x,y,tw,th,track);
+        if(fraction>0){const float fw=horizontal?tw*fraction:tw,fh=horizontal?th:th*fraction;rect(x,horizontal?y:h-fh,fw,fh,fill);}
+    }else{
+        const float radius=ring?(std::min(w,h)-t)/2:std::min((w-t)/2,h-t);
+        const float cx=w/2,cy=ring?h/2:(h+radius)/2;
+        constexpr float pi=3.14159265358979323846f;
+        const float start=ring?-pi/2:pi,span=ring?2*pi:pi;
+        auto arc=[&](float extent,ImU32 ink){
+            if(extent<=0||!(ink>>24))return;
+            const auto closed=ring&&extent>=1;
+            const int segments=std::max(2,int(std::ceil((ring?96:48)*extent)));
+            for(int i=0;i<(closed?segments:segments+1);++i){
+                const float a=start+span*extent*i/segments;draw->PathLineTo(p(cx+radius*std::cos(a),cy+radius*std::sin(a)));
+            }
+            draw->PathStroke(ink,closed?ImDrawFlags_Closed:ImDrawFlags_None,t);
+            if(config.rounded&&!closed){
+                for(float a:{start,start+span*extent})draw->AddCircleFilled(p(cx+radius*std::cos(a),cy+radius*std::sin(a)),t/2,ink,16);
+            }
+        };
+        arc(1,track);arc(fraction,fill);
+    }
+    if(!valid){
+        const float half=std::max(2.f,std::min(w*.35f,12.f)),distance=half*.25f,stroke=std::max(1.f,std::min(3.f,h*.15f));
+        draw->AddLine(p(w/2-half,h/2),p(w/2-distance,h/2),base,stroke);
+        draw->AddLine(p(w/2+distance,h/2),p(w/2+half,h/2),base,stroke);
+    }
+    draw->PopClipRect();
+    if(std::getenv("CLAW_METRICS_VERIFY")&&ImGui::GetFrameCount()%60==0)
+        std::fprintf(stderr,"CLAW_METRIC_INDICATOR token=%s valid=%d fraction=%.3f color=%08x vertices=%d\n",n.token.c_str(),int(valid),fraction,fill,draw->VtxBuffer.Size-first);
+}
 inline void paint(const Frame& frame,ImDrawList* draw) {
     if(!draw)throw std::invalid_argument("Missing draw list");
     draw->PushClipRect(ImVec2(0,0),ImVec2(frame.screen.w,frame.screen.h),true);
@@ -209,6 +311,11 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
                 n.axis==Axis::Column?n.align:Align::Start;
             visit(child,scale,alignment);
         }return;}
+        if(is_indicator(n.token)){
+            paint_indicator(draw,n,style,frame.readings,ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
+                {box.w-horizontal_insets(n),box.h-vertical_insets(n)});
+            return;
+        }
         if(const auto* icon=find_icon(n.token)){
             const auto reading=frame.readings.find(icon->reading);
             const ImU32 inherited=std::string(icon->reading)=="graph"?frame.graph_color:reading!=frame.readings.end()?reading->second.color:IM_COL32(240,242,245,255);

@@ -20,7 +20,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
   const setField=(label,value)=>{const input=[...document.querySelectorAll('label')].find(l=>l.textContent.trim()===label)?.querySelector('input');check(input,'Missing field '+label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(value));input.dispatchEvent(new Event('input',{bubbles:true}));};
   const get=(n,id)=>n.id===id?n:n.children.map(c=>get(c,id)).find(Boolean);
   try{
-   for(let i=0;i<60&&!q('.cm-heading');i++)await settle();
+   for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
    await document.fonts.ready;await settle();
    const {fps,graph,row}=window.ids;
    await click('Readings');

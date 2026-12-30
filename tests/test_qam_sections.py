@@ -66,9 +66,12 @@ class GroupedQamTests(unittest.TestCase):
 
     def test_quick_access_and_fullscreen_sections(self):
         studio=(SRC/'modular/Studio.tsx').read_text()
-        for title in ('Metrics','Layout','Colors & font','Background','Position','Preview','My overlays','Fit to view'):
+        for title in ('Elements','Edit','Overlay','Size & position','Style','Data','Typography','Appearance','Position','Preview','My overlays','Fit to view','Restore default colors','Switch to Free Layout','Add element'):
             self.assertIn(title,studio)
         self.assertIn('onSecondaryButton',studio)
+        self.assertIn('GamepadButton.BUMPER_LEFT',studio)
+        self.assertIn('GamepadButton.BUMPER_RIGHT',studio)
+        self.assertIn('cm-fixed-head',studio)
         self.assertIn('aria-expanded',studio)
         self.assertIn('useState<SectionKey | null>(() => lastOpenSection)', SOURCE)
         self.assertIn('setOpenSection(next)', SOURCE)

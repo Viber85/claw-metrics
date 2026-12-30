@@ -98,13 +98,16 @@ def run(args):
             icon=node('cpu-icon',token='icon.cpu')
             icon.update(width=30,height=24,paddingLeft=3,paddingRight=8,paddingTop=2,paddingBottom=4,color='#ABCDEF')
             group['children'].insert(0,icon)
+            gauge=node('gpu-ring',token='indicator.gpu.load')
+            gauge.update(width=56,height=56,paddingLeft=4,paddingRight=2,paddingTop=6,indicator=dict(shape='ring',min=0,max=100,thickness=7,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[{'value':60,'color':'#FFBA00'}]))
+            group['children'].insert(1,gauge)
             doc['root']['scale']=125
             if free:
                 doc['root']['free']=True
                 for child,x,y in zip(doc['root']['children'],[20,120,530],[30,280,450]):
                     child.update(freeX=x,freeY=y)
                 group['free']=True
-                for child,x,y in zip(group['children'],[6,50,5],[2,4,50]):
+                for child,x,y in zip(group['children'],[6,50,132,5],[2,4,12,76]):
                     child.update(freeX=x,freeY=y)
             target=output/f'icons-{int(free)}'
             cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=native()))

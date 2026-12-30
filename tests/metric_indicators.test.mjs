@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {readFileSync} from 'node:fs';
+const b=await build({stdin:{contents:"export * from './src/modular/model';export * from './src/modular/MetricIndicator';export * from './src/modular/resize';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false,jsx:'automatic'});
+const {metric,group,validate,find,isIndicator,indicatorCatalog,indicatorSources,indicatorSettings,indicatorShapes,indicatorDimensions,indicatorVisual,indicatorValue,resizeElement,duplicateElement}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+assert.equal(Object.keys(indicatorCatalog).length,18);
+assert.equal(Object.keys(indicatorSources).length,Object.keys(indicatorCatalog).length);
+let nodes=Object.keys(indicatorCatalog).map(t=>metric(t));assert.ok(nodes.every(n=>n.width===96&&n.height===16&&isIndicator(n.token)));
+assert.ok(!isIndicator('indicator.fake'));
+const node=nodes.find(n=>n.token==='indicator.gpu.load');node.indicator.thresholds=[{value:70,color:'#D7A642'},{value:90,color:'#EB5757'}];
+const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:0,y:0,root:group('HUD',[node],{free:true})};
+const id=node.id;
+for(const shape of indicatorShapes){
+ const n={...node,...indicatorDimensions(shape),indicator:{...node.indicator,shape}};
+ const low=indicatorVisual(n,'46%','#C0CACC'),high=indicatorVisual(n,'81%','#C0CACC'),missing=indicatorVisual(n,'--','#C0CACC');
+ assert.equal(low.fraction,.46);assert.equal(low.color,'#C0CACC');assert.equal(high.fraction,.81);assert.equal(high.color,'#D7A642');
+ assert.equal(indicatorVisual(n,'99%','#C0CACC').color,'#EB5757');assert.equal(missing.fraction,null);
+ assert.equal(indicatorVisual(n,'0%','#C0CACC').fraction,0);assert.equal(indicatorVisual(n,'100%','#C0CACC').fraction,1);
+ assert.ok(low.t<=Math.min(n.width,n.height));if(shape==='ring'||shape==='semicircle')assert.ok(low.radius>0);
+ validate({...doc,root:{...doc.root,children:[n]}});
+}
+assert.equal(indicatorValue('indicator.cpu.temp','122°F'),50);
+assert.equal(indicatorValue('indicator.ram.value','12.6 GiB'),12.6);
+assert.equal(indicatorValue('indicator.battery.power','Total PWR 12.5 W'),12.5);
+assert.equal(indicatorValue('indicator.tdp.reading','28W'),28);
+for(const value of ['--','0°C','-1°C','NaN','999°C'])assert.equal(indicatorValue('indicator.cpu.temp',value),null);
+for(const value of ['x100%','100foo%','101%','NaN%','--','-1%'])assert.equal(indicatorValue('indicator.gpu.load',value),null);
+assert.equal(indicatorVisual({...node,indicator:{...node.indicator,min:20,max:80,thresholds:[]}},'99%','#FFF').fraction,1);
+assert.equal(indicatorVisual({...node,indicator:{...node.indicator,min:20,max:80,thresholds:[]}},'12%','#FFF').fraction,0);
+const scaled=resizeElement(doc,id,{x:2,y:2});
+assert.equal(find(scaled.root,id).width,192);assert.equal(find(scaled.root,id).height,32);
+assert.equal(find(scaled.root,id).indicator.thickness,16);
+assert.deepEqual(validate(scaled),validate(JSON.parse(JSON.stringify(scaled))));
+const dup=duplicateElement(doc,id);assert.deepEqual(dup.layout.root.children[1].indicator,node.indicator);
+for(const config of [{...node.indicator,min:100},{...node.indicator,shape:'bad'},{...node.indicator,trackColor:''},{...node.indicator,thresholds:[{value:91,color:'#FFFFFF'},{value:90,color:'#000000'}]}])
+ assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...node,indicator:config}]}}));
+assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...node,width:7}]}}));
+console.log('PASS 18 vector indicator sources, 4 shapes, clamped values, thresholds, missing data, Fahrenheit, independent resize and validation');

@@ -46,7 +46,7 @@ inline Document decode(const std::string& bytes){
     std::string magic;int anchor=0,count=0;Document doc;
     const std::string prefix="CLAW_MODULAR_V";
     if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||magic.size()!=prefix.size()+1||
-       magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'8'||
+       magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'||
        anchor<0||anchor>7||count<1||count>96)
         throw std::invalid_argument("Invalid transport header");
     const int version=magic.back()-'0';
@@ -61,7 +61,7 @@ inline Document decode(const std::string& bytes){
            !(input>>n.gap>>n.padding>>n.scale>>n.width>>n.height>>style.color>>style.background>>style.opacity>>outline>>children)||
            group<0||group>1||visible<0||visible>1||axis<0||axis>1||align<0||align>2||outline<0||outline>1||children<0||children>96||
            self_align<0||self_align>3||
-           !range(style.opacity,0,100)||!valid_color(style.color)||!valid_color(style.background)||(tokens.find(" "+n.token+" ")==std::string::npos&&!is_icon(n.token)))
+           !range(style.opacity,0,100)||!valid_color(style.color)||!valid_color(style.background)||(tokens.find(" "+n.token+" ")==std::string::npos&&!is_icon(n.token)&&!(version>=9&&is_indicator(n.token))))
             throw std::invalid_argument("Invalid transport record");
         n.id=decode_id(id);n.group=group;n.visible=visible;n.axis=static_cast<Axis>(axis);n.align=static_cast<Align>(align);n.self_align=static_cast<SelfAlign>(self_align);style.outline=outline;
         if(version>=4){
@@ -82,7 +82,7 @@ inline Document decode(const std::string& bytes){
             if(!(input>>n.padding_left>>n.padding_right>>n.padding_top>>n.padding_bottom>>n.min_width)||
                !range(n.padding_left,0,160)||!range(n.padding_right,0,160)||
                !range(n.padding_top,0,160)||!range(n.padding_bottom,0,160)||!range(n.min_width,0,240)||
-               (n.min_width>0&&(n.group||is_graph(n.token)||is_icon(n.token)||n.token=="separator"||n.token=="tdp.value")))
+               (n.min_width>0&&(n.group||is_graph(n.token)||is_icon(n.token)||is_indicator(n.token)||n.token=="separator"||n.token=="tdp.value")))
                 throw std::invalid_argument("Invalid metric width or edge padding");
         }
         if(version>=8){
@@ -91,6 +91,14 @@ inline Document decode(const std::string& bytes){
                 !range(n.free_x,0,2000)||!range(n.free_y,0,2000))
                 throw std::invalid_argument("Invalid free placement");
             n.free=free!=0;
+        }
+        if(is_indicator(n.token)){
+            auto& gauge=n.indicator;int shape=0,rounded=0,count=0;
+            if(n.group||version<9||!(input>>shape>>gauge.low>>gauge.high>>gauge.thickness>>rounded>>gauge.fill_opacity>>gauge.track_opacity>>gauge.track_color>>count)||
+               shape<0||shape>3||rounded<0||rounded>1||count<0||count>2)throw std::invalid_argument("Invalid indicator record");
+            gauge.shape=static_cast<IndicatorShape>(shape);gauge.rounded=rounded!=0;
+            for(int j=0;j<count;++j){double value;std::string color;if(!(input>>value>>color))throw std::invalid_argument("Invalid indicator threshold");gauge.thresholds.emplace_back(value,std::move(color));}
+            if(!valid_indicator(gauge))throw std::invalid_argument("Invalid indicator settings");
         }
         if(version<6&&n.token=="separator")n.axis=Axis::Row;
         if(style.color=="-")style.color.clear();

@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {AdvancedOverlay} from './src/modular/AdvancedOverlay';
 import {defaults} from './src/controller';
 import {group,metric} from './src/modular/model';
-window.settings={...defaults,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph')])}};
+window.settings={...defaults,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph'),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load')])}};
 window.active=true;window.calls=[];window.requests=[];
 window.SteamUIStore={WindowStore:{GamepadUIMainWindowInstance:{m_locationPathname:'/apprunning',BrowserWindow:window,CompositionStateStore:{
  AddMinimumCompositionStateRequest:(...x)=>window.requests.push(['add',...x]),
@@ -34,6 +34,9 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       if(box.width<36||box.height<24)throw Error('300% vector glyph not visible');
       const icon=host.querySelector('[data-metric-icon="icon.cpu"]');
       if(!icon||icon.getBoundingClientRect().width!==36||icon.getAttribute('stroke')!=='#ABCDEF')throw Error('Live SVG icon missing or wrong size/color');
+      const gauge=host.querySelector('[data-metric-indicator="indicator.fps.value"]'),unavailable=host.querySelector('[data-metric-indicator="indicator.gpu.load"]');
+      if(!gauge||gauge.getAttribute('data-indicator-fraction')!=='0.59'||gauge.querySelector('[data-indicator-fill]').getAttribute('stroke')!=='#00FF00')throw Error('Live SVG indicator ignored actual reading or color threshold');
+      if(!unavailable||unavailable.getAttribute('data-indicator-value')!=='unavailable'||unavailable.querySelector('[data-indicator-fill]')||!unavailable.querySelector('[data-indicator-unavailable]'))throw Error('Unavailable live data fabricated a fill');
       if(!host.querySelector('[aria-label="Live frametime graph"]'))throw Error('Live SVG graph missing');
       await new Promise(r=>setTimeout(r,550));
       if(!window.calls.some(x=>x[1]===999))throw Error('Lease not acknowledged');
@@ -61,6 +64,11 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
   assert.equal(host.querySelector('[data-fps-ink]').getAttribute('aria-label'),'59 FPS');
   assert.match(host.textContent,/62/);assert.match(host.textContent,/--/);
   assert.ok(host.querySelector('[aria-label="Live frametime graph"]'));assert.equal(host.querySelector('[data-metric-icon="icon.cpu"]').getAttribute('stroke'),'#ABCDEF');
+  const gauge=host.querySelector('[data-metric-indicator="indicator.fps.value"]'),unavailable=host.querySelector('[data-metric-indicator="indicator.gpu.load"]');
+  assert.equal(gauge.getAttribute('data-indicator-fraction'),'0.59');
+  assert.equal(gauge.querySelector('[data-indicator-fill]').getAttribute('stroke'),'#00FF00');
+  assert.equal(unavailable.getAttribute('data-indicator-value'),'unavailable');assert.equal(unavailable.querySelector('[data-indicator-fill]'),null);
+  assert.ok(unavailable.querySelector('[data-indicator-unavailable]'));
   assert.equal(w.calls[0][1],null);
   await wait(450);assert.ok(w.calls.some(c=>c[1]===999),'lease acknowledgement missing after mounted render');
   assert.equal(w.requests[0][0],'add');
