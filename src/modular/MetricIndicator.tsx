@@ -32,7 +32,7 @@ export function indicatorVisual(node:Node,reading:unknown,baseColor:string){
  let color=baseColor;
  if(value!==null)for(const threshold of settings.thresholds)if(value>=threshold.value)color=threshold.color;
  const w=node.width,h=node.height,shape=settings.shape;
- const t=Math.max(1,Math.min(settings.thickness,shape==='horizontal'||shape==='segmented'?h:shape==='vertical'?w:Math.min(w,h)*.8));
+ const t=Math.min(settings.thickness,shape==='horizontal'||shape==='segmented'?h:shape==='vertical'?w:Math.min(w,h)*.8);
  const radius=shape==='ring'?(Math.min(w,h)-t)/2:Math.min((w-t)/2,h-t);
  const cx=w/2,cy=shape==='semicircle'?(h+radius)/2:h/2;
  const start=shape==='ring'?-Math.PI/2:Math.PI,span=shape==='ring'?2*Math.PI:Math.PI;

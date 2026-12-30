@@ -1,3 +1,15 @@
+## v0.4.17 — Precise layout and proportional scaling
+
+Free Layout supports negative element X/Y coordinates and graphical dimensions
+as small as one pixel. Move to group is under **Edit → Data**; existing metrics
+can be moved to another group. The **Overlay → Position** controls remain
+separate from the anchor picker. Editor canvas zoom reaches 500% independently
+of in-game sizing.
+
+Proportional scaling of the complete overlay preserves positions, spacing and
+relative sizes of its nested groups and metrics. Existing saved layouts retain
+their appearance until edited. Older updaters may show test.147 for this package.
+
 ## v0.4.0 — Graphite editor
 
 Quick Access shows the overlay switch, backend status and a schematic preview with

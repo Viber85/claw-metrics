@@ -272,7 +272,7 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
     const auto track=indicator_alpha(style.indicator_track?style.indicator_track:indicator_rgb(config.track_color),config.track_opacity);
     const float w=box.w,h=box.h;
     const bool horizontal=config.shape==IndicatorShape::Horizontal,vertical=config.shape==IndicatorShape::Vertical,ring=config.shape==IndicatorShape::Ring;
-    const float t=std::max(1.f,std::min(config.thickness,(horizontal||config.shape==IndicatorShape::Segmented)?h:vertical?w:std::min(w,h)*.8f));
+    const float t=std::min(config.thickness,(horizontal||config.shape==IndicatorShape::Segmented)?h:vertical?w:std::min(w,h)*.8f);
     auto p=[&](float x,float y){return ImVec2(origin.x+x,origin.y+y);};
     auto rect=[&](float x,float y,float rw,float rh,ImU32 ink){
         if(rw<=0||rh<=0||!(ink>>24))return;

@@ -96,11 +96,11 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
            (n.axis!=Axis::Row&&n.axis!=Axis::Column)||
            (n.align!=Align::Start&&n.align!=Align::Center&&n.align!=Align::End)||
            (n.self_align!=SelfAlign::Auto&&n.self_align!=SelfAlign::Start&&n.self_align!=SelfAlign::Center&&n.self_align!=SelfAlign::End)||
-           (n.free&&!n.group)||!range(n.free_x,0,2000)||!range(n.free_y,0,2000)||
+           (n.free&&!n.group)||!range(n.free_x,-2000,2000)||!range(n.free_y,-2000,2000)||
            (n.font_weight<0||n.font_weight>4)||(n.font_family<0||n.font_family>9)||(n.font_style<0||n.font_style>2)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
            !range(n.min_width,0,240)||
            !range(n.gap,0,n.group?240.f:80.f)||!range(n.padding,0,80)||!range(n.scale,.5,3.0)||
-           !range(n.width,!n.group&&((is_icon(n.token)||is_indicator(n.token))?8.f:is_graph(n.token)?0.f:n.token=="separator"?4.f:40.f),is_icon(n.token)?240.f:1000.f)||!range(n.height,(is_icon(n.token)||is_indicator(n.token))?8.f:n.token=="separator"?1.f:16.f,240)||(!n.group&&!n.children.empty())||
+           !range(n.width,!n.group&&is_graph(n.token)?0.f:1.f,is_icon(n.token)?240.f:1000.f)||!range(n.height,1.f,240)||(!n.group&&!n.children.empty())||
            (!n.group&&n.token.empty())||(!n.group&&is_indicator(n.token)&&!valid_indicator(n.indicator)))throw std::invalid_argument("Invalid node");
         ids.push_back(n.id);
         for(auto child:n.children)validate(child,depth+1);

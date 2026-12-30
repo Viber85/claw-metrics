@@ -49,3 +49,34 @@ console.log('PASS touch handle placement and independent grid-resize snapping');
 const locked=structuredClone(doc);f(locked,graph.id).positionLocked=true;
 assert.equal(resizeElement(locked,graph.id,{x:2,y:2},boxes),locked);
 assert.equal(f(resizeElement(locked,nested.id,{x:2,y:2},boxes),graph.id).positionLocked,true);
+
+// Whole overlay resize matches both editor controls: each child coordinate,
+// inherited text scale, graphics and spacing move by one proportional factor.
+const gauge=metric('indicator.fps.value',{width:20,height:10,freeX:-15,freeY:30});
+const icon=metric('icon.cpu',{width:10,height:10,freeX:60,freeY:-15});
+const whole={...doc,root:group('Overlay',[nested,gauge,icon],{free:true,outline:true,outlineWidth:2})};
+whole.root.children[0].freeX=-30;
+whole.root.children[0].children[1].freeY=-20;
+const twice=resizeElement(whole,whole.root.id,{x:2,y:2});
+assert.equal(twice.root.scale,200);
+assert.equal(twice.root.outlineWidth,4);
+assert.equal(twice.paddingX,16);
+assert.deepEqual([f(twice,nested.id).freeX,f(twice,nested.id).gap],[-60,24]);
+assert.deepEqual([f(twice,fps.id).scale,f(twice,fps.id).minWidth],[100,40]);
+assert.deepEqual([f(twice,graph.id).freeY,f(twice,graph.id).width,f(twice,graph.id).height],[-40,200,64]);
+assert.deepEqual([f(twice,gauge.id).width,f(twice,gauge.id).height,f(twice,gauge.id).freeX],[40,20,-30]);
+assert.deepEqual([f(twice,icon.id).width,f(twice,icon.id).height,f(twice,icon.id).freeY],[20,20,-30]);
+assert.deepEqual(validate(twice),validate(JSON.parse(JSON.stringify(twice))));
+const small=resizeElement(whole,icon.id,dimensionFactors({width:10,height:10},1,1,false));
+assert.deepEqual([f(small,icon.id).width,f(small,icon.id).height],[1,1]);
+const tinyGraph=resizeElement(whole,graph.id,dimensionFactors({width:100,height:32},1,1,false));
+assert.deepEqual([f(tinyGraph,graph.id).width,f(tinyGraph,graph.id).height],[1,1]);
+assert.equal(validate(tinyGraph).root.children[0].children[1].width,1);
+console.log('PASS whole overlay scaling, signed nested offsets and 1px geometry');
+
+let stepped=whole;
+for(let pct=101;pct<=200;pct++)stepped=resizeElement(stepped,stepped.root.id,{x:pct/stepped.root.scale,y:pct/stepped.root.scale});
+assert.equal(stepped.root.scale,200);
+assert.ok(Math.abs(stepped.paddingY-8)<.03,'incremental step preserves small paddings');
+assert.ok(Math.abs(f(stepped,nested.id).freeX+60)<.03,'incremental step preserves negative coordinates');
+assert.ok(Math.abs(f(stepped,graph.id).width-200)<.03);

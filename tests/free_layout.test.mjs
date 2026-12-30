@@ -10,7 +10,7 @@ assert.equal(l.root.free,undefined);assert.equal(d.root.children[1].freeX,30);as
 d=placeFree(d,c.id,200,300);d=nudgeFree(d,c.id,-1,1);
 assert.deepEqual([d.root.children[1].freeX,d.root.children[1].freeY],[199,301]);
 assert.deepEqual(validate(d),validate(JSON.parse(JSON.stringify(d))));
-assert.equal(placeFree(d,c.id,9000,-20).root.children[1].freeY,0);
+assert.equal(placeFree(d,c.id,9000,-20).root.children[1].freeY,-20);
 const snap=snapFree({x:101,y:54,width:40,height:20},[{x:100,y:50,width:90,height:50}]);
 assert.equal(snap.x,100);assert.equal(snap.y,55);
 const copied=duplicateElement(d,c.id).layout;assert.equal(copied.root.children[2].freeX,215);

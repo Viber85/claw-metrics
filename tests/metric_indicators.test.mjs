@@ -34,13 +34,13 @@ assert.deepEqual(validate(scaled),validate(JSON.parse(JSON.stringify(scaled))));
 const dup=duplicateElement(doc,id);assert.deepEqual(dup.layout.root.children[1].indicator,node.indicator);
 for(const config of [{...node.indicator,min:100},{...node.indicator,shape:'bad'},{...node.indicator,trackColor:''},{...node.indicator,thresholds:[{value:91,color:'#FFFFFF'},{value:90,color:'#000000'}]}])
  assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...node,indicator:config}]}}));
-assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...node,width:7}]}}));
+assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...node,width:0}]}}));
 for(const shape of ['segmented','radial-segments']){
  const n={...node,...indicatorDimensions(shape),indicator:{...node.indicator,shape,segmentCount:16,segmentGap:2,rounded:false}};
  const doc2={...doc,root:{...doc.root,children:[n]}};
  assert.deepEqual(validate(doc2).root.children[0].indicator,n.indicator);
  for(const [fraction,lit] of [[null,0],[0,0],[.01,0],[.46,7],[.625,10],[.75,12],[1,16]])assert.equal(segmentGeometry(n,fraction).lit,lit);
- for(const count of [2,16,32])for(const gap of [0,2,24])for(const width of [8,72,1000])for(const height of [8,72,240])for(const rounded of [false,true]){
+ for(const count of [2,16,32])for(const gap of [0,2,24])for(const width of [1,8,72,1000])for(const height of [1,8,72,240])for(const rounded of [false,true]){
    const g=segmentGeometry({...n,width,height,indicator:{...n.indicator,segmentCount:count,segmentGap:gap,thickness:120,rounded}},.75);
    assert.ok(g.width>0&&g.r>0&&g.thickness>0&&g.angularGap<g.angle);
    assert.ok(Math.abs(g.width*count+g.gap*(count-1)-width)<1e-8);
@@ -54,3 +54,5 @@ for(const shape of ['segmented','radial-segments']){
  }
 }
 console.log('PASS 18 vector indicator sources, 6 shapes, clamped values, thresholds, missing data, Fahrenheit, independent resize and validation');
+
+for(const shape of ['ring','semicircle']){const n=metric('indicator.fps.value',{width:1,height:1});n.indicator.shape=shape;const v=indicatorVisual(n,'60','#ffffff');assert.ok(v.radius>0&&v.t<1);}

@@ -99,14 +99,14 @@ export const studioCSS=`
 .cm-studio .cm-apply{background:var(--accent)!important;color:white!important;border-color:transparent!important}
 .cm-studio .cm-apply:is(:focus-visible,.gpfocus){outline-color:white!important}
 .cm-label{text-transform:uppercase;letter-spacing:.06em}
-.cm-anchor-layout{display:flex;align-items:center;gap:16px}
-.cm-anchor-grid{display:flex;flex-direction:column;gap:4px;flex:none}
+.cm-anchor-layout{display:flex;flex-direction:column;align-items:stretch;gap:12px}
+.cm-anchor-grid{display:flex;flex-direction:column;align-self:start;gap:4px;flex:none}
 .cm-anchor-row{display:flex;gap:4px}
-.cm-studio .cm-anchor-row button,.cm-anchor-empty{width:44px!important;height:44px;min-height:44px!important;flex:none;padding:0!important}
+.cm-studio .cm-fields .cm-anchor-row button,.cm-anchor-empty{width:44px!important;min-width:44px!important;max-width:44px!important;height:44px;min-height:44px!important;flex:none;padding:0!important}
 .cm-anchor-dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .cm-studio .cm-anchor-row button[aria-pressed=true]{background:var(--accent)!important;border-color:var(--focus)!important}
 .cm-anchor-row button[aria-pressed=true] .cm-anchor-dot{background:var(--ink)}
-.cm-layout-mode{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.cm-layout-mode{flex:none;display:flex;flex-direction:column;gap:8px;min-width:0}
 .cm-fields{padding:4px 0 8px;gap:4px;font-size:inherit}
 .cm-studio .cm-fields button{width:100%!important;min-height:var(--studio-hit)!important;overflow-wrap:anywhere}
 .cm-studio .cm-fields .cm-row button{width:auto!important}

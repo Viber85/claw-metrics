@@ -11,7 +11,7 @@ class FreeLayoutTests(unittest.TestCase):
     def test_roundtrip(self):
         d=self.layout
         d['root']['free']=True
-        d['root']['children'][0].update(freeX=22,freeY=91)
+        d['root']['children'][0].update(freeX=-22,freeY=91)
         d['root']['children'][1].update(freeX=500,freeY=220,free=True)
         result=claw_modular.validate_layout(d)
         self.assertEqual(claw_modular.load_layout(json.dumps(result)),result)
@@ -20,7 +20,7 @@ class FreeLayoutTests(unittest.TestCase):
         self.assertEqual(result['root']['children'][0]['freeY'],91)
     def test_legacy_and_invalid(self):
         self.assertTrue(claw_modular.encode_native(self.layout).startswith('CLAW_MODULAR_V6\n'))
-        for value in [-1,2001,True,float('inf'),'x']:
+        for value in [-2001,2001,True,float('inf'),'x']:
             d=copy.deepcopy(self.layout)
             d['root']['children'][0]['freeX']=value
             with self.assertRaises(ValueError):claw_modular.validate_layout(d)

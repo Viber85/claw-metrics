@@ -87,7 +87,7 @@ inline Document decode(const std::string& bytes){
         if(version>=8){
             int free;
             if(!(input>>free>>n.free_x>>n.free_y)||free<0||free>1||(free&&!n.group)||
-                !range(n.free_x,0,2000)||!range(n.free_y,0,2000))
+                !range(n.free_x,-2000,2000)||!range(n.free_y,-2000,2000))
                 throw std::invalid_argument("Invalid free placement");
             n.free=free!=0;
         }

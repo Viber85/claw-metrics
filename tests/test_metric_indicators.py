@@ -64,7 +64,7 @@ class MetricIndicatorTests(unittest.TestCase):
                 bad=copy.deepcopy(self.document)
                 bad['root']['children'][0]['indicator'][key]=value
                 with self.assertRaises(ValueError):claw_modular.validate_layout(bad)
-        for key,value in [('token','indicator.invalid'),('width',7),('height',7),('indicator',None)]:
+        for key,value in [('token','indicator.invalid'),('width',0),('height',0),('indicator',None)]:
             bad=copy.deepcopy(self.document);bad['root']['children'][0][key]=value
             with self.assertRaises(ValueError):claw_modular.validate_layout(bad)
 

@@ -13,7 +13,7 @@ export function resolvePreviewScreen(win?: Pick<Window,'screen'|'innerWidth'|'in
  return {width:1280,height:800};
 }
 export type Box={x:number;y:number;width:number;height:number};
-export const bounded=(v:number)=>Math.max(0,Math.min(2000,Math.round(v)));
+export const bounded=(v:number)=>Math.max(-2000,Math.min(2000,Math.round(v)));
 const insets=(l:Layout,n:Node)=>{
  const p=n.id===l.root.id?l:n;
  return {left:p.paddingLeft??p.paddingX??0,top:p.paddingTop??p.paddingY??0};
@@ -50,7 +50,7 @@ export function convertMeasuredFree(l:Layout,boxes:Record<string,Box>,includeRoo
   for(const child of node.children){
    if(child.kind==='metric'&&isGraph(child.token)&&child.width===0&&boxes[child.id]){
     const left=child.paddingLeft??child.paddingX??0,right=child.paddingRight??child.paddingX??0;
-    child.width=Math.min(1000,Math.max(40,Math.round(boxes[child.id].width-left-right)));
+    child.width=Math.min(1000,Math.max(1,Math.round(boxes[child.id].width-left-right)));
    }
   }
  }
@@ -70,7 +70,7 @@ export function snapFree(raw:Box,peers:Box[],threshold=6){
    let pos=value,best=threshold+1,guide:number|undefined;
    for(const edge of edges)for(const offset of [0,size/2,size]){
      const target=edge-offset,dist=Math.abs(target-value);
-     if(target>=0&&target<=2000&&dist<=threshold&&dist<best){pos=target;best=dist;guide=edge}
+     if(target>=-2000&&target<=2000&&dist<=threshold&&dist<best){pos=target;best=dist;guide=edge}
    }
    if(guide===undefined){const grid=Math.round(value/8)*8;if(Math.abs(grid-value)<=threshold){pos=grid;guide=grid}}
    return {pos:bounded(pos),guide};

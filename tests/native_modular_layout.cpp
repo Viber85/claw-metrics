@@ -31,6 +31,12 @@ int main(){
  assert(near(r.boxes[0].w,178)&&near(r.boxes[0].h,80));
  nodes[2].visible=false;r=run();assert(!r.boxes[2].visible&&near(r.boxes[0].w,38));
  nodes[2].visible=true;nodes[2].free_x=2000;r=run();assert(r.outside);
+ // Signed coordinates stay relative to the original parent origin; a
+ // one-pixel graphical box must survive the transport and geometry.
+ nodes[1].free_x=-10;nodes[1].free_y=-15;
+ nodes[2].free_x=50;nodes[2].free_y=60;nodes[2].token="graph";nodes[2].width=1;nodes[2].height=1;
+ r=run();assert(near(r.boxes[1].x,14)&&near(r.boxes[1].y,20));
+ assert(near(r.boxes[2].w,1)&&near(r.boxes[2].h,1));
  nodes={root,a,b};
  // Center-edge anchors track measured HUD height at both resolutions and
  // accept signed vertical offsets without changing the legacy six IDs.

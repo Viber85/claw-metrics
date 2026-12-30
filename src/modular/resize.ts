@@ -17,14 +17,14 @@ export function touchHandlePositions(box:Box,viewport:{width:number;height:numbe
 export type Boxes=Record<string,Box>;
 export type ResizeFactors={x:number;y:number};
 const bounded=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(value)));
-const factor=(v:number)=>Number.isFinite(v)?Math.max(.05,Math.min(10,v)):1;
+const factor=(v:number)=>Number.isFinite(v)?Math.max(.001,Math.min(1000,v)):1;
 const graphical=(n:Node)=>n.kind==='metric'&&(isGraph(n.token)||isIcon(n.token)||isIndicator(n.token)||n.token==='separator');
 const text=(n:Node)=>n.kind==='metric'&&!graphical(n);
 const hasText=(n:Node)=>flatten(n).some(text);
 const nearly=(a:number,b:number)=>Math.abs(a-b)<.00001;
 const sides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
 const pad=(n:Node|Layout,i:number)=>n[sides[i]]??(i<2?n.paddingX:n.paddingY)??0;
-const scaled=(v:number,x:number,min:number,max:number)=>bounded(v*x,min,max);
+
 export function handleFactors(box:Box,handle:Handle,dx:number,dy:number):ResizeFactors{
  if(box.width<=0||box.height<=0)return {x:1,y:1};
  const hx=handle.includes('e')?1:handle.includes('w')?-1:0;
@@ -69,27 +69,33 @@ export function snapResize(box:Box,handle:Handle,dx:number,dy:number,peers:Box[]
 export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxes:Boxes={}):Layout{
  const original=find(layout.root,id);
  if(!original||!original.visible||original.positionLocked)return layout;
+ // Group increments must retain subpixel geometry. Rounding each 1% step
+ // to an integer freezes small offsets/padding and accumulates distortion.
+ // Individual resize handles still use precise integer pixel dimensions.
+ const scaled=(v:number,x:number,min:number,max:number)=>original.kind==='group'
+   ?Math.max(min,Math.min(max,Math.round(v*x*1000)/1000))
+   :bounded(v*x,min,max);
  let x=factor(factors.x),y=factor(factors.y);
  const proportional=nearly(x,y);
  // A font is always uniformly scaled. Keep the existing transport's
  // validated 50–300% per-node range; nested group scaling still works.
- if(hasText(original)){
+ if((original.kind==='group'||hasText(original))){
   y=Math.max(MIN_ELEMENT_SCALE/original.scale,Math.min(MAX_ELEMENT_SCALE/original.scale,y));
   if(proportional)x=y;
  }
  if(proportional){
-  let low=.05,high=10;
+  let low=.001,high=1000;
   const bound=(value:number|undefined,min:number,max:number)=>{if(value!==undefined&&value>0){low=Math.max(low,min/value);high=Math.min(high,max/value)}};
-  if(hasText(original))bound(original.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE);
+  if((original.kind==='group'||hasText(original)))bound(original.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE);
   for(const n of flatten(original)){
    const insets=n.id===layout.root.id?layout:n;
    for(let i=0;i<4;i++)bound(pad(insets,i),0,160);
-   if(n.id!==id){bound(n.freeX,0,2000);bound(n.freeY,0,2000)}
+   if(n.id!==id){bound(Math.abs(n.freeX??0),0,2000);bound(Math.abs(n.freeY??0),0,2000)}
    if(n.kind==='group')bound(n.gap,0,240);
    else if(graphical(n)){
-    if(n.width!==0)bound(n.width,isIcon(n.token)||isIndicator(n.token)?8:isGraph(n.token)?1:4,isIcon(n.token)?240:1000);
+    if(n.width!==0)bound(n.width,1,isIcon(n.token)?240:1000);
     else if(n.id===id||parent(layout.root,n.id)?.free)bound(Math.max(1,(boxes[n.id]?.width??180)-pad(n,0)-pad(n,1)),1,1000);
-    bound(n.height,isIcon(n.token)||isIndicator(n.token)?8:isGraph(n.token)?16:1,240);
+    bound(n.height,1,240);
    }else bound(n.minWidth,0,240);
   }
   x=y=Math.max(low,Math.min(high,y));
@@ -98,10 +104,10 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
  const next=structuredClone(layout),selected=find(next.root,id)!;
  const uniform=proportional;
  const walk=(n:Node,source:Node,isSelected:boolean)=>{
-  if(isSelected&&hasText(source)&&!nearly(y,1))n.scale=scaled(source.scale,y,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE);
+  if(isSelected&&(source.kind==='group'||hasText(source))&&!nearly(y,1))n.scale=scaled(source.scale,y,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE);
   if(!isSelected){
-   if(source.freeX!==undefined&&!nearly(x,1))n.freeX=scaled(source.freeX,x,0,2000);
-   if(source.freeY!==undefined&&!nearly(y,1))n.freeY=scaled(source.freeY,y,0,2000);
+   if(source.freeX!==undefined&&!nearly(x,1))n.freeX=scaled(source.freeX,x,-2000,2000);
+   if(source.freeY!==undefined&&!nearly(y,1))n.freeY=scaled(source.freeY,y,-2000,2000);
   }
   const insets=n.id===next.root.id?next:n;
   const old=source.id===layout.root.id?layout:source;
@@ -122,9 +128,9 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
       const measured=boxes[source.id]?.width;
       n.width=scaled(measured?Math.max(1,measured-pad(old,0)-pad(old,1)):180,wx,1,1000);
      }
-    }else n.width=scaled(source.width,wx,icon||indicator?8:graph?1:4,icon?240:1000);
+    }else n.width=scaled(source.width,wx,1,icon?240:1000);
    }
-   if(!nearly(hy,1))n.height=scaled(source.height,hy,icon||indicator?8:graph?16:1,240);
+   if(!nearly(hy,1))n.height=scaled(source.height,hy,1,240);
   }else if(text(source)){
    if(uniform){
     if(source.minWidth!==undefined&&!nearly(x,1))n.minWidth=scaled(source.minWidth,x,0,240);
@@ -156,8 +162,8 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
 export function anchorResize(doc:Layout,base:Layout,id:string,handle:Handle,before:Box,after:Box):Layout{
  const n=find(doc.root,id),start=find(base.root,id),owner=parent(base.root,id);
  if(!n||!start||!owner?.free)return doc;
- const x=handle.includes('w')?bounded((start.freeX??0)+before.width-after.width,0,2000):(start.freeX??0);
- const y=handle.includes('n')?bounded((start.freeY??0)+before.height-after.height,0,2000):(start.freeY??0);
+ const x=handle.includes('w')?bounded((start.freeX??0)+before.width-after.width,-2000,2000):(start.freeX??0);
+ const y=handle.includes('n')?bounded((start.freeY??0)+before.height-after.height,-2000,2000):(start.freeY??0);
  if(x===(n.freeX??0)&&y===(n.freeY??0))return doc;
  const next=structuredClone(doc),changed=find(next.root,id)!;changed.freeX=x;changed.freeY=y;return next;
 }

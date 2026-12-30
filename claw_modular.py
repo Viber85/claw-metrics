@@ -53,7 +53,7 @@ def validate_layout(value):
         out['token'] = v['token'] if v['kind'] == 'metric' else 'fps.value'
         icon = v['kind']=='metric' and v['token'] in ICON_TOKENS
         indicator = v['kind']=='metric' and v['token'] in INDICATOR_TOKENS
-        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 300), ('opacity', 0, 100), ('width', 8 if icon or indicator else ({'graph': 0, 'graph.framegen': 0, 'separator': 4}.get(v['token'], 40) if v['kind'] == 'metric' else 40), 240 if icon else 1000), ('height', 8 if icon or indicator else 1 if v['token'] == 'separator' else 16, 240)):
+        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 300), ('opacity', 0, 100), ('width', 0 if v['kind']=='metric' and v['token'] in ('graph','graph.framegen') else 1, 240 if icon else 1000), ('height', 1, 240)):
             out[key] = number(v.get(key, 0) if key == 'padding' and v['kind'] == 'group' else v.get(key), low, high)
         # Legacy scalar padding remains readable; explicit X/Y padding defaults to zero.
         out['padding'] = 0
@@ -67,7 +67,7 @@ def validate_layout(value):
                 raise ValueError('Invalid free layout group')
             out['free'] = v['free']
         if depth > 0:
-            out.update({key:number(v[key],0,2000) for key in ('freeX','freeY') if key in v})
+            out.update({key:number(v[key],-2000,2000) for key in ('freeX','freeY') if key in v})
         if depth > 0:
             out.update({key:number(v[key],0,160) for key in ('paddingX', 'paddingY', *PADDING_SIDES) if key in v})
         if v['kind'] == 'metric' and v['token'] not in ('graph', 'graph.framegen', 'separator', 'tdp.value') and not icon and not indicator and 'minWidth' in v:

@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.16 ZIP
+name: Build Claw Metrics v0.4.17 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.16-fullscreen-editor
+  group: claw-metrics-v0.4.17-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -413,7 +413,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.16.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.17.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -443,42 +443,45 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.16', package['version']
+              assert package['version'] == '0.4.17', package['version']
           assert archive.stat().st_size < 30 * 1024 * 1024, 'ZIP exceeds legacy updater discovery limit'
           # Run the actual v0.4.13 discovery logic against the built file metadata,
           # not merely a synthetic hardcoded success.
           import subprocess, hashlib
           legacy_updates={}
           exec(subprocess.check_output(['git','show','f446527daeb3897480205917b13e479a48fb29c7:updates.py'],text=True),legacy_updates)
-          tag='v0.4.16'
+          tag='v0.4.17'
           digest=hashlib.sha256(archive.read_bytes()).hexdigest()
           metadata={'tag_name':tag,'draft':False,'assets':[{'name':archive.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{archive.name}','digest':'sha256:'+digest,'size':archive.stat().st_size}]}
-          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.16'
+          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.17'
           previous_updates={}
           exec(subprocess.check_output(['git','show','0586562f4fb8697364e41d6b904976dcde44e4fc:updates.py'],text=True),previous_updates)
-          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.16'
+          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.17'
           current_updates={}
           exec(subprocess.check_output(['git','show','c29d4398014e940399b730230157a55966febb7e:updates.py'],text=True),current_updates)
-          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.16'
+          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.17'
+          latest_updates={}
+          exec(subprocess.check_output(['git','show','57a34eb1432d579a1fe2f7d84c6ac6ef69d5b7b7:updates.py'],text=True),latest_updates)
+          assert latest_updates['latest_compatible_release']([metadata])['version']=='0.4.17'
           print(archive,archive.stat().st_size,'legacy updater accepts actual ZIP size and SHA-256')
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.16
-          path: ClawMetrics-v0.4.16.zip
+          name: ClawMetrics-v0.4.17
+          path: ClawMetrics-v0.4.17.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Font menu specimens are enlarged to 24px, showing the actual regular, italic or slant face. Each text metric can select its own Font style (Normal, Italic/Slant or Use global style) independently of family and weight. Barlow remains normal-only. Both renderers support mixed real cuts and older layouts retain their global style. The package is checked against the previous updater discovery logic.
+          Free Layout supports negative X/Y coordinates and one-pixel graphical dimensions (auto-width graphs remain available). Move to group is in Edit → Data, the Overlay → Position controls no longer overlap, and preview canvas zoom reaches 500%. Proportional overlay scaling maintains the relationships among nested metrics, groups, graphical elements and their spacing. Both renderers retain compatibility with existing layouts. The package is checked against the previous updater discovery logic.
           EOF
-          gh release create v0.4.16 ClawMetrics-v0.4.16.zip \
+          gh release create v0.4.17 ClawMetrics-v0.4.17.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.16 – Larger font previews and individual italic" \
+            --title "Claw Metrics v0.4.17 – Precise layout and proportional overlay scaling" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.16.zip ClawMetrics-v0.2.4-test.146.zip
-          gh release create v0.2.4-test.146 ClawMetrics-v0.2.4-test.146.zip \
+          cp ClawMetrics-v0.4.17.zip ClawMetrics-v0.2.4-test.147.zip
+          gh release create v0.2.4-test.147 ClawMetrics-v0.2.4-test.147.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.16 – Update from older test builds" \
+            --title "Claw Metrics v0.4.17 – Update from older test builds" \
             --notes-file release-notes.txt

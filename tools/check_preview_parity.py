@@ -124,6 +124,57 @@ def run(args):
                 assert actual==original,'Background skew must not change native layout geometry'
                 cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=actual))
                 if free and angle==20:raster(target.with_suffix('.json'))
+        # Regression for the reported full-overlay scaling overlap: drive the
+        # exact editor resize operation, compare all boxes relative to the root,
+        # and rasterize both sizes for visual review. Negative coordinates are
+        # independently checked with one-pixel graphical geometry.
+        size=18;units=True;weight='Regular'
+        fps=node('scaled-fps',token='fps.value')
+        fps.update(scale=200,freeX=5,freeY=6)
+        graph=node('scaled-graph',token='graph')
+        graph.update(width=80,height=10,freeX=5,freeY=60)
+        gauge=node('scaled-gauge',token='indicator.cpu.load')
+        gauge.update(width=45,height=6,freeX=110,freeY=20,
+                     indicator=dict(shape='horizontal',min=0,max=100,thickness=4,rounded=False,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[]))
+        icon=node('scaled-icon',token='icon.cpu')
+        icon.update(width=12,height=12,freeX=95,freeY=20)
+        reading=node('scaled-reading',token='cpu.temp')
+        reading.update(freeX=110,freeY=30)
+        group=node('scaled-group',[fps,graph,gauge,icon,reading],free=True,freeX=8,freeY=10,paddingX=4,paddingY=3)
+        doc=dict(schema='claw-modular-layout',version=1,anchor='top-left',x=45,y=45,paddingX=4,paddingY=2,root=node('scaled-overlay',[group],free=True))
+        target=output/'overlay-base'
+        base_boxes=native()
+        cases.append(dict(layout=copy.deepcopy(doc),size=size,units=units,weight=weight.lower(),boxes=base_boxes))
+        raster(target.with_suffix('.json'))
+        js="""import {build} from 'esbuild';
+import {readFileSync} from 'node:fs';
+const b=await build({entryPoints:['src/modular/resize.ts'],bundle:true,format:'esm',write:false,platform:'node'});
+const {resizeElement}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const doc=JSON.parse(readFileSync(0,'utf8'));
+console.log(JSON.stringify(resizeElement(doc,doc.root.id,{x:2,y:2})));"""
+        doc=json.loads(subprocess.check_output(['node','--input-type=module','-e',js],input=json.dumps(doc),text=True,cwd=ROOT))
+        target=output/'overlay-scaled'
+        scaled=native()
+        for key,box in base_boxes.items():
+            root_box=base_boxes['scaled-overlay'];scaled_root=scaled['scaled-overlay']
+            expected=[scaled_root[0]+2*(box[0]-root_box[0]),scaled_root[1]+2*(box[1]-root_box[1]),2*box[2],2*box[3]]
+            assert all(abs(a-b)<=1 for a,b in zip(scaled[key],expected)),(key,scaled[key],expected)
+        cases.append(dict(layout=copy.deepcopy(doc),size=size,units=units,weight=weight.lower(),boxes=scaled))
+        raster(target.with_suffix('.json'))
+        group=doc['root']['children'][0]
+        group.update(freeX=-11,freeY=-7)
+        group['children'][0].update(freeX=-10,freeY=-6)
+        for child in group['children'][1:4]:
+            child.update(width=1,height=1)
+        group['children'][1].update(freeX=-12,freeY=15)
+        target=output/'negative-and-one-pixel'
+        boxes=native()
+        assert boxes['scaled-group'][0]<boxes['scaled-overlay'][0]
+        assert boxes['scaled-fps'][0]<boxes['scaled-group'][0]+group['paddingX']
+        for key in ('scaled-graph','scaled-gauge','scaled-icon'):
+            assert boxes[key][2:]==[1,1],(key,boxes[key])
+        cases.append(dict(layout=copy.deepcopy(doc),size=size,units=units,weight=weight.lower(),boxes=boxes))
+        raster(target.with_suffix('.json'))
         # Test all eight selected families and both actual orientations, using
         # the same static bytes that the game loads and the browser WOFF2 derives from.
         selected_dir=pathlib.Path(args.font_dir)/'selected'

@@ -637,7 +637,7 @@ export function Studio(p: StudioProps) {
   };
   const zoom = (delta: number) => {
     fitMode(false);
-    p.setZoom(Math.max(0.1, Math.min(3, Math.round((p.zoom + delta) * 10) / 10)));
+    p.setZoom(Math.max(0.1, Math.min(5, Math.round((p.zoom + delta) * 10) / 10)));
   };
   const controls = (id: Panel) => {
     switch (id) {
@@ -652,7 +652,7 @@ export function Studio(p: StudioProps) {
         return (
           <>
             <small className="cm-label">Anchor</small>
-            <Focusable flow-children="row" className="cm-anchor-layout">
+            <Focusable flow-children="column" className="cm-anchor-layout">
               <Focusable flow-children="column" className="cm-anchor-grid" aria-label="Overlay anchor">
                 {[
                   ['top-left','top-center','top-right'],
@@ -1004,7 +1004,7 @@ export function Studio(p: StudioProps) {
               <FiMinus />
             </DialogButton>
             <output>{Math.round(p.zoom * 100)}%</output>
-            <DialogButton aria-label="Zoom in" disabled={resize.active || p.zoom >= 3} onClick={() => zoom(0.1)}>
+            <DialogButton aria-label="Zoom in" disabled={resize.active || p.zoom >= 5} onClick={() => zoom(0.1)}>
               <FiPlus />
             </DialogButton>
           </Focusable>

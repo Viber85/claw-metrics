@@ -173,7 +173,7 @@ export function validate(input:any):Layout{
   const extras:Partial<Node>={};
   if(v.positionLocked!==undefined){if(typeof v.positionLocked!=='boolean')throw new Error('Invalid position lock.');if(v.positionLocked)extras.positionLocked=true;}
   if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
-  if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,2000);
+  if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],-2000,2000);
   if(depth>0)for(const key of ['paddingX','paddingY',...paddingSides] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,160);
   if(v.kind==='metric'&&!isGraph(v.token)&&!isIcon(v.token)&&!isIndicator(v.token)&&!['separator','tdp.value'].includes(v.token)&&v.minWidth!==undefined)extras.minWidth=number(v.minWidth,0,240);
   for(const key of ['outlineWidth','outlineOpacity'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,key==='outlineWidth'?12:100);
@@ -199,8 +199,8 @@ export function validate(input:any):Layout{
     extras.indicator.segmentCount=segmentCount;extras.indicator.segmentGap=number(i.segmentGap===undefined?DEFAULT_SEGMENT_GAP:i.segmentGap,0,24);
    }
   }
-  const icon=v.kind==='metric'&&isIcon(v.token);const widthMin=v.kind==='metric'?(icon||indicator?8:isGraph(v.token)?0:v.token==='separator'?4:40):40;
-  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,icon||indicator?8:v.token==='separator'?1:16,240),children:v.children.map((c:any)=>visit(c,depth+1))};
+  const icon=v.kind==='metric'&&isIcon(v.token);const widthMin=v.kind==='metric'&&isGraph(v.token)?0:1;
+  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,1,240),children:v.children.map((c:any)=>visit(c,depth+1))};
  };
  const root=visit(input.root,0);if(root.kind!=='group')throw new Error('Root must be a group.');
  return {schema:'claw-modular-layout',version:1,anchor:input.anchor,x:number(input.x,0,2000),y:number(input.y,input.anchor.startsWith('center-')?-2000:0,2000),...Object.fromEntries(['paddingX','paddingY',...paddingSides].filter(key=>input[key]!==undefined).map(key=>[key,number(input[key],0,160)])),root};

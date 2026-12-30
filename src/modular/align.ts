@@ -37,7 +37,7 @@ export function arrangeGroups(l:Layout,ids:readonly string[],boxes:Record<string
   // from accumulating over a long chain.
   for(const b of order){positions.set(b.id,Math.round(cursor));cursor+=b[size]+operation.gap;}
  }
- if([...positions.values()].some(v=>!Number.isFinite(v)||v<0||v>2000))return fail('Groups exceed the editor position range. Reduce the gap.');
+ if([...positions.values()].some(v=>!Number.isFinite(v)||v<-2000||v>2000))return fail('Groups exceed the editor position range. Reduce the gap.');
  if(dimensions.every(b=>positions.get(b.id)===b[axis]))return {layout:l};
  const next=structuredClone(l);
  for(const [id,value] of positions){const n=find(next.root,id)!;if(axis==='x')n.freeX=value;else n.freeY=value;}

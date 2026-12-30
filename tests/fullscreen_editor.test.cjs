@@ -59,8 +59,21 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         const eqPreview=()=>{const r=q('.cm-preview').getBoundingClientRect(); if(Math.abs(r.width-initialPreview.width)>1||Math.abs(r.height-initialPreview.height)>1||Math.abs(r.left-initialPreview.left)>1||Math.abs(r.top-initialPreview.top)>1)throw Error('Preview shifted on tab change')};
         await click('Edit');eqPreview();await click('Style');eqPreview();await click('Data');eqPreview();await click('Elements');eqPreview();
         await click('Overlay');eqPreview();
+        const checkPosition=()=>{
+          const grid=q('.cm-anchor-grid').getBoundingClientRect(),mode=q('.cm-layout-mode').getBoundingClientRect();
+          if(grid.bottom>mode.top-.5)throw Error('Anchor grid overlaps layout controls');
+          for(const row of document.querySelectorAll('.cm-anchor-row')){
+            if(row.getBoundingClientRect().right>grid.right+.5)throw Error('Anchor row exceeds grid');
+            for(const b of row.querySelectorAll('button')){
+              const r=b.getBoundingClientRect();
+              if(Math.abs(r.width-44)>1||Math.abs(r.height-44)>1)throw Error('Incorrect anchor target '+r.width+'x'+r.height);
+              if(r.right>grid.right+.5)throw Error('Anchor button exceeds grid');
+            }
+          }
+        };
+        checkPosition();
         for(const selector of ['.cm-tabs','.cm-footer','.cm-top','.cm-panel-actions']){const el=q(selector);if(!el)throw Error('Missing fixed '+selector);const r=el.getBoundingClientRect();if(r.right>innerWidth+.5||r.bottom>innerHeight+.5||el.scrollWidth>el.clientWidth+2)throw Error('Clipped fixed '+selector)}
-        await settle();await click('Switch to Free Layout');await settle();
+        await settle();await click('Switch to Free Layout');await settle();checkPosition();
         const canvas=q('.claw-builder-game-screen'),host=q('.modular-hud > .hud-group-node');
         const cr=canvas.getBoundingClientRect(),hr=host.getBoundingClientRect();
         const expected=innerWidth+' × '+innerHeight;
@@ -84,10 +97,12 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     if(process.argv[2]==='--emit'){console.log(html);return}
     try{
       const browser=process.argv[2];
-      const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=12000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:10000000,timeout:60000,stdio:['ignore','pipe','pipe']});
-      const result=dom.match(/data-result="([^"]+)"/)?.[1];
-      assert.ok(result?.startsWith('PASS'),result||'Browser geometry test did not finish');
-      console.log(result);
+      for(const size of ['1280,800','1142,714']){
+        const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+size,'--virtual-time-budget=12000','--user-data-dir='+path.join(dir,'profile-'+size),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:10000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+        const result=dom.match(/data-result="([^"]+)"/)?.[1];
+        assert.ok(result?.startsWith('PASS'),size+': '+(result||'Browser geometry test did not finish'));
+        console.log(size+': '+result);
+      }
     }finally{fs.rmSync(dir,{recursive:true,force:true})}
     return;
   }
@@ -158,11 +173,13 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Move up');
     await click('Reorder CPU');
     await click('CPU');
+    assert.ok(!q('.cm-fields')?.textContent.includes('Move to group'),'Move to group must not be in Size & position');
     assert.equal(q('.cm-tab[aria-pressed=true]').textContent,'Edit');
     await click('Style');
     assert.equal(q('.cm-segment [aria-pressed=true]').textContent,'Style');
     await click('Data');
     assert.equal(q('.cm-segment [aria-pressed=true]').textContent,'Data');
+    assert.ok(window.document.querySelector('.cm-fields')?.textContent.includes('Move to group'),'Move to group available under Data');
     await click('B Back');
     await click('Save style');
     await click('Save new style');
@@ -207,7 +224,22 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Switch to Structured Layout');
     await click('Apply layout');
     assert.equal(window.applied.doc.root.free,false);
-    console.log('Fullscreen editor draft, visibility, history, order, templates, save/apply and free layout movement/cancel passed');
+    for(let i=0;i<50&&!find('Zoom in').disabled;i++)await click('Zoom in');
+    assert.equal(q('.cm-preview-head output').textContent,'500%','Editor zoom can reach 500%');
+    assert.ok(find('Zoom in').disabled);
+    await click('Zoom out');
+    assert.equal(q('.cm-preview-head output').textContent,'490%','Zoom remains reversible');
+    // Repeated percentage changes must not leave the group's small gaps
+    // and padding at their original size while text grows.
+    const cpu0=window.applied.doc.root.children.find(n=>n.name==='CPU');
+    await click('Elements');await click('CPU');await click('Size & position');
+    const scaleButton='Element scale (%) increase';
+    for(let i=0;i<5;i++)await click(scaleButton);
+    await click('Apply layout');
+    const cpu5=window.applied.doc.root.children.find(n=>n.id===cpu0.id);
+    assert.equal(cpu5.scale,cpu0.scale+5);
+    assert.ok(Math.abs(cpu5.gap-cpu0.gap*cpu5.scale/cpu0.scale)<.002,'incremental group sizing preserves gap scaling');
+    console.log('Fullscreen editor draft, visibility, history, order, templates, save/apply, repeated group scaling and free layout movement/cancel passed');
   } finally {
     window.close();
   }

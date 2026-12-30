@@ -9,6 +9,7 @@ function load(path,require=()=>{throw Error('Unexpected import')}){const module=
 const iconData=load('src/modular/icon-data.ts',name=>name==='./metric-icons.json'?{default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))}:{});
 const model=load('src/modular/model.ts',name=>name==='./icon-data'?iconData:{});
 const free=load('src/modular/free-layout.ts',name=>name==='./model'?model:{});
+const resize=load('src/modular/resize.ts',name=>name==='./model'?model:{});
 const styles=load('src/style-presets.ts');
 const fonts=load('src/modular/font-options.ts');
 const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
@@ -18,6 +19,7 @@ const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  if(name==='./model')return model;
  if(name==='./CompactControls')return {};
  if(name==='./free-layout')return free;
+ if(name==='./resize')return resize;
  if(name==='../style-presets')return styles;
  if(name==='./Hud')return {ModularHud:'preview',initialData:{}};
  if(name==='./font-options')return fonts;

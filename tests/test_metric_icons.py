@@ -24,6 +24,6 @@ class MetricIconsTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('devschema',Path('experiments/modular/schema.py'))
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
         self.assertEqual(mod.validate_layout(doc),validated)
-        for key,value in [('width',7),('height',7),('width',241),('height',241),('token','icon.fake')]:
+        for key,value in [('width',0),('height',0),('width',241),('height',241),('token','icon.fake')]:
             invalid=copy.deepcopy(doc);invalid['root']['children'][0][key]=value
             with self.assertRaises(ValueError):claw_modular.validate_layout(invalid)
