@@ -70,6 +70,12 @@ const lineStyle=walk(separator).find(n=>n.type==='span').props.style;
 assert.equal(lineStyle.width,4);
 assert.equal(lineStyle.height,48);
 assert.equal(lineStyle.borderRadius,2);
+assert.equal(separator.props.style.borderRadius,2,'outer separator and actual ink share the specified corner radius');
+line.cornerRadius=0;
+const square=walk(ModularHud({layout,settings,data:{gpu:72},selected:'none',onSelect:()=>{}})).find(n=>n.props?.['data-node-id']==='test-line');
+assert.equal(square.props.style.borderRadius,0,'explicit square separator stays square in outer and inner geometry');
+assert.equal(walk(square).find(n=>n.type==='span').props.style.borderRadius,0);
+line.cornerRadius=2;
 assert.equal(lineStyle.background,'rgba(171,205,239,0.4)');
 const inherited=structuredClone(line);inherited.id='global-separator';inherited.color='';inherited.separatorOpacity=undefined;gpu.children.push(inherited);
 nodes=walk(ModularHud({layout,settings:{...settings,colors:{...settings.colors,separator:'AA7733'}},data:{gpu:72},selected:'none',onSelect:()=>{}}));
@@ -243,3 +249,10 @@ const fgGraph = walk(module.exports.Graph({width:180,height:44,color:'#30E5A0',k
 assert.equal(fgGraph.filter(n=>n.type==='polyline').length,2);
 assert(fgGraph.some(n=>n.type==='text'&&n.props.children==='Game'));
 assert(fgGraph.some(n=>n.type==='text'&&n.props.children==='Output'));
+
+// Prefix digits are part of the hidden free-layout reservation, exactly as
+// in the native variants. The visible telemetry must keep its literal 1%.
+const low=module.exports.ReservedReading({token:'fps.low1',value:'1% LOW 62',reference:'8% LOW 88',fixed:'1% LOW 888',superscript:false,widest:'9'});
+const lowVariants=Array.from(low.props.children,n=>n.props.children.props.children[0].props.children);
+for(const expected of ['8% LOW 888','0% LOW 000','9% LOW 999','1% LOW 62'])assert(lowVariants.includes(expected),expected+' not measured');
+console.log('PASS native-compatible free 1% LOW prefix digit reservation');
