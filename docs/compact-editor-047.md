@@ -1,0 +1,9 @@
+# Compact Free Layout Editor · 0.4.7
+The inspector is optimized for the real Steam Game Mode CSS viewport (including the 1142 × 714 user screenshot). It follows the Panel de Control design principle of independent flat menu rows, value-right layout, compact numeric steppers and context menus, implemented independently rather than copying its source. Reference: [Panel de Control editor metrics](https://github.com/Hooandee/panel-de-control/blob/main/src/components/editor/metrics.ts), [MenuRow](https://github.com/Hooandee/panel-de-control/blob/main/src/components/editor/MenuRow.tsx), and [PieceTab](https://github.com/Hooandee/panel-de-control/blob/main/src/hud/ui/editor/PieceTab.tsx).
+
+- Flat rows scale between 36–44 CSS px; at 1142 × 714 the measured numeric row is ~41 px, menu rows ~40 px, with five relevant controls visible at once.
+- Press a numeric minus/plus to step, press the value itself for exact entry or a slider. Primary controls retain their 44 px target; focus remains visible.
+- Structured alignment is omitted in free groups; send/bring and duplicate/delete remain in More; advanced padding is expandable.
+- New presets and blank designs default to Free. Previously saved structured designs remain unchanged until the user expressly converts. Existing mixed Free drafts convert visible nested groups using measured positions; hidden unmeasurable groups retain their settings. Original saved data is untouched until Apply or Save style.
+- The scoped Unslop Linear Precision audit (Studio, CompactControls, extracted CSS) scores 100/100. This is not a score for all application code or a real-device accessibility guarantee.
+- Native renderer sources and build recipe are unchanged; the exact published 0.4.6 native binaries can be reused only after checking source and recipe identity and verifying the four SHA-256 digests. Native Vulkan/OpenGL, packaging and browser regression tests still execute.

@@ -1,0 +1,64 @@
+const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path'),{execFileSync}=require('child_process'),esbuild=require(path.resolve('node_modules/esbuild'));
+(async()=>{
+ const app=await esbuild.build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+import {createRoot} from 'react-dom/client';
+import {Builder} from './src/modular/Builder';
+import {Studio} from './src/modular/Studio';
+import {group,metric} from './src/modular/model';
+import {defaults} from './src/controller';
+const fps=metric('fps.value',{scale:100}),frame=metric('fps.ms'),graph=metric('graph',{width:120,height:40});
+const row=group('Readings',[fps,frame,graph],{axis:'column',gap:10});
+window.ids={fps:fps.id,frame:frame.id,graph:graph.id,row:row.id};
+const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[row],{axis:'row'})};
+window.original=structuredClone(doc);
+createRoot(document.getElementById('root')).render(<Builder initial={doc} preferFree={true} topSafeInset={56} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={doc=>window.applied=doc}/>);
+`},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const GamepadButton={DIR_LEFT:1,DIR_RIGHT:2,DIR_UP:3,DIR_DOWN:4};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
+ const probe=async()=>{
+  const settle=()=>new Promise(r=>setTimeout(r,80)),q=s=>document.querySelector(s),buttons=()=>[...document.querySelectorAll('button')];
+  const click=async text=>{const el=buttons().find(b=>b.textContent.trim()===text||b.getAttribute('aria-label')===text);if(!el||el.disabled)throw Error('Missing button: '+text);el.click();await settle()};
+  const check=(yes,msg)=>{if(!yes)throw Error(msg)};
+  const get=(n,token)=>n.token===token?n:n.children.map(c=>get(c,token)).find(Boolean);
+  try{
+   for(let i=0;i<80&&q('.modular-hud > .hud-group-node')?.dataset.free!=='true';i++)await settle();
+   await document.fonts.ready;await settle();
+   const findNode=id=>q('[data-node-id="'+id+'"]');
+   const findDoc=(n,id)=>n.id===id?n:n.children.map(c=>findDoc(c,id)).find(Boolean);
+   check(q('.modular-hud > .hud-group-node')?.dataset.free==='true','New preset did not default to Free');
+   check(findNode(window.ids.row)?.dataset.free==='true','Nested group did not convert to Free');
+   // The original document stays structured until the user applies.
+   check(!window.original.root.free&&!window.original.root.children[0].free,'Original mutated');
+   await click('Apply layout');
+   check(window.applied.root.free,'First Apply was not Free');
+   const before=findDoc(window.applied.root,window.ids.frame);
+   findNode(window.ids.frame).click();await settle();
+   check(q('.cm-section-head').textContent.includes('Frametime'),'Preview selection did not open Framerate inspector');
+   check(!buttons().some(b=>b.getAttribute('aria-label')==='Element vertical alignment'),'Structured alignment shown in Free');
+   const entries=[...document.querySelectorAll('.cm-scroll .cm-compact-row:not(.cm-compact-color-value)')];
+   check(entries.length>=3,'Missing flat controls');
+   for(const row of entries){const h=row.getBoundingClientRect().height;check(h>0&&h<=48,'Oversized compact field '+h+' '+row.textContent)}
+   const visible=entries.filter(row=>row.getBoundingClientRect().bottom<=q('.cm-scroll').getBoundingClientRect().bottom+.5);
+   check(visible.length>=3,'Too few compact controls visible: '+visible.length);
+   await click('Element X (px) increase');await click('Apply layout');
+   check(findDoc(window.applied.root,window.ids.frame).freeX===before.freeX+1,'Stepper did not increment X');
+   await click('Element Y (px) exact value');
+   const el=[...document.querySelectorAll('input')].find(e=>e.getAttribute('aria-label')==='Element Y (px) exact value');
+   check(el,'Missing precise field');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'132');el.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+   await click('Set');await click('Apply layout');
+   check(findDoc(window.applied.root,window.ids.frame).freeY===132,'Exact Y did not persist');
+   await click('Undo');await click('Apply layout');
+   check(findDoc(window.applied.root,window.ids.frame).freeY===before.freeY,'Undo did not restore offset');
+   await click('New');await click('Blank overlay');await settle();await click('Apply layout');
+   check(window.applied.root.free&&window.applied.root.children.length===0,'Blank overlay not Free by default');
+   document.body.dataset.result='PASS Free default including nested groups; compact rows; X step & Y exact; undo; blank template';
+  }catch(e){document.body.dataset.result='FAIL '+e.message}
+ };
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-compact-'));const html=path.join(dir,'editor.html');
+ fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
+ if(process.argv[2]==='--emit'){console.log(html);return}
+ if(process.env.CLAW_ICONS_FIXTURE){fs.copyFileSync(html,process.env.CLAW_ICONS_FIXTURE)}
+ try{
+  const browser=process.argv[2];assert.ok(browser,'Pass actual Chromium executable');
+  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1142,714','--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+  const result=dom.match(/data-result="([^"]+)"/)?.[1];assert.ok(result?.startsWith('PASS'),result||'Compact editor browser test did not finish');console.log(result);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})().catch(err=>{console.error(err);process.exit(1)});

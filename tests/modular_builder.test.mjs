@@ -15,6 +15,7 @@ const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
  if(name==='@decky/ui')return ui;
  if(name==='./model')return model;
+ if(name==='./CompactControls')return {};
  if(name==='./free-layout')return free;
  if(name==='../style-presets')return styles;
  if(name==='./Hud')return {ModularHud:'preview',initialData:{}};

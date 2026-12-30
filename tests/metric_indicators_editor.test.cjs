@@ -21,19 +21,22 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
    await document.fonts.ready;await settle();
    const change=async(label,value)=>{
-    const el=[...document.querySelectorAll('label.web-field')].find(l=>l.firstChild?.textContent===label)?.querySelector('select');
-    check(el,'Missing dropdown '+label);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));await settle();
+    const choice=buttons().find(b=>b.getAttribute('aria-label')===label);check(choice,'Missing compact menu '+label);choice.click();await settle();
+    const item=[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()===value);check(item,'Missing menu option '+value);item.click();await settle();
    };
    const adjust=async(label,value)=>{
-    const el=[...document.querySelectorAll('.claw-slider-control')].find(e=>e.querySelector('.claw-slider-label')?.textContent===label)?.querySelector('input');
-    check(el,'Missing slider '+label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));el.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+    await click(label+' exact value');
+    const el=q('[aria-label="'+label+' exact value"][value]')||[...document.querySelectorAll('input')].find(e=>e.getAttribute('aria-label')===label+' exact value');
+    check(el,'Missing numeric input '+label);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));el.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+    await click('Set');
    };
    await click('Readings');await click('Add to group');await click('Indicators');
-   await change('Metric','indicator.cpu.load');await click('Add indicator');
+   await change('Metric','CPU load indicator');await click('Add indicator');
    const gauge=()=>q('.claw-builder-stage [data-metric-indicator="indicator.cpu.load"]');
    check(gauge()?.getAttribute('width')==='96'&&gauge()?.getAttribute('height')==='16','Missing default bar');
    check(Number(gauge().dataset.indicatorFraction)>0,'Preview reading missing');
-   await change('Indicator style','ring');
+   await change('Indicator style','Circular gauge');
    check(gauge()?.getAttribute('width')==='56'&&gauge()?.getAttribute('height')==='56','Ring size');
    await click('Style');
    await adjust('Thickness (px)',10);

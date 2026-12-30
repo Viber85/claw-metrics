@@ -104,6 +104,19 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
       clientWidth:{configurable:true,get(){return this.classList?.contains('claw-builder-stage')?900:0}},
       clientHeight:{configurable:true,get(){return this.classList?.contains('claw-builder-stage')?560:0}}
     });
+    // JSDOM has no layout engine. Give the draft a deterministic measured
+    // rectangle per node; actual geometry and clipping are tested by Chromium.
+    const realRect=window.HTMLElement.prototype.getBoundingClientRect;
+    window.HTMLElement.prototype.getBoundingClientRect=function(){
+      if(!this.classList?.contains('hud-node'))return realRect.call(this);
+      const parent=this.parentElement?.closest('.hud-node');
+      const i=parent?Array.from(parent.children).indexOf(this):0;
+      const r=parent?.getBoundingClientRect()??{left:10,top:10};
+      const left=r.left+(parent?8+(Number.parseFloat(this.style.marginLeft)||0):0);
+      const top=r.top+(parent?8+(Number.parseFloat(this.style.marginTop)||i*44):0);
+      const width=parent?100:350,height=parent?32:260;
+      return {x:left,y:top,left,top,width,height,right:left+width,bottom:top+height,toJSON(){return this}};
+    };
     window.eval(app.outputFiles[0].text);
     const settle = () => new Promise((resolve) => setTimeout(resolve, 35));
     const find = (name) =>

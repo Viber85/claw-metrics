@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Free positions are physical pixels relative to the parent group's content box.
-import {find,parent,type Layout,type Node} from './model';
+import {find,parent,flatten,isGraph,type Layout,type Node} from './model';
 export type PreviewSize={width:number;height:number};
 // Steam's embedded Chromium can report screen.width/height as 1 × 1.
 // Use the editor's owning window viewport in that case, never a 1px canvas.
@@ -31,6 +31,29 @@ export function enableFree(l:Layout,id:string,boxes:Record<string,Box>):Layout{
  n.free=true;
  // Top-left makes pixel placement stable as the bounds grow.
  if(n.id===next.root.id){next.anchor='top-left';next.y=Math.max(0,next.y)}
+ return next;
+}
+/** Convert the visible group's measured geometry, not approximate row sizes.
+ * Hidden groups are left unchanged until explicitly edited. An existing
+ * structured style is never automatically overwritten by this draft operation.
+ */
+export function convertMeasuredFree(l:Layout,boxes:Record<string,Box>,includeRoot:boolean):Layout{
+ let next=l;
+ const groups=flatten(l.root).filter(n=>n.kind==='group'&&!n.free&&(includeRoot||n.id!==l.root.id));
+ for(const original of groups){
+  if(original.children.length>0&&(!boxes[original.id]||original.children.some(c=>c.visible&&!boxes[c.id])))continue;
+  const before=next;next=enableFree(next,original.id,boxes);
+  if(original.id===l.root.id){next={...next,anchor:before.anchor,x:before.x,y:before.y}}
+  const node=find(next.root,original.id)!;
+  // A graph fitted to a structured group's reading width must retain the
+  // measured width when separated from that flow.
+  for(const child of node.children){
+   if(child.kind==='metric'&&isGraph(child.token)&&child.width===0&&boxes[child.id]){
+    const left=child.paddingLeft??child.paddingX??0,right=child.paddingRight??child.paddingX??0;
+    child.width=Math.min(1000,Math.max(40,Math.round(boxes[child.id].width-left-right)));
+   }
+  }
+ }
  return next;
 }
 export function placeFree(l:Layout,id:string,x:number,y:number):Layout{

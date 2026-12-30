@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.6 ZIP
+name: Build Claw Metrics v0.4.7 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.6-fullscreen-editor
+  group: claw-metrics-v0.4.7-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -60,7 +62,7 @@ jobs:
       - name: Audit the redesigned Overlay Studio
         run: |
           scratch="$(mktemp -d)"
-          cp src/modular/Studio.tsx "$scratch/"
+          cp src/modular/Studio.tsx src/modular/CompactControls.tsx "$scratch/"
           python3 -c 'from pathlib import Path; print(Path("src/modular/studio-css.ts").read_text().split(chr(96), 2)[1])' > "$scratch/studio.css"
           npx -y unslop-mcp@2.1.2 audit "$scratch" --fail-under 95
       - name: Test frontend style persistence and responsive slider contract
@@ -79,6 +81,7 @@ jobs:
           node tests/classic_layout.test.mjs
           node tests/fullscreen_editor.test.cjs
           node tests/fullscreen_editor.test.cjs "$(command -v google-chrome)"
+          node tests/compact_editor.test.cjs "$(command -v google-chrome)"
           node tests/free_layout.test.mjs
           python3 tools/generate_metric_icons.py --check
           node tests/metric_icons.test.mjs
@@ -147,6 +150,27 @@ jobs:
           mkdir -p test32
           gcc -m32 -std=c99 -Wall -Wextra tests/vulkan_present.c -lvulkan -lX11 -o test32/vulkan-present
           readelf -h test32/vulkan-present | grep -q 'Class:.*ELF32'
+      - name: Select native cache only for identical source and build recipe
+        id: native-key
+        env:
+          FRESH_KEY: claw-native-multilib-${{ runner.os }}-${{ env.ImageVersion }}-${{ hashFiles('experiments/**', 'tools/**', '.github/native-i686.ini', '.github/native-wraps/**', '.github/workflows/layout-experiment.yml') }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, subprocess
+          base = '6457682a0f193c8f6ed9498877521a23e9d737aa'
+          recipe = '.github/workflows/layout-experiment.yml'
+          def section(text):
+              return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0]
+          try:
+              source_same = subprocess.run(['git','diff','--quiet',base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps']).returncode == 0
+              recipe_same = section(subprocess.check_output(['git','show',base+':'+recipe],text=True)) == section(pathlib.Path(recipe).read_text())
+              reuse = source_same and recipe_same
+          except (subprocess.CalledProcessError,IndexError):
+              reuse = False
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              print('reuse='+str(reuse).lower(),file=f)
+              print('key='+('claw-native-multilib-Linux--a9015a390bfd643a1d392d7d89b2949489d19772b02d84dfe35ec1b389ce9f2d' if reuse else os.environ['FRESH_KEY']),file=f)
+          PY
       - name: Restore identical native builds
         id: native-cache
         uses: actions/cache/restore@v4
@@ -154,7 +178,16 @@ jobs:
           path: |
             native64
             native32
-          key: claw-native-multilib-${{ runner.os }}-${{ env.ImageVersion }}-${{ hashFiles('experiments/**', '.github/native-i686.ini', '.github/native-wraps/**', '.github/workflows/layout-experiment.yml') }}
+          key: ${{ steps.native-key.outputs.key }}
+      - name: Verify identical native cache against published v0.4.6 binaries
+        if: steps.native-cache.outputs.cache-hit == 'true' && steps.native-key.outputs.reuse == 'true'
+        run: |
+          sha256sum -c <<'CHECKSUMS'
+          22db01291199ae7e2b8eb5b88bd031698e4aecc8c769a7b7ecf15f7c94adc20d  native32/libMangoHud.so
+          c69c1550fc9e31806ac98d9c4930e78eba10520b5ed1beedc99e794ff4ca58f2  native64/libMangoHud.so
+          b2208924d617fc43c48b09ab62faf01bbaea3ad43a7558912c19e17f4c135ec5  native64/libMangoHud_opengl.so
+          0a12d7dcc6791516e4c2ecaf65c09466748d1d2910edccd429af9d1f183b7742  native64/libMangoHud_shim.so
+          CHECKSUMS
       - name: Build isolated MangoHud 0.8.1 (x86_64 Vulkan and OpenGL)
         if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
@@ -368,7 +401,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.6.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.7.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -387,32 +420,30 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.6', package['version']
+              assert package['version'] == '0.4.7', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.6
-          path: ClawMetrics-v0.4.6.zip
+          name: ClawMetrics-v0.4.7
+          path: ClawMetrics-v0.4.7.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          The new editor uses three fixed tabs: Elements, Edit and Overlay. Color, data and geometry controls are scoped to the selected element; the preview and Save/Apply actions stay in place. LB/RB switches tabs. Existing layout and style documents remain compatible. The design follows the Linear Precision Unslop system.
+          The compact inspector uses flat rows and Decky context menus instead of large Quick Access item wrappers. Numeric values have one-step plus/minus controls, with an exact-value editor and slider on demand. The size of editor controls responds to the actual game-mode CSS viewport; the preview and actions remain fixed. Structured alignment controls are hidden where they do not apply.
 
-          Standalone metric indicators support horizontal and vertical bars, circular and semicircular gauges, editable source, dimensions, fill/track colors, thickness, opacity and thresholds, and both Advanced SVG and Native rendering.
+          New presets and blank designs default to Free Layout. Existing structured saved designs remain compatible and can be converted explicitly. Mixed Free layouts use measured positions in the draft to make visible nested groups independently editable; nothing is saved until Apply or Save style.
 
-          After installing or updating, Claw Metrics offers Restart Decky or Later. It uses Decky Loader's normal restart route only when explicitly confirmed, never reboots the handheld or restarts a game.
-
-          Automated tests check the editor, rendering, document transport and the restart confirmation. Physical testing on the handheld remains to be done.
+          Existing icons, gauges, undo/redo, and post-update restart confirmation remain in place. The redesigned scope passed the Linear Precision design audit and real Chromium preview tests; physical handheld validation remains to be done.
           EOF
-          gh release create v0.4.6 ClawMetrics-v0.4.6.zip \
+          gh release create v0.4.7 ClawMetrics-v0.4.7.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.6 – Editor & indicators" \
+            --title "Claw Metrics v0.4.7 – Compact Free Layout editor" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.6.zip ClawMetrics-v0.2.4-test.136.zip
-          gh release create v0.2.4-test.136 ClawMetrics-v0.2.4-test.136.zip \
+          cp ClawMetrics-v0.4.7.zip ClawMetrics-v0.2.4-test.137.zip
+          gh release create v0.2.4-test.137 ClawMetrics-v0.2.4-test.137.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.6 – Update from older test builds" \
+            --title "Claw Metrics v0.4.7 – Update from older test builds" \
             --notes-file release-notes.txt

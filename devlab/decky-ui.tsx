@@ -17,3 +17,6 @@ export function showModal(element:any){
  let complete=()=>{};const ClosedPromise=new Promise<void>(resolve=>{complete=resolve});let closed=false;
  return {Close(){if(closed)return;closed=true;root.unmount();host.remove();complete()},ClosedPromise};
 }
+export const Menu=({label,onCancel,children}:any)=><section role="menu" aria-label={label}>{children}<button onClick={onCancel}>Cancel menu</button></section>;
+export const MenuItem=({children,onSelected,selected,disabled}:any)=><button role="menuitem" aria-pressed={selected} disabled={disabled} onClick={onSelected}>{children}</button>;
+export function showContextMenu(element:any){const dialog=showModal(element);return {Hide:()=>dialog.Close(),Show:()=>{}}}

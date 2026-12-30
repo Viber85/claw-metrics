@@ -8,7 +8,7 @@ const record=callable<[string,string],{ok:boolean}>('record_ui_event');
 export function traceEditor(event:string,detail=''){
  void record(event,detail.slice(0,400)).catch(()=>{});
 }
-export type EditorPageProps={initial:Layout;settings:any;
+export type EditorPageProps={initial:Layout;settings:any;preferFree?:boolean;
  onApply:(layout:Layout,appearance:BuilderAppearance,slot?:string)=>unknown;
  onSaveStyle:(slot:string,layout:Layout,appearance:BuilderAppearance,name:string)=>Promise<BuilderStyleStore>};
 let routeAvailable=true;

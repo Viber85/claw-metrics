@@ -42,13 +42,13 @@ import {
 import { MetricIcon } from './MetricIcon';
 import { metricIcons,isIcon } from './icon-data';
 import { catalog, find, flatten, group, metric, move, parent, preset, type Layout, type Node } from './model';
-import { enableFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
+import { enableFree, convertMeasuredFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
 import { useResizeEditor } from './ResizeEditor';
 import { previewFontCSS } from './preview-fonts';
 import { scene } from './scene';
 import { studioCSS } from './studio-css';
 import { BackgroundEditor } from '../pages/BackgroundEditor';
-import { LayoutSliderField } from '../components/LayoutSliderField';
+import { CompactSelect, CompactNumber, CompactToggle, CompactText } from './CompactControls';
 import { OpaqueColorPicker, defaultColors, colorRows, type Settings, type ColorKey } from '../controller';
 import type { BuilderStyleStore, BuilderAppearance } from './Builder';
 import { styleSlotIds, styleMetricUpdatesFrom } from '../style-presets';
@@ -95,6 +95,7 @@ export type StudioProps = {
   close: () => void;
   error: string;
   topSafeInset: number;
+  preferFree?: boolean;
   guardTextEnter: (event: any) => void;
 };
 type Panel = 'metrics' | 'colors' | 'background' | 'position' | 'new' | 'library' | 'add' | null;
@@ -179,6 +180,28 @@ export function Studio(p: StudioProps) {
   // Reordering is a draft within the draft. Confirming creates one undo step.
   const [previewOrder, stageOrder] = useState<Layout | null>(null);
   const previewRef=useRef<HTMLDivElement>(null);
+  // New overlays/templates begin in free mode. Existing structured designs
+  // remain compatible; mixed free designs convert visible nested groups
+  // in the editable draft using their actual measurements.
+  const pendingFree=useRef<{root:string;includeRoot:boolean}|null>(
+    p.preferFree||layout.root.free?{root:layout.root.id,includeRoot:!!p.preferFree}:null
+  );
+  useEffect(()=>{
+    const request=pendingFree.current,element=previewRef.current;
+    if(!request||request.root!==layout.root.id||!element||!p.previewViewport.width)return;
+    const owner=element.ownerDocument,win=owner.defaultView;let cancelled=false,timer:number|undefined;
+    const measure=()=>{
+      if(cancelled||pendingFree.current!==request)return;
+      const boxes=readFreeBoxes(element,p.zoom);
+      if(!boxes[layout.root.id]&&layout.root.children.length)return;
+      const next=convertMeasuredFree(layout,boxes,request.includeRoot);
+      if(request.includeRoot&&!next.root.free)return; // wait for real bounds
+      pendingFree.current=null;
+      if(next!==layout)p.commit(next);
+    };
+    void (owner.fonts?.ready??Promise.resolve()).then(()=>{if(!cancelled)timer=win?.setTimeout(measure,60)});
+    return()=>{cancelled=true;if(timer!==undefined)win?.clearTimeout(timer)};
+  },[layout,p.zoom,p.previewViewport.width,p.previewViewport.height]);
   const [dragDoc,setDragDoc]=useState<Layout|null>(null);
   const [guides,setGuides]=useState<{x?:number;y?:number}>({});
   const [snap,setSnap]=useState(true);
@@ -305,7 +328,8 @@ export function Studio(p: StudioProps) {
     },0);
     return()=>clearTimeout(timer);
   },[pageKey,screenTab,active.id]);
-  const load = (doc: Layout, look?: Partial<BuilderAppearance>, slot?: string) => {
+  const load = (doc: Layout, look?: Partial<BuilderAppearance>, slot?: string, newDesign=false) => {
+    pendingFree.current=(newDesign||doc.root.free)?{root:doc.root.id,includeRoot:newDesign}:null;
     p.replaceDraft(doc, look, slot);
     open('metrics');
     expand(new Set());
@@ -536,12 +560,12 @@ export function Studio(p: StudioProps) {
               </Focusable>
               <Focusable flow-children="column" className="cm-layout-mode">
                 <small>Layout mode · {root.free?'Free':'Structured'}</small>
-                <DialogButton disabled={!!reorder} onClick={()=>{p.commit(enableFree(layout,root.id,readFreeBoxes(previewRef.current,p.zoom)));fitMode(true)}}>{root.free?'Switch to Structured Layout':'Switch to Free Layout'}</DialogButton>
-                {root.free&&<ToggleField label="Snap / smart guides" checked={snap} onChange={setSnap}/>}
+                <DialogButton disabled={!!reorder} onClick={()=>{p.commit(root.free?enableFree(layout,root.id,readFreeBoxes(previewRef.current,p.zoom)):convertMeasuredFree(layout,readFreeBoxes(previewRef.current,p.zoom),true));fitMode(true)}}>{root.free?'Switch to Structured Layout':'Switch to Free Layout'}</DialogButton>
+                {root.free&&<CompactToggle label="Snap / smart guides" checked={snap} onChange={setSnap}/>}
               </Focusable>
             </Focusable>
-            <LayoutSliderField label="Horizontal offset" min={0} max={2000} step={1} value={layout.x} onChange={x=>p.commit({...layout,x})}/>
-            <LayoutSliderField label={layout.anchor.startsWith('center-')?'Vertical offset from center':'Vertical offset'} min={layout.anchor.startsWith('center-')?-2000:0} max={2000} step={1} value={layout.y} onChange={y=>p.commit({...layout,y})}/>
+            <CompactNumber label="Horizontal offset" min={0} max={2000} step={1} value={layout.x} onChange={x=>p.commit({...layout,x})}/>
+            <CompactNumber label={layout.anchor.startsWith('center-')?'Vertical offset from center':'Vertical offset'} min={layout.anchor.startsWith('center-')?-2000:0} max={2000} step={1} value={layout.y} onChange={y=>p.commit({...layout,y})}/>
             <Focusable flow-children="row" className="claw-builder-tools">
               <DialogButton onClick={()=>p.commit({...layout,x:0,y:0})}>Reset X / Y offsets</DialogButton>
               <DialogButton onClick={()=>reveal(root.id)}>Edit overlay group</DialogButton>
@@ -551,8 +575,8 @@ export function Studio(p: StudioProps) {
       case 'colors':
         return (
           <>
-            <ToggleField label="Use bundled font" checked={s.sans} onChange={(sans) => look({ sans })} />
-            <LayoutSliderField
+            <CompactToggle label="Use bundled font" checked={s.sans} onChange={(sans) => look({ sans })} />
+            <CompactNumber
               label="Text size (px)"
               min={12}
               max={28}
@@ -560,14 +584,14 @@ export function Studio(p: StudioProps) {
               value={s.fontsize}
               onChange={(fontsize) => look({ fontsize })}
             />
-            <DropdownItem
+            <CompactSelect
               label="Font weight"
-              selectedOption={s.font_weight}
+              value={s.font_weight}
               disabled={!s.sans}
-              rgOptions={['light', 'regular', 'semibold', 'bold'].map((data) => ({ data, label: data }))}
-              onChange={(o) => look({ font_weight: o.data as Settings['font_weight'] })}
+              options={['light', 'regular', 'semibold', 'bold'].map((data) => ({ data, label: data }))}
+              onChange={(value) => look({ font_weight: value as Settings['font_weight'] })}
             />
-            <ToggleField
+            <CompactToggle
               label="Superscript units"
               checked={s.unit_superscript}
               onChange={(unit_superscript) => look({ unit_superscript })}
@@ -575,10 +599,7 @@ export function Studio(p: StudioProps) {
             <DialogButton aria-expanded={colorDetails} onClick={()=>setColorDetails(!colorDetails)}>Metric colors {colorDetails?<FiChevronUp/>:<FiChevronDown/>}</DialogButton>
             {colorDetails&&<>
             {[...colorRows, ['fps_value', 'FPS value'] as [ColorKey, string]].map(([key, label]) => (
-              <DialogButton key={key} onClick={() => pick(key, label)}>
-                <span className="cm-dot" style={{ background: '#' + s.colors[key] }} />
-                {key === 'fps_label' ? 'FPS label' : label}
-              </DialogButton>
+              <DialogButton key={key} className="cm-compact-row" onClick={()=>pick(key,label)}><span className="cm-compact-label">{key==='fps_label'?'FPS label':label}</span><span className="cm-compact-value"><span className="cm-color-chip" style={{background:'#'+s.colors[key]}}/>#{s.colors[key]}</span></DialogButton>
             ))}
             <DialogButton onClick={() => look({ colors: { ...defaultColors } })}>
               Restore default colors
@@ -592,13 +613,12 @@ export function Studio(p: StudioProps) {
       case 'background':
         return (
           <>
-            {root.free&&<small>Free Layout uses a transparent canvas. Set individual group backgrounds in Metrics; global background applies in Structured Layout.</small>}
-            {root.background && (
-              <DialogButton onClick={() => stamp(root, { background: '' })}>
-                {root.free?'Remove canvas fill':'Remove group fill to use global background'}
-              </DialogButton>
-            )}
-            <LayoutSliderField
+            {root.free?<><small>Free Layout uses a transparent canvas. Add a background to the overlay or an individual group in its Style tab.</small>
+              <DialogButton onClick={()=>{reveal(root.id);setEditSection('Style')}}>Edit overlay background</DialogButton>
+              {root.background&&<DialogButton onClick={()=>stamp(root,{background:''})}>Remove canvas fill</DialogButton>}
+            </>:<>
+            {root.background&&<DialogButton onClick={()=>stamp(root,{background:''})}>Remove group fill to use global background</DialogButton>}
+            <CompactNumber
               label="Corner radius"
               min={0}
               max={1000}
@@ -617,6 +637,7 @@ export function Studio(p: StudioProps) {
                 updateSlider: look,
               }}
             />
+            </>}
           </>
         );
     }
@@ -742,7 +763,7 @@ export function Studio(p: StudioProps) {
                   ) : inspect && !transient ? (
                     resize.mode ? resize.fields : more ? p.actionFields||p.elementFields : editSection==='Style'?p.appearanceFields:editSection==='Data'?<>
                       {p.dataFields}
-                      {active.token.endsWith('.label')&&active.kind==='metric'&&<TextField label="Display label" value={s.custom_labels[active.token.split('.')[0]]||''} onChange={(e)=>look({custom_labels:{...s.custom_labels,[active.token.split('.')[0]]:e.target.value.replace(/[=,]/g,'').slice(0,24)}})}/>}
+                      {active.token.endsWith('.label')&&active.kind==='metric'&&<CompactText label="Display label" value={s.custom_labels[active.token.split('.')[0]]||''} maxLength={24} onChange={value=>look({custom_labels:{...s.custom_labels,[active.token.split('.')[0]]:value.replace(/[=,]/g,'')}})}/>}
                     </>:<>
                       {active.kind==='group'&&<DialogButton onClick={add}>Add to group</DialogButton>}
                       {p.elementFields}
@@ -751,6 +772,9 @@ export function Studio(p: StudioProps) {
                     </>
                   ) : panel === 'new' ? (
                     <>
+                      <DialogButton onClick={() => load({ ...layout, anchor:'top-left',x:0,y:0, root: group('Overlay', [],{free:true}) },undefined,undefined,true)}>
+                        Blank overlay
+                      </DialogButton>
                       <DialogButton
                         onClick={() =>
                           load(compactLayout(), {
@@ -758,19 +782,17 @@ export function Studio(p: StudioProps) {
                             font_weight: 'bold',
                             opacity: 87,
                             rounding: 14,
-                          })
+                          },undefined,true)
                         }
                       >
                         Compact vertical
                       </DialogButton>
                       {['horizontal', 'vertical', 'two-rows', 'graph-focus'].map((key, i) => (
-                        <DialogButton key={key} onClick={() => load(preset(key, s))}>
+                        <DialogButton key={key} onClick={() => load(preset(key, s),undefined,undefined,true)}>
                           {['Horizontal', 'Vertical', 'Two rows', 'Graph focus'][i]}
                         </DialogButton>
                       ))}
-                      <DialogButton onClick={() => load({ ...layout, root: group('Overlay', []) })}>
-                        Blank overlay
-                      </DialogButton>
+
                     </>
                   ) : panel === 'library' ? (
                     <>
@@ -784,7 +806,7 @@ export function Studio(p: StudioProps) {
                   ) : (
                     <>
                       {addSection==='Readings'&&<>
-                      <DropdownItem label="Reading" selectedOption={reading} rgOptions={Object.entries(catalog).filter(([token])=>!isIcon(token)&&!token.startsWith('indicator.')).map(([data,label])=>({data,label}))} onChange={o=>selectReading(String(o.data))}/>
+                      <CompactSelect label="Reading" value={reading} options={Object.entries(catalog).filter(([token])=>!isIcon(token)&&!token.startsWith('indicator.')).map(([data,label])=>({data,label}))} onChange={selectReading}/>
                       <DialogButton onClick={()=>p.add('metric',reading)}>Add reading</DialogButton>
                       </>}
                       {addSection==='Groups'&&<DialogButton onClick={()=>p.add('group')}>Add group</DialogButton>}
@@ -797,7 +819,7 @@ export function Studio(p: StudioProps) {
                       </Focusable></>}
                       {addSection==='Indicators'&&<>
                         <small>Choose the live reading. Change the bar or gauge shape in Edit.</small>
-                        <DropdownItem label="Metric" selectedOption={indicatorReading} rgOptions={Object.entries(catalog).filter(([token])=>token.startsWith('indicator.')).map(([data,label])=>({data,label}))} onChange={o=>setIndicatorReading(String(o.data))}/>
+                        <CompactSelect label="Metric" value={indicatorReading} options={Object.entries(catalog).filter(([token])=>token.startsWith('indicator.')).map(([data,label])=>({data,label}))} onChange={setIndicatorReading}/>
                         <Focusable flow-children="row" className="cm-indicator-samples" aria-hidden="true">
                           {['horizontal','vertical','ring','arc'].map(shape=><span key={shape} className={'cm-sample-'+shape}/>)}
                         </Focusable>

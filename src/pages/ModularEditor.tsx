@@ -17,8 +17,8 @@ export function ModularEditor({vm}:{vm:ClawController}){
  useEffect(()=>{if(ready)void getInfo().then(v=>Home(v.home)).catch(()=>{});},[ready]);
  const canEdit=ready&&vm.info?.layout_spacing_supported!==false&&editorRouteAvailable();
  const doc=settings.modular_layout;
- const openBuilder=(layout:Layout,imported:Record<string,any>={})=>{
-  openEditorPage({initial:layout,settings:{...settings,...imported},
+ const openBuilder=(layout:Layout,imported:Record<string,any>={},preferFree=false)=>{
+  openEditorPage({initial:layout,preferFree,settings:{...settings,...imported},
    onSaveStyle:async(slot,value,appearance,name)=>{
     const ok=await vm.savePreset(slot,{modular_layout:value,modular_enabled:true,...imported,...appearance},name);
     if(!ok)throw new Error('Style was not saved. Try again.');
@@ -39,7 +39,7 @@ export function ModularEditor({vm}:{vm:ClawController}){
    draft.x=Math.max(0,settings.offset_x||0);
    draft.y=draft.anchor.startsWith('center-')?settings.offset_y:Math.max(0,settings.offset_y||0);
    draft.paddingX=settings.padding_x;draft.paddingY=settings.padding_y;
-   openBuilder(draft);
+   openBuilder(draft,{},true);
  };
  const action=async(fn:()=>Promise<void>)=>{Busy(true);Message('');try{await fn()}catch(error){Message(String(error))}finally{Busy(false)}};
  return <>

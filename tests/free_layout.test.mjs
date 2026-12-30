@@ -25,3 +25,20 @@ assert.deepEqual(resolvePreviewScreen({screen:{width:1,height:800},innerWidth:12
 assert.deepEqual(resolvePreviewScreen({screen:{width:1920,height:1200},innerWidth:1280,innerHeight:800}),{width:1920,height:1200});
 assert.deepEqual(resolvePreviewScreen({screen:{width:1,height:1},innerWidth:1,innerHeight:1}),{width:1280,height:800});
 assert.deepEqual(resolvePreviewScreen(null),{width:1280,height:800});
+const nested=group('Group',[metric('cpu.load'),metric('graph',{width:0,height:30})],{axis:'column'});
+const deep={...l,anchor:'bottom-right',x:11,y:12,root:group('Overlay',[nested])};
+const [loadNode,graphNode]=nested.children;
+const measured={
+ [deep.root.id]:{x:100,y:100,width:250,height:90},
+ [nested.id]:{x:110,y:105,width:200,height:70},
+ [loadNode.id]:{x:110,y:105,width:35,height:22},
+ [graphNode.id]:{x:110,y:135,width:200,height:30},
+};
+const {convertMeasuredFree}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const migrated=convertMeasuredFree(deep,measured,true);
+assert.equal(migrated.root.free,true);assert.equal(migrated.root.children[0].free,true);assert.equal(migrated.anchor,'bottom-right');
+assert.equal(migrated.root.children[0].children[1].freeY,30);assert.equal(migrated.root.children[0].children[1].width,200);
+assert.ok(!deep.root.free&&!deep.root.children[0].free);
+assert.equal(convertMeasuredFree(deep,{},true),deep);
+assert.deepEqual(validate(migrated),validate(JSON.parse(JSON.stringify(migrated))));
+console.log('PASS measured Free conversion for nested groups, anchors, fitted graph and old layouts.');
