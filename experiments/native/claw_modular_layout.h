@@ -10,6 +10,10 @@
 
 namespace claw_modular {
 struct Size { float w=0,h=0; };
+inline float resolution_scale(Size viewport,Size reference,bool enabled=true){
+    if(!enabled||!std::isfinite(viewport.w)||!std::isfinite(viewport.h)||viewport.w<=0||viewport.h<=0||reference.w<=0||reference.h<=0)return 1.f;
+    return std::min(viewport.w/reference.w,viewport.h/reference.h);
+}
 struct Rect { float x=0,y=0,w=0,h=0; bool visible=false; };
 enum class Axis { Row, Column };
 enum class Align { Start, Center, End };

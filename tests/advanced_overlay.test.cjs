@@ -33,10 +33,11 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       const fontFamily=getComputedStyle(host.querySelector('.modular-hud')).fontFamily;
       if(!fontFamily.includes('ClawFont-sciencegothic-italic')||!document.fonts.check('400 24px ClawFont-sciencegothic-italic'))throw Error('Selected real font not loaded in Advanced overlay');
 
+      const outputScale=Math.min(host.clientWidth/1920,host.clientHeight/1200);
       const box=fps.getBoundingClientRect();
-      if(box.width<36||box.height<24)throw Error('300% vector glyph not visible');
+      if(box.width<36*outputScale||box.height<24*outputScale)throw Error('300% vector glyph not visible');
       const icon=host.querySelector('[data-metric-icon="icon.cpu"]');
-      if(!icon||icon.getBoundingClientRect().width!==36||icon.getAttribute('stroke')!=='#ABCDEF')throw Error('Live SVG icon missing or wrong size/color');
+      if(!icon||Math.abs(icon.getBoundingClientRect().width-36*outputScale)>.03||icon.getAttribute('stroke')!=='#ABCDEF')throw Error('Live SVG icon missing or wrong size/color');
       const gauge=host.querySelector('[data-metric-indicator="indicator.fps.value"]'),unavailable=host.querySelector('[data-metric-indicator="indicator.gpu.load"]');
       if(!gauge||gauge.getAttribute('data-indicator-fraction')!=='0.59'||gauge.querySelector('[data-indicator-fill]').getAttribute('stroke')!=='#00FF00')throw Error('Live SVG indicator ignored actual reading or color threshold');
       if(!unavailable||unavailable.getAttribute('data-indicator-value')!=='unavailable'||unavailable.querySelector('[data-indicator-fill]')||!unavailable.querySelector('[data-indicator-unavailable]'))throw Error('Unavailable live data fabricated a fill');
@@ -44,6 +45,25 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       if(!bar||bar.querySelectorAll('[data-indicator-segment]').length!==12||bar.querySelectorAll('[data-indicator-fill]').length!==4)throw Error('Live segmented bar did not use real frametime');
       if(!radial||radial.querySelectorAll('[data-indicator-segment]').length!==16||radial.querySelectorAll('[data-indicator-fill]').length!==10||radial.querySelector('[data-indicator-fill]').getAttribute('stroke')!=='#FFAA00')throw Error('Live radial indicator incorrect');
       if(!host.querySelector('[aria-label="Live frametime graph"]'))throw Error('Live SVG graph missing');
+      // Explicit authored template resolution and toggle apply through real
+      // live React snapshot, and host resize is observed independently.
+      const sourceLayout=window.settings.modular_layout;
+      const check=async(w,h,factor)=>{
+       Object.assign(host.style,{width:w+'px',height:h+'px'});
+       await new Promise(r=>setTimeout(r,500));
+       const root=host.querySelector('.modular-hud').getBoundingClientRect(),native=host.querySelector('[data-metric-icon="icon.cpu"]').getBoundingClientRect();
+       if(Math.abs(native.width-36*factor)>.06||Math.abs(root.x-10*factor)>.06||Math.abs(root.y-12*factor)>.06)throw Error('Incorrect scaled anchor/icon at '+w+'x'+h+' factor '+factor);
+      };
+      await check(1280,800,2/3);
+      await check(1920,1200,1);
+      await check(1920,1080,.9);
+      window.settings={...window.settings,modular_layout:{...sourceLayout,autoScale:true,referenceWidth:1280,referenceHeight:800}};
+      await check(1280,800,1);
+      await check(1920,1200,1.5);
+      await check(1920,1080,1.35);
+      window.settings={...window.settings,modular_layout:{...sourceLayout,autoScale:false}};
+      await check(1280,800,1);
+      if(sourceLayout.autoScale!==undefined||sourceLayout.referenceWidth!==undefined)throw Error('Runtime changed the saved authored layout');
       await new Promise(r=>setTimeout(r,550));
       if(!window.calls.some(x=>x[1]===999))throw Error('Lease not acknowledged');
       window.active=false;await new Promise(r=>setTimeout(r,650));

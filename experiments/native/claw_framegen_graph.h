@@ -6,15 +6,15 @@
 
 namespace claw_framegen {
 inline void paint_graph(ImDrawList* draw, ImVec2 origin, ImVec2 size,
-                        const Snapshot& frames, ImU32 output_color, ImU32 game_color) {
-    if (size.x < 1 || size.y < 1) return;
+                        const Snapshot& frames, ImU32 output_color, ImU32 game_color,float output_scale=1.f) {
+    if (size.x < output_scale || size.y < output_scale) return;
     const ImVec2 end(origin.x + size.x, origin.y + size.y);
     draw->PushClipRect(origin, end, true);
-    const float legend = std::min(12.f, size.y * .6f);
+    const float legend = std::min(12.f*output_scale, size.y * .6f);
     const float label_y = origin.y;
-    draw->AddText(ImGui::GetFont(), legend, ImVec2(origin.x + 2, label_y), output_color, "Output");
+    draw->AddText(ImGui::GetFont(), legend, ImVec2(origin.x + 2*output_scale, label_y), output_color, "Output");
     if (!frames.game_graph.empty())
-        draw->AddText(ImGui::GetFont(), legend, ImVec2(origin.x + 5 + 3.4f * legend, label_y), game_color, "Game");
+        draw->AddText(ImGui::GetFont(), legend, ImVec2(origin.x + 5*output_scale + 3.4f * legend, label_y), game_color, "Game");
 
     float ceiling = 16.7f;
     for (const auto& point : frames.output_graph) ceiling = std::max(ceiling, point.ms);
@@ -26,7 +26,7 @@ inline void paint_graph(ImDrawList* draw, ImVec2 origin, ImVec2 size,
             const float age = float(frames.at - point.at) / history;
             vertices.emplace_back(end.x - size.x * age, end.y - (size.y - legend) * point.ms / ceiling);
         }
-        if (vertices.size() > 1) draw->AddPolyline(vertices.data(), int(vertices.size()), color, 0, 1.5f);
+        if (vertices.size() > 1) draw->AddPolyline(vertices.data(), int(vertices.size()), color, 0, 1.5f*output_scale);
     };
     plot(frames.output_graph, output_color);
     plot(frames.game_graph, game_color);

@@ -52,3 +52,17 @@ class FreeLayoutTests(unittest.TestCase):
         self.assertEqual(claw_modular.encode_native(result),before)
         d['root']['children'][0]['positionLocked']='true'
         with self.assertRaises(ValueError):claw_modular.validate_layout(d)
+
+    def test_resolution_metadata_and_legacy_default(self):
+        old=copy.deepcopy(self.layout)
+        self.assertNotIn('autoScale',claw_modular.validate_layout(old))
+        self.assertTrue(claw_modular.encode_native(old).startswith('CLAW_MODULAR_V6\n'))
+        for enabled in (True,False):
+            doc={**old,'referenceWidth':1280,'referenceHeight':800,'autoScale':enabled}
+            validated=claw_modular.validate_layout(doc)
+            self.assertEqual(main.normalize({'modular_layout':doc})['modular_layout'],validated)
+            self.assertEqual(claw_modular.load_layout(json.dumps(validated)),validated)
+            self.assertEqual(claw_modular.encode_native(validated).splitlines()[3],f'{int(enabled)} 1280 800')
+            self.assertTrue(claw_modular.encode_native(validated).startswith('CLAW_MODULAR_V14\n'))
+        for bad in ({'autoScale':1},{'referenceWidth':1280},{'referenceHeight':800},{'referenceWidth':1280.1,'referenceHeight':800},{'referenceWidth':319,'referenceHeight':800}):
+            with self.assertRaises(ValueError):claw_modular.validate_layout({**old,**bad})

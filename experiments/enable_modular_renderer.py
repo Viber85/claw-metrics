@@ -20,7 +20,7 @@ assert text.count(anchor)==1
 path.write_text(text.replace(anchor,anchor+'\n#define parse_claw_modular_file(s) parse_path(s)\n#define parse_claw_unit_superscript(s) parse_unsigned(s)',1))
 path=root/'hud_elements.h';text=path.read_text()
 assert text.count('#pragma once')==1,'HUD declaration anchor mismatch'
-path.write_text(text+'\nbool ClawTryModular();\nvoid ClawModularBackground(const ImVec4& rectangle, const overlay_params& params,bool custom,ImU32 fill,bool local_outline);\n')
+path.write_text(text+'\nbool ClawTryModular();\nvoid ClawModularBackground(const ImVec4& rectangle, const overlay_params& params,bool custom,ImU32 fill,bool local_outline,float output_scale);\n')
 path=root/'hud_elements.cpp';text=path.read_text()
 assert 'bool ClawTryModular()' not in text,'Already patched'
 text=text.replace('#include "hud_elements.h"','#include "hud_elements.h"\n#include "claw_modular_imgui.h"\n#include "claw_modular_loader.h"\n#include "claw_modular_power.h"\n#include "claw_advanced.h"',1)
@@ -38,19 +38,20 @@ path.write_text(text)
 path=root/'overlay.cpp';text=path.read_text()
 anchor='void render_imgui(swapchain_stats& data, struct overlay_params& params, ImVec2& window_size, bool is_vulkan)'
 assert text.count(anchor)==1
-wrapper=r'''void ClawModularBackground(const ImVec4& rect,const overlay_params& params,bool custom,ImU32 fill,bool local_outline) {
+wrapper=r'''void ClawModularBackground(const ImVec4& rect,const overlay_params& params,bool custom,ImU32 fill,bool local_outline,float output_scale) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(0,0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize,ImVec2(1,1));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,float(params.round_corners)*output_scale);
     ImGui::SetNextWindowPos(ImVec2(rect.x,rect.y),ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.z,rect.w),ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(params.background_alpha);
     ImGui::Begin("##ClawModularBackground",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoNav|
                  ((custom||params.claw_background_mode)?ImGuiWindowFlags_NoBackground:0));
-    if(custom){auto* draw=ImGui::GetWindowDrawList();draw->AddRectFilled(ImVec2(rect.x,rect.y),ImVec2(rect.x+rect.z,rect.y+rect.w),fill,params.round_corners);}
-    else ClawDrawBackground(params);
-    if(!local_outline)ClawDrawOutline(params);
-    ImGui::End();ImGui::PopStyleVar(3);
+    if(custom){auto* draw=ImGui::GetWindowDrawList();draw->AddRectFilled(ImVec2(rect.x,rect.y),ImVec2(rect.x+rect.z,rect.y+rect.w),fill,params.round_corners*output_scale);}
+    else ClawDrawBackground(params,output_scale);
+    if(!local_outline)ClawDrawOutline(params,output_scale);
+    ImGui::End();ImGui::PopStyleVar(4);
 }
 
 '''

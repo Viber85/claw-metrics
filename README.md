@@ -1,3 +1,17 @@
+## v0.4.18 — Resolution-aware overlay scaling and new templates
+
+**Templates:** Signal Strip and Pulse place all telemetry in one horizontal row;
+Precision Column is a compact vertical layout. Each template uses the bundled
+fonts, metric icons and live indicators; all elements remain independently
+editable. Blank overlays and personal saved designs are still available.
+
+**Auto scale to resolution** is enabled by default. Turn it off in Overlay
+settings to keep fixed pixel sizes. The overlay's geometry and typography are
+scaled uniformly relative to the design reference (1280 × 800 for new templates;
+1920 × 1200 fallback for legacy layouts without reference metadata) so proportions
+do not change when the target resolution changes. Native follows the render surface; Advanced
+follows the Steam UI composition viewport. Older updaters may show test.148.
+
 ## v0.4.17 — Precise layout and proportional scaling
 
 Free Layout supports negative element X/Y coordinates and graphical dimensions

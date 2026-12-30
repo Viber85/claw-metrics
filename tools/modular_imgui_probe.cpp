@@ -51,6 +51,23 @@ int main(int argc,char**argv){
  if(nodes[1].self_align==SelfAlign::End){auto default_nodes=nodes;default_nodes[1].self_align=SelfAlign::Auto;
   auto baseline=prepare(default_nodes,styles,values,frame.graph,0,{float(width),float(height)},document.anchor,document.x,document.y,24,superscript);
   assert(frame.geometry.boxes[1].y>baseline.geometry.boxes[1].y+1);}
+ // Production resolution transform reuses authored measurements. It may
+ // exceed authored limits at larger output resolutions without mutating
+ // the saved nodes or changing relative proportions.
+ for(const Size actual: {Size{1280,800},Size{1920,1200},Size{1920,1080}}){
+  const float factor=resolution_scale(actual,{1280,800});
+  const auto original=prepare(nodes,styles,values,frame.graph,0,{actual.w/factor,actual.h/factor},document.anchor,document.x,document.y,24,superscript);
+  auto scaled=original;scale_frame(scaled,factor,actual);
+  assert(scaled.screen.w==actual.w&&scaled.screen.h==actual.h);
+  for(size_t i=0;i<scaled.nodes.size();++i){
+   const auto& a=original.geometry.boxes[i];const auto& b=scaled.geometry.boxes[i];
+   assert(std::abs(a.x*factor-b.x)<.001f&&std::abs(a.y*factor-b.y)<.001f&&std::abs(a.w*factor-b.w)<.001f&&std::abs(a.h*factor-b.h)<.001f);
+   assert(std::abs(scaled.nodes[i].width-nodes[i].width*factor)<.001f);
+   assert(std::abs(scaled.styles[i].outline_width-styles[i].outline_width*factor)<.001f);
+  }
+  assert(scaled.font_size==24*factor);
+  assert(resolution_scale(actual,{1280,800},false)==1);
+ }
  frame.graph_style=std::stoi(argv[6]);
  assert(!frame.geometry.outside);
  if(document.anchor==Anchor::CenterLeft||document.anchor==Anchor::CenterRight){

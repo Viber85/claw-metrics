@@ -62,3 +62,13 @@ with tempfile.TemporaryDirectory() as directory:
     layout['root']['children']=[container]
     v11=tmp/'v11.layout';v11.write_text(schema.encode_native(layout))
     subprocess.run([str(segment_probe),str(v9),str(v10),str(v11)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+
+    resolution_probe=tmp/'resolution-transport'
+    subprocess.run(['g++','-std=c++14','-Wall','-Wextra','-Werror','-O1','-pthread',
+                    '-fsanitize=address,undefined','-fno-omit-frame-pointer',
+                    '-I',str(ROOT/'experiments/native'),str(ROOT/'tools/resolution_transport_probe.cpp'),'-o',str(resolution_probe)],check=True)
+    layout=schema.load_layout((ROOT/'experiments/modular/two-rows.json').read_text())
+    legacy=tmp/'resolution-legacy.layout';legacy.write_text(schema.encode_native(layout))
+    template=tmp/'resolution-template.layout';template.write_text(schema.encode_native({**layout,'autoScale':True,'referenceWidth':1280,'referenceHeight':800}))
+    off=tmp/'resolution-off.layout';off.write_text(schema.encode_native({**layout,'autoScale':False,'referenceWidth':1280,'referenceHeight':800}))
+    subprocess.run([str(resolution_probe),str(legacy),str(template),str(off)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

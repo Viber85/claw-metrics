@@ -19,12 +19,12 @@ replace('overlay_params.cpp','#define parse_claw_fps_scale(s) parse_unsigned(s)'
  '#define parse_claw_fps_scale(s) parse_unsigned(s)\n'+ '\n'.join(
  '#define parse_claw_outline_'+n+'(s) '+('parse_str(s)' if n=='color' else 'parse_unsigned(s) != 0' if n=='enabled' else 'parse_float(s)') for n in options))
 helper=r'''
-static void ClawDrawOutline(const overlay_params& params) {
+static void ClawDrawOutline(const overlay_params& params,float output_scale=1.f) {
     if(!params.claw_outline_enabled || params.claw_outline_opacity<=0) return;
     const ImVec2 pos=ImGui::GetWindowPos(),size=ImGui::GetWindowSize();
-    if(size.x<3 || size.y<3) return;
-    const float thickness=ImClamp(params.claw_outline_width,1.f,ImMin(6.f,ImMin(size.x,size.y)*.25f));
-    const float inset=thickness*.5f+1.f;
+    if(size.x<3*output_scale || size.y<3*output_scale) return;
+    const float thickness=ImClamp(params.claw_outline_width*output_scale,output_scale,ImMin(6.f*output_scale,ImMin(size.x,size.y)*.25f));
+    const float inset=thickness*.5f+output_scale;
     const unsigned rgb=std::strtoul(params.claw_outline_color.c_str(),nullptr,16);
     ImVec4 color(float((rgb>>16)&255)/255.f,float((rgb>>8)&255)/255.f,float(rgb&255)/255.f,
         ImClamp(params.claw_outline_opacity/100.f*ImGui::GetStyle().Alpha,0.f,1.f));
@@ -36,7 +36,7 @@ static void ClawDrawOutline(const overlay_params& params) {
     draw->PushClipRect(pos,ImVec2(pos.x+size.x,pos.y+size.y),false);
     const int first=draw->VtxBuffer.Size;
     draw->AddRect(ImVec2(pos.x+inset,pos.y+inset),ImVec2(pos.x+size.x-inset,pos.y+size.y-inset),
-        ImGui::ColorConvertFloat4ToU32(color),ImMax(0.f,float(params.round_corners)-inset),
+        ImGui::ColorConvertFloat4ToU32(color),ImMax(0.f,float(params.round_corners)*output_scale-inset),
         ImDrawFlags_RoundCornersAll,thickness);
     draw->PopClipRect();
     if(std::getenv("CLAW_METRICS_VERIFY") && HUDElements.sw_stats->n_frames>30) {
@@ -59,6 +59,6 @@ static void ClawDrawOutline(const overlay_params& params) {
     }
 }
 '''
-replace('overlay.cpp','static void ClawDrawBackground(const overlay_params& params) {',helper+'\nstatic void ClawDrawBackground(const overlay_params& params) {')
+replace('overlay.cpp','static void ClawDrawBackground(const overlay_params& params,float output_scale=1.f) {',helper+'\nstatic void ClawDrawBackground(const overlay_params& params,float output_scale=1.f) {')
 replace('overlay.cpp','       ClawDrawBackground(params);','       ClawDrawBackground(params);\n       ClawDrawOutline(params);')
 print('Installed independently colored/opaque rounded outline inside HUD bounds')

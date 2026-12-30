@@ -7,6 +7,8 @@ import {findSP,findModuleChild,Router} from '@decky/ui';
 import type {Settings} from '../controller';
 import {ModularHud} from './Hud';
 import {previewFontCSS} from './preview-fonts';
+import {logicalResolution} from './resolution';
+import type {Layout} from './model';
 
 type Sample={source:number;identity:string;at:number;readings:Record<string,string>;graphs:Record<string,number[]>};
 type Result={active:boolean;sample?:Sample;settings?:Settings;revision?:string};
@@ -73,6 +75,23 @@ class OverlayBoundary extends Component<{children:ReactNode;failed:()=>void},{fa
  componentDidCatch(){this.props.failed()}
  render(){return this.state.failed?null:this.props.children}
 }
+// Steam UI composition stays at its own viewport resolution even when a
+// game changes internal render size. Observe this actual host, not game or
+// screen dimensions; CSS scales the authored SVG/text as vectors.
+function ResolutionHud({layout,settings,sample,host}:{layout:Layout;settings:Settings;sample:Sample;host:HTMLElement}){
+ const read=()=>({width:host.clientWidth||host.ownerDocument.defaultView?.innerWidth||1920,height:host.clientHeight||host.ownerDocument.defaultView?.innerHeight||1200});
+ const [viewport,setViewport]=useState(read);
+ useEffect(()=>{
+  const update=()=>{const v=read();setViewport(old=>old.width===v.width&&old.height===v.height?old:v)};
+  update();const win=host.ownerDocument.defaultView;win?.addEventListener('resize',update);
+  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update);observer?.observe(host);
+  return ()=>{observer?.disconnect();win?.removeEventListener('resize',update)};
+ },[host]);
+ const logical=logicalResolution(layout,viewport);
+ return <div data-resolution-scale={logical.scale} style={{position:'absolute',top:0,left:0,width:logical.width,height:logical.height,transform:'scale('+logical.scale+')',transformOrigin:'top left'}}>
+   <ModularHud layout={layout} settings={settings} data={{liveReadings:sample.readings,liveGraphs:sample.graphs}} selected="" onSelect={()=>{}} editing={false}/>
+ </div>;
+}
 export function AdvancedOverlay(){
  const [frame,setFrame]=useState<{sample:Sample;settings:Settings;host:HTMLElement;hook:CompositionHook|null}|null>(null);
  const mounted=useRef<number|null>(null),compositionReady=useRef(false),focus=useRef<number|null>(null),failed=useRef(false);
@@ -124,5 +143,5 @@ export function AdvancedOverlay(){
   return ()=>{stopped=true;clearTimeout(timer);request++;release();try{subscription?.unregister?.()}catch{}};
  },[]);
  if(!frame)return null;
- return createPortal(<OverlayBoundary failed={()=>{failed.current=true;compositionReady.current=false;mounted.current=null}}>{frame.hook&&<CompositionRequest hook={frame.hook} ready={()=>{compositionReady.current=true}}/>}<style>{previewFontCSS}{'#claw-metrics-advanced .modular-hud{width:max-content}#claw-metrics-advanced .hud-node{white-space:nowrap;min-width:0;box-sizing:border-box}'}</style><ModularHud layout={frame.settings.modular_layout} settings={frame.settings} data={{liveReadings:frame.sample.readings,liveGraphs:frame.sample.graphs}} selected="" onSelect={()=>{}} editing={false}/></OverlayBoundary>,frame.host);
+ return createPortal(<OverlayBoundary failed={()=>{failed.current=true;compositionReady.current=false;mounted.current=null}}>{frame.hook&&<CompositionRequest hook={frame.hook} ready={()=>{compositionReady.current=true}}/>}<style>{previewFontCSS}{'#claw-metrics-advanced .modular-hud{width:max-content}#claw-metrics-advanced .hud-node{white-space:nowrap;min-width:0;box-sizing:border-box}'}</style><ResolutionHud layout={frame.settings.modular_layout!} settings={frame.settings} sample={frame.sample} host={frame.host}/></OverlayBoundary>,frame.host);
 }

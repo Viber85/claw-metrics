@@ -1,5 +1,5 @@
 """Compare actual browser preview rectangles with real ImGui and production slots."""
-import argparse,copy,hashlib,json,pathlib,re,shutil,subprocess,tempfile,urllib.request
+import argparse,copy,hashlib,json,pathlib,re,shutil,subprocess,tempfile,urllib.request,os
 from check_modular_imgui import HASHES,ROOT,TEXT,raster,schema
 
 
@@ -235,6 +235,50 @@ console.log(JSON.stringify(resizeElement(doc,doc.root.id,{x:2,y:2})));"""
             subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),'18','1','mixed',str(selected_dir)],check=True)
             cases.append(dict(layout=doc,size=18,units=True,weight='regular',boxes=json.loads(target.with_suffix('.json').read_text())['boxes']))
             raster(target.with_suffix('.json'))
+            # Render the exact new built-in designs, not mock coordinates.
+            # Importing controller is unnecessary for this geometry test;
+            # only its default background object is substituted.
+            template_js="""import {build} from 'esbuild';
+const b=await build({entryPoints:['src/modular/templates.ts'],bundle:true,format:'esm',write:false,platform:'node',plugins:[{name:'background-only',setup(b){b.onResolve({filter:/controller$/},()=>({path:'controller',namespace:'background-only'}));b.onLoad({filter:/.*/,namespace:'background-only'},()=>({contents:'export const defaultBackground={mode:"solid",color:"161820",stops:[],outline_enabled:false};'}));}}]});
+const {builtInTemplates}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+console.log(JSON.stringify(builtInTemplates.map(t=>({name:t.name,id:t.id,...t.create()}))));"""
+            templates=json.loads(subprocess.check_output(['node','--input-type=module','-e',template_js],text=True,cwd=ROOT))
+            assert [t['name'] for t in templates]==['Signal Strip','Precision Column','Pulse']
+            # The battery label was not present in the prior parity cases.
+            snapshot.write_text(snapshot.read_text()+'battery.label\tBATT\tBATT\n')
+            for template in templates:
+                doc=template['layout'];appearance=template['appearance']
+                transport.write_text(schema.encode_native(doc))
+                target=output/('template-'+template['id'])
+                subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),str(appearance['fontsize']),'0','mixed',str(selected_dir)],check=True,env={**os.environ,'CLAW_PROBE_GRAPH_STYLE':'2' if appearance['graph_style']=='bars' else '0'})
+                boxes=json.loads(target.with_suffix('.json').read_text())['boxes']
+                root=doc['root'];root_box=boxes[root['id']]
+                assert root_box[0]>=0 and root_box[1]>=0 and root_box[0]+root_box[2]<=1280 and root_box[1]+root_box[3]<=800,(template['name'],root_box)
+                if template['id']!='precision-column':
+                    assert root['axis']=='row' and root_box[3]<65,(template['name'],root_box)
+                    def all_rows(n):return n['kind']=='metric' or n['axis']=='row' and all(all_rows(c) for c in n['children'])
+                    assert all_rows(root),'Horizontal template must have no stacked secondary rows'
+                else:
+                    assert root['axis']=='column' and root_box[2]<270,(template['name'],root_box)
+                cases.append(dict(layout=doc,size=appearance['fontsize'],units=False,weight=appearance['font_weight'],family=appearance['font_family'],italic=appearance['font_italic'],boxes=boxes))
+                raster(target.with_suffix('.json'))
+                # Compare the real native scaled geometry and actual browser
+                # transform at different aspect ratios. Keep the saved author
+                # document unmodified, including its paired reference size.
+                for w,h,enabled in ((1920,1200,True),(1920,1080,True),(800,600,True),(1920,1200,False)):
+                    if template['id'] not in ('signal-strip','precision-column'):continue
+                    scaled_doc=copy.deepcopy(doc);scaled_doc['autoScale']=enabled
+                    transport.write_text(schema.encode_native(scaled_doc))
+                    destination=output/f"template-{template['id']}-{w}x{h}-{'auto' if enabled else 'fixed'}"
+                    subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(destination),str(appearance['fontsize']),'0','mixed',str(selected_dir)],check=True,env={**os.environ,'CLAW_PROBE_RESOLUTION':f'{w} {h}','CLAW_PROBE_GRAPH_STYLE':'2' if appearance['graph_style']=='bars' else '0'})
+                    scaled_boxes=json.loads(destination.with_suffix('.json').read_text())['boxes']
+                    scale=min(w/1280,h/800) if enabled else 1
+                    for k,box in boxes.items():
+                        assert max(abs(a-b*scale) for a,b in zip(scaled_boxes[k],box))<.003,(template['id'],w,h,k,scaled_boxes[k],box,scale)
+                    if enabled:
+                        scaled_root=scaled_boxes[root['id']]
+                        assert scaled_root[0]+scaled_root[2]<=w and scaled_root[1]+scaled_root[3]<=h
+                    cases.append(dict(layout=scaled_doc,size=appearance['fontsize'],units=False,weight=appearance['font_weight'],family=appearance['font_family'],italic=appearance['font_italic'],boxes=scaled_boxes,viewport=dict(width=w,height=h)))
         else:
             print('Selected font pack absent; legacy parity only.',flush=True)
         manifest=output/'cases.json';manifest.write_text(json.dumps(cases))

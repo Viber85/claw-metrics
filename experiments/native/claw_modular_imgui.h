@@ -43,7 +43,7 @@ struct Frame {
     Result geometry;
     Size screen;
     size_t root=0;
-    float font_size=24;
+    float font_size=24,output_scale=1;
     ImU32 graph_color=IM_COL32(48,229,160,255);
     ImU32 separator_color=IM_COL32(240,242,245,255);
     int graph_style=0;
@@ -183,11 +183,31 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
     });
     return frame;
 }
+// Scale the already-validated/measured frame, not the persisted document.
+ // No authored coordinate or graphical size limit applies to this transient
+ // physical frame. The uniform factor also preserves aspect/anchor offsets.
+inline void scale_frame(Frame& frame,float factor,Size physical){
+    frame.screen=physical;frame.output_scale=factor;
+    if(factor==1.f)return;
+    frame.font_size*=factor;
+    for(auto& box:frame.geometry.boxes){box.x*=factor;box.y*=factor;box.w*=factor;box.h*=factor;}
+    for(auto& n:frame.nodes){
+        n.free_x*=factor;n.free_y*=factor;n.width*=factor;n.height*=factor;
+        n.gap*=factor;n.padding*=factor;n.min_width*=factor;
+        n.overlay_padding_x*=factor;n.overlay_padding_y*=factor;
+        if(n.padding_left>=0)n.padding_left*=factor;
+        if(n.padding_right>=0)n.padding_right*=factor;
+        if(n.padding_top>=0)n.padding_top*=factor;
+        if(n.padding_bottom>=0)n.padding_bottom*=factor;
+        n.indicator.thickness*=factor;n.indicator.segment_gap*=factor;
+    }
+    for(auto& style:frame.styles){style.rounding*=factor;style.outline_width*=factor;}
+}
 inline float text_offset(Align alignment,float available) {
     return alignment==Align::End?available:alignment==Align::Center?available/2:0;
 }
-inline void paint_plug(ImDrawList* draw,ImVec2 top,float size,ImU32 color){
-    const float stroke=std::max(1.f,size*.07f);
+inline void paint_plug(ImDrawList* draw,ImVec2 top,float size,ImU32 color,float output_scale=1){
+    const float stroke=std::max(output_scale,size*.07f);
     auto p=[&](float x,float y){return ImVec2(top.x+x*size,top.y+y*size);};
     draw->AddLine(p(.25f,.08f),p(.25f,.35f),color,stroke);
     draw->AddLine(p(.55f,.08f),p(.55f,.35f),color,stroke);
@@ -197,11 +217,11 @@ inline void paint_plug(ImDrawList* draw,ImVec2 top,float size,ImU32 color){
 }
 // Device-pixel polyline rendering shares the exact SVG coordinates. 24-unit
 // viewBox meets (never stretches) rectangular icon boxes.
-inline void paint_metric_icon(ImDrawList* draw,const IconShape& icon,ImVec2 top,Size box,ImU32 color){
+inline void paint_metric_icon(ImDrawList* draw,const IconShape& icon,ImVec2 top,Size box,ImU32 color,float output_scale=1){
     const float size=std::min(box.w,box.h),ratio=size/24.f;
     if(size<=0)return;
     const ImVec2 origin(top.x+(box.w-size)*.5f,top.y+(box.h-size)*.5f);
-    const float stroke=std::max(.65f,ratio*1.7f);
+    const float stroke=std::max(.65f*output_scale,ratio*1.7f);
     for(const auto& path:icon.paths){
         if(path.size()<2||path.size()>32)continue;
         std::array<ImVec2,32> points{};
@@ -258,7 +278,7 @@ inline ImU32 indicator_alpha(ImU32 color,float opacity){
 }
 // Render only bounded vector primitives. Geometry matches the SVG path and
 // independently resizes its pixel box without stretching curved gauges.
-inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,const std::map<std::string,Text>& readings,ImVec2 origin,Size box){
+inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,const std::map<std::string,Text>& readings,ImVec2 origin,Size box,float output_scale=1){
     const auto& config=n.indicator;
     const auto source=indicator_source(n.token);
     const auto found=readings.find(source);
@@ -325,7 +345,7 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
         arc(1,track);arc(fraction,fill);
     }
     if(!valid){
-        const float half=std::max(2.f,std::min(w*.35f,12.f)),distance=half*.25f,stroke=std::max(1.f,std::min(3.f,h*.15f));
+        const float half=std::max(2.f*output_scale,std::min(w*.35f,12.f*output_scale)),distance=half*.25f,stroke=std::max(output_scale,std::min(3.f*output_scale,h*.15f));
         draw->AddLine(p(w/2-half,h/2),p(w/2-distance,h/2),base,stroke);
         draw->AddLine(p(w/2+distance,h/2),p(w/2+half,h/2),base,stroke);
     }
@@ -371,7 +391,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
         }return;}
         if(is_indicator(n.token)){
             paint_indicator(draw,n,style,frame.readings,ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
-                {box.w-horizontal_insets(n),box.h-vertical_insets(n)});
+                {box.w-horizontal_insets(n),box.h-vertical_insets(n)},frame.output_scale);
             return;
         }
         if(const auto* icon=find_icon(n.token)){
@@ -379,7 +399,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
             const ImU32 inherited=std::string(icon->reading)=="graph"?frame.graph_color:reading!=frame.readings.end()?reading->second.color:IM_COL32(240,242,245,255);
             const auto ink=style.text?style.text:inherited;const int first=draw->VtxBuffer.Size;
             paint_metric_icon(draw,*icon,ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
-                {box.w-horizontal_insets(n),box.h-vertical_insets(n)},ink);
+                {box.w-horizontal_insets(n),box.h-vertical_insets(n)},ink,frame.output_scale);
             if(std::getenv("CLAW_METRICS_VERIFY")&&ImGui::GetFrameCount()%60==0){
                 bool rgb_ok=true;for(int j=first;j<draw->VtxBuffer.Size;++j)rgb_ok&=(draw->VtxBuffer[j].col&0xffffff)==(ink&0xffffff);
                 std::fprintf(stderr,"CLAW_METRIC_ICON token=%s color=%08x vertices=%d rgb_ok=%d\n",n.token.c_str(),ink,draw->VtxBuffer.Size-first,rgb_ok?1:0);
@@ -397,7 +417,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
         if(n.token=="graph.framegen"){
             claw_framegen::paint_graph(draw, ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
                 ImVec2(box.w-horizontal_insets(n),box.h-vertical_insets(n)),frame.framegen,
-                style.text?style.text:frame.graph_color,IM_COL32(112,177,255,255));
+                style.text?style.text:frame.graph_color,IM_COL32(112,177,255,255),frame.output_scale);
         }else if(n.token=="graph"){
             if(frame.graph.size()<2)return;
             const auto graph_color=style.text?style.text:frame.graph_color;
@@ -423,7 +443,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
             draw->PushClipRect(ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),ImVec2(hi.x-inset_right(n),hi.y-inset_bottom(n)),true);
             auto alpha=[&](unsigned value){return (graph_color&~IM_COL32_A_MASK)|(ImU32(value*int((graph_color>>IM_COL32_A_SHIFT)&255)/255)<<IM_COL32_A_SHIFT);};
             if(frame.graph_style==2){
-                const float bar=std::max(1.f,width/samples.size()*.72f);
+                const float bar=std::max(frame.output_scale,width/samples.size()*.72f);
                 for(const auto& p:points)draw->AddRectFilled(ImVec2(p.x,p.y),ImVec2(std::min(p.x+bar,hi.x-inset_right(n)),baseline),graph_color);
             }else{
                 if(frame.graph_style==1||frame.graph_style==3||frame.graph_style==5){
@@ -435,9 +455,9 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
                 if(frame.graph_style==5){
                     auto layer=points;float average=layer.front().y;
                     for(auto& p:layer){average=.85f*average+.15f*p.y;p.y=average;}
-                    draw->AddPolyline(layer.data(),int(layer.size()),alpha(110),0,1.f);
+                    draw->AddPolyline(layer.data(),int(layer.size()),alpha(110),0,frame.output_scale);
                 }
-                draw->AddPolyline(points.data(),int(points.size()),graph_color,0,1.5f);
+                draw->AddPolyline(points.data(),int(points.size()),graph_color,0,1.5f*frame.output_scale);
             }
             draw->PopClipRect();
             if(std::getenv("CLAW_METRICS_VERIFY")&&ImGui::GetFrameCount()%60==0){
@@ -457,7 +477,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
             const float prefix=prefix_width(text,size);
             const float baseline=lo.y+inset_top(n)+(frame.unit_superscript?size*.18f:0);
             if(text.plugged){
-                paint_plug(draw,ImVec2(lo.x+inset_left(n)+offset,baseline),size,color);
+                paint_plug(draw,ImVec2(lo.x+inset_left(n)+offset,baseline),size,color,frame.output_scale);
                 return;
             }
             const int prefix_first=draw->VtxBuffer.Size;

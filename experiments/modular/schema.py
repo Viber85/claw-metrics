@@ -125,7 +125,17 @@ def validate_layout(value):
     root = visit(value.get('root'), 0)
     if root['kind'] != 'group':
         raise ValueError('Root must be a group')
-    return {'schema': 'claw-modular-layout', 'version': 1, 'anchor': value['anchor'],
+    resolution = {}
+    if 'autoScale' in value:
+        if type(value['autoScale']) is not bool: raise ValueError('Invalid auto scale flag')
+        resolution['autoScale'] = value['autoScale']
+    if ('referenceWidth' in value) != ('referenceHeight' in value): raise ValueError('Incomplete design resolution')
+    for key, minimum in (('referenceWidth', 320), ('referenceHeight', 200)):
+        if key in value:
+            dimension = number(value[key], minimum, 32768)
+            if int(dimension) != dimension: raise ValueError('Invalid design resolution')
+            resolution[key] = int(dimension)
+    return {'schema': 'claw-modular-layout', 'version': 1, 'anchor': value['anchor'], **resolution,
             **{key:number(value[key],0,160) for key in ('paddingX', 'paddingY', *PADDING_SIDES) if key in value},
             'x': number(value.get('x'), 0, 2000), 'y': number(value.get('y'), -2000 if value['anchor'].startswith('center-') else 0, 2000), 'root': root}
 
@@ -154,13 +164,15 @@ def encode_native(value):
         return format(value, '.17g')
     indicators = any(n['token'] in INDICATOR_TOKENS for n, _ in nodes)
     segmented = any(n['token'] in INDICATOR_TOKENS and n['indicator']['shape'] in SEGMENTED_SHAPES for n, _ in nodes)
-    mixed_style = any('fontStyle' in n for n, _ in nodes)
+    resolution = any(k in layout for k in ('autoScale','referenceWidth','referenceHeight'))
+    mixed_style = resolution or any('fontStyle' in n for n, _ in nodes)
     mixed = mixed_style or any('fontFamily' in n for n, _ in nodes)
     skewed = mixed or any(n.get('backgroundSkew', 0) != 0 for n, _ in nodes)
     free = skewed or indicators or any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
     extended = free or any(key in layout for key in PADDING_SIDES) or any(
         any(key in node for key in (*PADDING_SIDES, 'minWidth')) for node, _ in nodes)
-    lines = ['CLAW_MODULAR_V13' if mixed_style else 'CLAW_MODULAR_V12' if mixed else 'CLAW_MODULAR_V11' if skewed else 'CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    lines = ['CLAW_MODULAR_V14' if resolution else 'CLAW_MODULAR_V13' if mixed_style else 'CLAW_MODULAR_V12' if mixed else 'CLAW_MODULAR_V11' if skewed else 'CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    if resolution: lines.append(' '.join((str(int(layout.get('autoScale',True))),str(layout.get('referenceWidth',1920)),str(layout.get('referenceHeight',1200)))))
     for index, (n, children) in enumerate(nodes):
         fields = [n['id'].encode().hex() or '-', n['token'], str(int(n['kind'] == 'group')),
                   str(int(n['visible'])), str(int(n['axis'] == 'column')),

@@ -1,3 +1,4 @@
+import {builtInTemplates} from './templates';
 import { designName } from './design-name';
 import { themeCSS } from '../ui-theme';
 import {
@@ -651,6 +652,8 @@ export function Studio(p: StudioProps) {
       case 'position':
         return (
           <>
+            <CompactToggle label="Auto scale to resolution" checked={layout.autoScale!==false} onChange={autoScale=>{p.commit({...layout,autoScale});fitMode(true)}}/>
+            <small>{layout.autoScale!==false?'Design resolution · '+p.screenSize.width+' × '+p.screenSize.height:'Pixel-perfect · no automatic scaling'}</small>
             <small className="cm-label">Anchor</small>
             <Focusable flow-children="column" className="cm-anchor-layout">
               <Focusable flow-children="column" className="cm-anchor-grid" aria-label="Overlay anchor">
@@ -909,23 +912,7 @@ export function Studio(p: StudioProps) {
                       <DialogButton onClick={() => load({ ...layout, anchor:'top-left',x:0,y:0, root: group('Overlay', [],{free:true}) },undefined,undefined,true)}>
                         Blank overlay
                       </DialogButton>
-                      <DialogButton
-                        onClick={() =>
-                          load(compactLayout(), {
-                            fontsize: 24,
-                            font_weight: 'bold',
-                            opacity: 87,
-                            rounding: 14,
-                          },undefined,true)
-                        }
-                      >
-                        Compact vertical
-                      </DialogButton>
-                      {['horizontal', 'vertical', 'two-rows', 'graph-focus'].map((key, i) => (
-                        <DialogButton key={key} onClick={() => load(preset(key, s),undefined,undefined,true)}>
-                          {['Horizontal', 'Vertical', 'Two rows', 'Graph focus'][i]}
-                        </DialogButton>
-                      ))}
+                      {builtInTemplates.map(template=><DialogButton key={template.id} onClick={()=>{const {layout,appearance}=template.create();load(layout,appearance,undefined,true)}}>{template.name}</DialogButton>)}
 
                     </>
                   ) : panel === 'library' ? (

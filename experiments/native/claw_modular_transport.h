@@ -20,6 +20,8 @@ struct Document {
     std::vector<Appearance> appearance;
     Anchor anchor=Anchor::TopLeft;
     float x=0,y=0;
+    bool auto_scale=true;
+    Size reference{1920,1200};
 };
 inline bool valid_color(const std::string& value){
     if(value=="-")return true;
@@ -45,13 +47,19 @@ inline Document decode(const std::string& bytes){
     std::istringstream input(bytes);input.imbue(std::locale::classic());
     std::string magic;int anchor=0,count=0;Document doc;
     const std::string prefix="CLAW_MODULAR_V";
-    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||(magic!=prefix+"13"&&magic!=prefix+"12"&&magic!=prefix+"11"&&magic!=prefix+"10"&&(magic.size()!=prefix.size()+1||magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'))||
+    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||(magic!=prefix+"14"&&magic!=prefix+"13"&&magic!=prefix+"12"&&magic!=prefix+"11"&&magic!=prefix+"10"&&(magic.size()!=prefix.size()+1||magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'))||
        anchor<0||anchor>7||count<1||count>96)
         throw std::invalid_argument("Invalid transport header");
-    const int version=magic==prefix+"13"?13:magic==prefix+"12"?12:magic==prefix+"11"?11:magic==prefix+"10"?10:magic.back()-'0';
+    const int version=magic==prefix+"14"?14:magic==prefix+"13"?13:magic==prefix+"12"?12:magic==prefix+"11"?11:magic==prefix+"10"?10:magic.back()-'0';
     doc.anchor=static_cast<Anchor>(anchor);doc.nodes.resize(count);doc.appearance.resize(count);
     if(version>=3&&!(input>>doc.nodes[0].overlay_padding_x>>doc.nodes[0].overlay_padding_y))
         throw std::invalid_argument("Invalid overlay padding");
+    if(version>=14){
+        int enabled=0,width=0,height=0;
+        if(!(input>>enabled>>width>>height)||enabled<0||enabled>1||width<320||width>32768||height<200||height>32768)
+            throw std::invalid_argument("Invalid design resolution");
+        doc.auto_scale=enabled!=0;doc.reference={float(width),float(height)};
+    }
     const std::string tokens=" fps.label fps.value fps.ms fps.average fps.low1 fps.game fps.generated fps.output cpu.label cpu.load cpu.temp cpu.clock cpu.power gpu.label gpu.load gpu.temp gpu.clock gpu.power gpu.junction gpu.fan gpu.voltage ram.label ram.value ram.game ram.swap vram.label vram.value vram.temp vram.clock battery.label battery.value battery.time battery.power time.value tdp.value tdp.label tdp.reading graph graph.framegen separator ";
     for(int i=0;i<count;++i){
         auto& n=doc.nodes[i];auto& style=doc.appearance[i];std::string id;int group,visible,axis,align,self_align=0,outline,children;

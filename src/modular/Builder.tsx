@@ -26,7 +26,8 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
  const [layout,L]=useState(()=>validate(splitLegacyTdp(initial))),[selected,S]=useState(initial.root.id),[token,T]=useState('fps.average'),[past,P]=useState<Layout[]>([]),[future,F]=useState<Layout[]>([]),[error,E]=useState('');
  const stage=useRef<HTMLDivElement>(null),[zoom,Z]=useState(Workspace?1:.5);
  const [previewViewport,PV]=useState({width:760,height:100}),[overlaySize,OS]=useState({width:0,height:0});
- const [screenSize,SScreen]=useState(()=>resolvePreviewScreen(typeof window!=='undefined'?window:null));
+ const [deviceScreenSize,SScreen]=useState(()=>resolvePreviewScreen(typeof window!=='undefined'?window:null));
+ const screenSize=Workspace&&layout.autoScale!==false?{width:layout.referenceWidth??1920,height:layout.referenceHeight??1200}:deviceScreenSize;
  const [structureOpen,SO]=useState(true),[collapsed,C]=useState<Set<string>>(()=>new Set(flatten(splitLegacyTdp(initial).root).filter(n=>n.kind==='group'&&n.id!==initial.root.id).map(n=>n.id)));
  const [appearance,A]=useState<BuilderAppearance>(()=>({rounding:settings.rounding??10,opacity:settings.opacity??80,graph_style:settings.graph_style??'line',unit_superscript:settings.unit_superscript??false}));
  const [appearancePast,AP]=useState<BuilderAppearance[]>([]),[appearanceFuture,AF]=useState<BuilderAppearance[]>([]);

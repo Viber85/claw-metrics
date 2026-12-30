@@ -174,19 +174,21 @@ bool ClawTryModular() {
     }
     try {
         const auto size=ImGui::GetIO().DisplaySize;
+        const float output_scale=claw_modular::resolution_scale({size.x,size.y},active->reference,active->auto_scale);
         const ImU32 root_fill=styles[0].fill;styles[0].fill=0;
         int base_family=1;
         const char* families[]={"","barlow","anybody","georama","archivo","tomorrow","victormono","quantico","baijamjuree","sciencegothic"};
         for(int i=2;i<=9;++i)if(p.font_file.find(std::string("ClawFont-")+families[i]+"-")!=std::string::npos){base_family=i;break;}
         const bool base_italic=base_family!=1&&p.font_file.find("-italic-")!=std::string::npos;
-        auto frame=claw_modular::prepare(active->nodes,styles,readings,graph,0,{size.x,size.y},active->anchor,active->x,active->y,p.font_size*p.font_scale,p.claw_unit_superscript,{nullptr,claw_metric_light,claw_metric_regular,claw_metric_semibold,claw_bold_fps_font},p.font_file.find("ClawFont-")!=std::string::npos,claw_metric_families,p.font_file==p.claw_light_font_file?1:p.font_file==p.claw_semibold_font_file?3:p.font_file==p.claw_bold_font_file?4:2,base_family,base_italic);
+        auto frame=claw_modular::prepare(active->nodes,styles,readings,graph,0,{size.x/output_scale,size.y/output_scale},active->anchor,active->x,active->y,p.font_size*p.font_scale,p.claw_unit_superscript,{nullptr,claw_metric_light,claw_metric_regular,claw_metric_semibold,claw_bold_fps_font},p.font_file.find("ClawFont-")!=std::string::npos,claw_metric_families,p.font_file==p.claw_light_font_file?1:p.font_file==p.claw_semibold_font_file?3:p.font_file==p.claw_bold_font_file?4:2,base_family,base_italic);
+        claw_modular::scale_frame(frame,output_scale,{size.x,size.y});
         frame.graph_style=int(p.claw_graph_style);
         frame.framegen=framegen;
         const auto& box=frame.geometry.boxes[0];
         if(!box.visible||box.w<=0||box.h<=0)return true;
         // A free root is a transparent canvas by default, not one large HUD panel.
         if(!active->nodes[0].free||!active->appearance[0].background.empty())
-            ClawModularBackground(ImVec4(box.x,box.y,box.w,box.h),p,!active->appearance[0].background.empty(),root_fill,active->appearance[0].outline||active->nodes[0].free);
+            ClawModularBackground(ImVec4(box.x,box.y,box.w,box.h),p,!active->appearance[0].background.empty(),root_fill,active->appearance[0].outline||active->nodes[0].free,output_scale);
         frame.graph_color=ImGui::ColorConvertFloat4ToU32(HUDElements.colors.frametime);
         const unsigned separator_rgb=p.horizontal_separator_color;
         frame.separator_color=IM_COL32((separator_rgb>>16)&255,(separator_rgb>>8)&255,separator_rgb&255,255);
@@ -208,7 +210,7 @@ bool ClawTryModular() {
             static std::string previous;
             const auto key=active->nodes[0].id;
             const auto signature=key+std::to_string(p.claw_graph_style)+std::to_string(p.claw_background_mode)+std::to_string(p.claw_unit_superscript)+std::to_string(int(active->anchor));
-            if(data.n_frames>100&&(previous!=signature||data.n_frames%60==0)){previous=signature;std::fprintf(stderr,"CLAW_MODULAR nodes=%zu root=%s fps=%s vertices=%d outside=%d frame=%llu width=%.1f height=%.1f screen=%.0fx%.0f style=%u background=%u units=%u anchor=%d x=%.1f y=%.1f\n",active->nodes.size(),key.c_str(),readings["fps.value"].value.c_str(),draw->VtxBuffer.Size-before,frame.geometry.outside?1:0,static_cast<unsigned long long>(data.n_frames),frame.geometry.boxes[0].w,frame.geometry.boxes[0].h,size.x,size.y,unsigned(p.claw_graph_style),unsigned(p.claw_background_mode),unsigned(p.claw_unit_superscript),int(active->anchor),box.x,box.y);}
+            if(data.n_frames>100&&(previous!=signature||data.n_frames%60==0)){previous=signature;std::fprintf(stderr,"CLAW_MODULAR nodes=%zu root=%s fps=%s vertices=%d outside=%d frame=%llu width=%.1f height=%.1f screen=%.0fx%.0f style=%u background=%u units=%u anchor=%d x=%.1f y=%.1f scale=%.4f\n",active->nodes.size(),key.c_str(),readings["fps.value"].value.c_str(),draw->VtxBuffer.Size-before,frame.geometry.outside?1:0,static_cast<unsigned long long>(data.n_frames),frame.geometry.boxes[0].w,frame.geometry.boxes[0].h,size.x,size.y,unsigned(p.claw_graph_style),unsigned(p.claw_background_mode),unsigned(p.claw_unit_superscript),int(active->anchor),box.x,box.y,output_scale);}
         }
         return true;
     }catch(const std::exception&){return false;} // Legacy HUD remains the fallback.

@@ -22,14 +22,14 @@ replace('overlay_params.cpp','#define parse_claw_fps_scale(s) parse_unsigned(s)'
  '#define parse_claw_background_'+n+'(s) '+('parse_str(s)' if n=='stops' else 'parse_unsigned(s)' if n=='mode' else 'parse_float(s)') for n in options))
 replace('overlay.cpp','#include <algorithm>','#include <algorithm>\n#include "claw_background.h"')
 helper=r'''
-static void ClawDrawBackground(const overlay_params& params) {
+static void ClawDrawBackground(const overlay_params& params,float output_scale=1.f) {
     if(params.claw_background_mode==0 || params.background_alpha<=0) return;
     const ImVec2 origin=ImGui::GetWindowPos(), size=ImGui::GetWindowSize();
     const float w=size.x,h=size.y;
     if(w<1 || h<1) return;
     static ClawBackgroundRamp ramp;
     ramp.configure(params.claw_background_stops);
-    const float r=ImClamp(float(params.round_corners),0.f,ImMin(w,h)*.5f);
+    const float r=ImClamp(float(params.round_corners)*output_scale,0.f,ImMin(w,h)*.5f);
     std::vector<float> rows;
     for(int i=0;i<=96;++i) rows.push_back(h*float(i)/96.f);
     for(int i=0;i<=16;++i) { rows.push_back(r*float(i)/16.f); rows.push_back(h-r*float(i)/16.f); }

@@ -76,10 +76,10 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         await settle();await click('Switch to Free Layout');await settle();checkPosition();
         const canvas=q('.claw-builder-game-screen'),host=q('.modular-hud > .hud-group-node');
         const cr=canvas.getBoundingClientRect(),hr=host.getBoundingClientRect();
-        const expected=innerWidth+' × '+innerHeight;
+        const expected='1920 × 1200';
         if(q('.cm-preview-head small').textContent!==expected)throw Error('Unexpected virtual screen size: '+q('.cm-preview-head small').textContent);
         if(cr.width<180||cr.height<100)throw Error('Collapsed canvas '+cr.width+'x'+cr.height);
-        if(Math.abs(cr.width/cr.height-innerWidth/innerHeight)>.02)throw Error('Incorrect canvas aspect ratio');
+        if(Math.abs(cr.width/cr.height-1920/1200)>.02)throw Error('Incorrect canvas aspect ratio');
         const readings=[...host.querySelectorAll('.hud-metric')];
         if(readings.length<8)throw Error('Missing readings');
         for(const node of readings){
@@ -185,7 +185,16 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Save new style');
     await click('B Back');
     await click('New');
-    await click('Horizontal');
+    for(const name of ['Signal Strip','Precision Column','Pulse','Blank overlay'])assert.ok(find(name),'Missing template '+name);
+    for(const name of ['Horizontal','Vertical','Two rows','Graph focus','Compact vertical'])assert.ok(!find(name),'Obsolete template '+name);
+    await click('Signal Strip');
+    assert.equal(q('.cm-title').textContent,'Signal Strip');
+    await click('Overlay');
+    assert.equal(q('.cm-preview-head small').textContent,'1280 × 800');
+    await click('Auto scale to resolution');
+    assert.equal(q('.cm-preview-head small').textContent,'1920 × 1200');
+    await click('Auto scale to resolution');
+    assert.equal(q('.cm-preview-head small').textContent,'1280 × 800');
     await click('My overlays');
     await click('Style 1');
     assert.equal(window.applied, undefined);

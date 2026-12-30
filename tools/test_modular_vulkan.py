@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory() as directory:
             if stop.wait(2):return
             atomic(transport,schema.encode_native(free));settings(24,'line','radial')
             if stop.wait(2):return
-            docs['graph-focus'].update(anchor='center-right',x=42,y=-17)
+            docs['graph-focus'].update(anchor='center-right',x=42,y=-17,autoScale=False,referenceWidth=1280,referenceHeight=800)
             atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'line','radial',document=docs['graph-focus'])
         except Exception as error:errors.append(error)
     worker=threading.Thread(target=transitions);worker.start()
@@ -134,12 +134,16 @@ with tempfile.TemporaryDirectory() as directory:
         assert re.search(r'CLAW_METRIC_INDICATOR token=indicator.fps.value valid=1 fraction=[0-9.]+ color=ffffff00 vertices=[1-9]\d+ shape='+str(shape),log),f'Native segmented indicator {shape} not painted with real FPS'
     assert any(k=='free-test-root' for _,k,_,_,_,_ in matches),('V8 Free Layout did not render',matches)
     assert matches[-1][1]==second,('Did not re-enable modular rendering',matches)
-    positions=re.findall(r'CLAW_MODULAR .*? width=([\d.]+) height=([\d.]+) screen=([\d.]+)x([\d.]+).*? anchor=([67]) x=([\d.-]+) y=([\d.-]+)',log)
+    positions=re.findall(r'CLAW_MODULAR .*? width=([\d.]+) height=([\d.]+) screen=([\d.]+)x([\d.]+).*? anchor=([67]) x=([\d.-]+) y=([\d.-]+) scale=([\d.]+)',log)
     assert {int(p[4]) for p in positions}=={6,7},('Both center edges were not drawn',positions)
-    for w,h,sw,sh,anchor,x,y in positions:
-        w,h,sw,sh,x,y=map(float,(w,h,sw,sh,x,y))
-        assert abs(y+h/2-sh/2+(12 if anchor=='6' else 17))<.3,('Not centered after layout/font changes',positions)
-        assert abs(x-(16 if anchor=='6' else sw-w-42))<.3,('Wrong edge margin',positions)
+    for w,h,sw,sh,anchor,x,y,reported_scale in positions:
+        w,h,sw,sh,x,y,reported_scale=map(float,(w,h,sw,sh,x,y,reported_scale))
+        # Center-left is a legacy authored layout and defaults to automatic
+        # 1920×1200 scaling. Center-right explicitly switches V14 auto OFF.
+        scale=min(sw/1920,sh/1200) if anchor=='6' else 1
+        assert abs(reported_scale-scale)<.0001,('Wrong live resolution scale',positions)
+        assert abs(y+h/2-sh/2+(12 if anchor=='6' else 17)*scale)<.3,('Not centered after layout/font changes',positions)
+        assert abs(x-(16*scale if anchor=='6' else sw-w-42*scale))<.3,('Wrong edge margin',positions)
     assert len({p[1] for p in positions if p[4]=='6'})>1,'Center anchor did not survive a height/font change'
     assert 'CLAW_EXTRA mode=0' in log,'Legacy fallback was not exercised'
     styles={int(x) for x in re.findall(r'CLAW_MODULAR .*? style=(\d+)',log)}
