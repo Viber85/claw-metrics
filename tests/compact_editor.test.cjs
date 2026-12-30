@@ -21,6 +21,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
   try{
    for(let i=0;i<80&&q('.modular-hud > .hud-group-node')?.dataset.free!=='true';i++)await settle();
    await document.fonts.ready;await settle();
+   if(window.parent!==window)check(innerWidth===1142&&innerHeight===714,'Unexpected CSS viewport '+innerWidth+' × '+innerHeight);
    const findNode=id=>q('[data-node-id="'+id+'"]');
    const findDoc=(n,id)=>n.id===id?n:n.children.map(c=>findDoc(c,id)).find(Boolean);
    check(q('.modular-hud > .hud-group-node')?.dataset.free==='true','New preset did not default to Free');
@@ -37,7 +38,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    check(entries.length>=3,'Missing flat controls');
    for(const row of entries){const h=row.getBoundingClientRect().height;check(h>0&&h<=48,'Oversized compact field '+h+' '+row.textContent)}
    const visible=entries.filter(row=>row.getBoundingClientRect().bottom<=q('.cm-scroll').getBoundingClientRect().bottom+.5);
-   check(visible.length>=3,'Too few compact controls visible: '+visible.length);
+   check(visible.length>=4,'Too few compact controls visible: '+visible.length+' at '+innerWidth+'×'+innerHeight+'; inspector '+Math.round(q('.cm-scroll').getBoundingClientRect().height));
    await click('Element X (px) increase');await click('Apply layout');
    check(findDoc(window.applied.root,window.ids.frame).freeX===before.freeX+1,'Stepper did not increment X');
    await click('Element Y (px) exact value');
@@ -53,12 +54,18 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-compact-'));const html=path.join(dir,'editor.html');
- fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
+ fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}})</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
  if(process.argv[2]==='--emit'){console.log(html);return}
  if(process.env.CLAW_ICONS_FIXTURE){fs.copyFileSync(html,process.env.CLAW_ICONS_FIXTURE)}
  try{
   const browser=process.argv[2];assert.ok(browser,'Pass actual Chromium executable');
-  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1142,714','--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+  // --window-size is Chrome's outer window, not a CSS viewport. On the CI
+  // runner browser chrome consumes height. Use a fixed-size embedded editor
+  // just like Steam's CEF frame, and test the exact 1142×714 viewport.
+  const wrapper=path.join(dir,'frame.html');
+  fs.appendFileSync(html,'<script>const reportResult=setInterval(()=>{if(document.body.dataset.result){window.parent.postMessage(document.body.dataset.result,"*");clearInterval(reportResult)}},30)</script>');
+  fs.writeFileSync(wrapper,'<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0;width:1142px;height:714px}</style><iframe src="editor.html"></iframe><script>addEventListener("message",e=>{if(e.source===document.querySelector("iframe").contentWindow&&typeof e.data==="string"&&/^(PASS|FAIL) /.test(e.data))document.body.dataset.result=e.data})</script>');
+  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1400,1000','--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+wrapper],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
   const result=dom.match(/data-result="([^"]+)"/)?.[1];assert.ok(result?.startsWith('PASS'),result||'Compact editor browser test did not finish');console.log(result);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(err=>{console.error(err);process.exit(1)});
