@@ -47,7 +47,9 @@ with tempfile.TemporaryDirectory() as directory:
 
     stress=copy.deepcopy(docs['two-rows']);stress['root'].update(id='stress-root',axis='column',children=[])
     metric=copy.deepcopy(docs['two-rows']['root']['children'][1]['children'][1]['children'][-1])
-    for row in range(4):
+    # Retain the >65,535 vertex stress path even when default resolution
+    # scaling reduces stroke tessellation on a 1280×720 render surface.
+    for row in range(6):
         group=copy.deepcopy(stress['root']);group.update(id=f'stress-row-{row}',axis='row',padding=2,gap=4,children=[])
         for column in range(8):
             child=copy.deepcopy(metric);child.update(id=f'stress-graph-{row}-{column}',width=80,height=32)
