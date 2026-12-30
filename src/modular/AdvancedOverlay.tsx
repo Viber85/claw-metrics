@@ -87,7 +87,9 @@ function ResolutionHud({layout,settings,sample,host}:{layout:Layout;settings:Set
   const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update);observer?.observe(host);
   return ()=>{observer?.disconnect();win?.removeEventListener('resize',update)};
  },[host]);
- // Read the current composition surface on each telemetry frame as well.\n // A hidden or throttled CEF surface may defer ResizeObserver notifications.\n const logical=logicalResolution(layout,read());
+ // Read the current composition surface on each telemetry frame as well.
+ // A hidden or throttled CEF surface may defer ResizeObserver notifications.
+ const logical=logicalResolution(layout,read());
  return <div data-resolution-scale={logical.scale} style={{position:'absolute',top:0,left:0,width:logical.width,height:logical.height,transform:'scale('+logical.scale+')',transformOrigin:'top left'}}>
    <ModularHud layout={layout} settings={settings} data={{liveReadings:sample.readings,liveGraphs:sample.graphs}} selected="" onSelect={()=>{}} editing={false}/>
  </div>;
