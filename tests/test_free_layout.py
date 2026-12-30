@@ -38,3 +38,17 @@ class FreeLayoutTests(unittest.TestCase):
         self.assertTrue(claw_modular.encode_native(actual).startswith('CLAW_MODULAR_V8\n'))
         d['root']['scale']=301
         with self.assertRaises(ValueError):claw_modular.validate_layout(d)
+
+    def test_position_lock_is_persisted_without_renderer_change(self):
+        d=copy.deepcopy(self.layout)
+        d['root']['free']=True
+        d['root']['children'][0].update(freeX=22,freeY=91)
+        before=claw_modular.encode_native(claw_modular.validate_layout(d))
+        d['root']['children'][0]['positionLocked']=True
+        result=claw_modular.validate_layout(d)
+        self.assertTrue(result['root']['children'][0]['positionLocked'])
+        self.assertEqual(main.normalize({'modular_layout':result})['modular_layout'],result)
+        self.assertEqual(claw_modular.load_layout(json.dumps(result)),result)
+        self.assertEqual(claw_modular.encode_native(result),before)
+        d['root']['children'][0]['positionLocked']='true'
+        with self.assertRaises(ValueError):claw_modular.validate_layout(d)

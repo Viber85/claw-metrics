@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.7 ZIP
+name: Build Claw Metrics v0.4.8 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.7-fullscreen-editor
+  group: claw-metrics-v0.4.8-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -62,7 +62,7 @@ jobs:
       - name: Audit the redesigned Overlay Studio
         run: |
           scratch="$(mktemp -d)"
-          cp src/modular/Studio.tsx src/modular/CompactControls.tsx "$scratch/"
+          cp src/modular/Studio.tsx src/modular/CompactControls.tsx src/modular/ResizeEditor.tsx "$scratch/"
           python3 -c 'from pathlib import Path; print(Path("src/modular/studio-css.ts").read_text().split(chr(96), 2)[1])' > "$scratch/studio.css"
           npx -y unslop-mcp@2.1.2 audit "$scratch" --fail-under 95
       - name: Test frontend style persistence and responsive slider contract
@@ -162,7 +162,7 @@ jobs:
           def section(text):
               return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0]
           try:
-              source_same = subprocess.run(['git','diff','--quiet',base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps']).returncode == 0
+              source_same = subprocess.run(['git','diff','--quiet',base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps',':(exclude)experiments/modular/schema.py']).returncode == 0
               recipe_same = section(subprocess.check_output(['git','show',base+':'+recipe],text=True)) == section(pathlib.Path(recipe).read_text())
               reuse = source_same and recipe_same
           except (subprocess.CalledProcessError,IndexError):
@@ -401,7 +401,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.7.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.8.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -420,30 +420,30 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.7', package['version']
+              assert package['version'] == '0.4.8', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.7
-          path: ClawMetrics-v0.4.7.zip
+          name: ClawMetrics-v0.4.8
+          path: ClawMetrics-v0.4.8.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          The compact inspector uses flat rows and Decky context menus instead of large Quick Access item wrappers. Numeric values have one-step plus/minus controls, with an exact-value editor and slider on demand. The size of editor controls responds to the actual game-mode CSS viewport; the preview and actions remain fixed. Structured alignment controls are hidden where they do not apply.
+          Touch transforms now use a fixed-size Move handle and Scale handle instead of eight tiny handles. Select a metric or group first; dragging only its handles transforms it, and pointer capture prevents changing the target during a gesture. Scale can resize independently or proportionally. Explicit X/Y, width and height controls support hold-to-repeat, including bounded values and cancellation.
 
-          New presets and blank designs default to Free Layout. Existing structured saved designs remain compatible and can be converted explicitly. Mixed Free layouts use measured positions in the draft to make visible nested groups independently editable; nothing is saved until Apply or Save style.
+          Grid and Snap are independent controls on the preview footer. The grid aligns with the active group's content origin; exact inputs and controller nudges remain unsnapped. Elements can be position/size locked, and those locks are saved with the layout; parent groups can still be moved with locked children. The lock is editor metadata only and does not change the renderer transport.
 
-          Existing icons, gauges, undo/redo, and post-update restart confirmation remain in place. The redesigned scope passed the Linear Precision design audit and real Chromium preview tests; physical handheld validation remains to be done.
+          All existing renderer features, layout compatibility and post-update restart confirmation remain. Browser and automated packaging tests are required; physical handheld validation remains to be done.
           EOF
-          gh release create v0.4.7 ClawMetrics-v0.4.7.zip \
+          gh release create v0.4.8 ClawMetrics-v0.4.8.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.7 – Compact Free Layout editor" \
+            --title "Claw Metrics v0.4.8 – Touch transforms & precision" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.7.zip ClawMetrics-v0.2.4-test.137.zip
-          gh release create v0.2.4-test.137 ClawMetrics-v0.2.4-test.137.zip \
+          cp ClawMetrics-v0.4.8.zip ClawMetrics-v0.2.4-test.138.zip
+          gh release create v0.2.4-test.138 ClawMetrics-v0.2.4-test.138.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.7 – Update from older test builds" \
+            --title "Claw Metrics v0.4.8 – Update from older test builds" \
             --notes-file release-notes.txt

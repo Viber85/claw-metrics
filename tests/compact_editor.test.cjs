@@ -41,6 +41,17 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    check(visible.length>=4,'Too few compact controls visible: '+visible.length+' at '+innerWidth+'×'+innerHeight+'; inspector '+Math.round(q('.cm-scroll').getBoundingClientRect().height));
    await click('Element X (px) increase');await click('Apply layout');
    check(findDoc(window.applied.root,window.ids.frame).freeX===before.freeX+1,'Stepper did not increment X');
+   const xp=buttons().find(b=>b.getAttribute('aria-label')==='Element X (px) increase');
+   const fire=(target,type)=>target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:19,button:0,pointerType:'touch'}));
+   const delay=ms=>new Promise(r=>setTimeout(r,ms));
+   fire(xp,'pointerdown');await delay(650);fire(xp,'pointerup');xp.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));await settle();
+   const readX=()=>Number(buttons().find(b=>b.getAttribute('aria-label')==='Element X (px) exact value').textContent);
+   const held=readX();check(held>=before.freeX+3,'Long press did not repeat: '+held);await delay(300);check(readX()===held,'Repeat did not stop on release');
+   const minus=buttons().find(b=>b.getAttribute('aria-label')==='Element X (px) decrease');
+   fire(minus,'pointerdown');await delay(500);fire(minus,'pointercancel');await settle();
+   const cancelled=readX();check(cancelled<held,'Long minus did not repeat');await delay(300);check(readX()===cancelled,'Repeat did not stop on cancel');
+   fire(xp,'pointerdown');await delay(45);fire(xp,'pointerup');xp.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));await settle();check(readX()===cancelled+1,'Short tap counted twice or failed');
+
    await click('Element Y (px) exact value');
    const el=[...document.querySelectorAll('input')].find(e=>e.getAttribute('aria-label')==='Element Y (px) exact value');
    check(el,'Missing precise field');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'132');el.dispatchEvent(new Event('input',{bubbles:true}));await settle();
@@ -50,7 +61,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    check(findDoc(window.applied.root,window.ids.frame).freeY===before.freeY,'Undo did not restore offset');
    await click('New');await click('Blank overlay');await settle();await click('Apply layout');
    check(window.applied.root.free&&window.applied.root.children.length===0,'Blank overlay not Free by default');
-   document.body.dataset.result='PASS Free default including nested groups; compact rows; X step & Y exact; undo; blank template';
+   document.body.dataset.result='PASS Free defaults, compact rows, single press, hold +/−, release/cancel, Y exact, undo';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-compact-'));const html=path.join(dir,'editor.html');

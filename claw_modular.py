@@ -55,6 +55,11 @@ def validate_layout(value):
             out[key] = number(v.get(key, 0) if key == 'padding' and v['kind'] == 'group' else v.get(key), low, high)
         # Legacy scalar padding remains readable; explicit X/Y padding defaults to zero.
         out['padding'] = 0
+        if 'positionLocked' in v:
+            if type(v['positionLocked']) is not bool:
+                raise ValueError('Invalid position lock')
+            if v['positionLocked']:
+                out['positionLocked'] = True
         if 'free' in v:
             if v['kind'] != 'group' or type(v['free']) is not bool:
                 raise ValueError('Invalid free layout group')

@@ -84,7 +84,7 @@ export const studioCSS=`
 .cm-preview[data-free-root="true"][data-scene="Light"] .claw-builder-game-screen{background:var(--studio-canvas-light)}
 .cm-preview[data-free-root="true"][data-scene="Grid"] .claw-builder-game-screen{background:repeating-conic-gradient(var(--studio-grid-dark) 0 25%,var(--studio-grid-light) 0 50%) 0 0/24px 24px}
 .cm-studio .modular-hud{width:max-content}.cm-studio .hud-node{white-space:nowrap;cursor:pointer}
-.cm-studio .hud-group-node[data-free="true"] > .hud-node{touch-action:none;cursor:grab}
+.cm-studio .hud-group-node[data-free="true"] > .hud-node{touch-action:pan-x pan-y;cursor:pointer}
 .cm-guide{position:absolute;pointer-events:none;background:var(--focus);z-index:5}
 .cm-guide-x{top:0;bottom:0;width:1px}.cm-guide-y{left:0;right:0;height:1px}
 .cm-free-coords{font-size:12px;color:var(--muted)}
@@ -149,16 +149,13 @@ export const studioCSS=`
 
 /* Transform chrome lives in editor pixels, not in the saved HUD or zoom. */
 .cm-resize-selection{position:absolute;z-index:6;pointer-events:none;outline:1px solid var(--focus);outline-offset:0}
-.cm-resize-handle{position:absolute;width:32px;height:32px;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);display:grid;place-items:center}
-.cm-resize-handle:after{content:'';display:block;width:9px;height:9px;background:var(--ink);border:1px solid var(--bg);border-radius:2px;box-shadow:0 0 0 1px var(--focus)}
-.cm-resize-nw{left:min(0px,calc(50% - 34px));top:min(0px,calc(50% - 34px));cursor:nwse-resize}
-.cm-resize-ne{left:max(100%,calc(50% + 34px));top:min(0px,calc(50% - 34px));cursor:nesw-resize}
-.cm-resize-sw{left:min(0px,calc(50% - 34px));top:max(100%,calc(50% + 34px));cursor:nesw-resize}
-.cm-resize-se{left:max(100%,calc(50% + 34px));top:max(100%,calc(50% + 34px));cursor:nwse-resize}
-.cm-resize-n{left:50%;top:min(0px,calc(50% - 34px));cursor:ns-resize}
-.cm-resize-s{left:50%;top:max(100%,calc(50% + 34px));cursor:ns-resize}
-.cm-resize-w{left:min(0px,calc(50% - 34px));top:50%;cursor:ew-resize}
-.cm-resize-e{left:max(100%,calc(50% + 34px));top:50%;cursor:ew-resize}
+.cm-transform-handle{position:absolute;width:44px;height:44px;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);display:grid;place-items:center;background:var(--accent);border:1px solid var(--focus);border-radius:8px;color:white;box-sizing:border-box}
+.cm-transform-handle svg{width:24px;height:24px;stroke-width:1.9;pointer-events:none}
+.cm-move-handle{cursor:grab}.cm-move-handle:active{cursor:grabbing}.cm-resize-handle{cursor:nwse-resize}
+.cm-repeat-host{display:flex;flex:none;touch-action:manipulation}.cm-repeat-button{touch-action:manipulation}
+.cm-editor-grid{position:absolute;inset:0;pointer-events:none;z-index:3;background-image:linear-gradient(to right,rgba(160,177,200,.10) 1px,transparent 1px),linear-gradient(to bottom,rgba(160,177,200,.10) 1px,transparent 1px),linear-gradient(to right,rgba(160,177,200,.24) 1px,transparent 1px),linear-gradient(to bottom,rgba(160,177,200,.24) 1px,transparent 1px)}
+.cm-studio .cm-preview-foot .cm-grid-toggle[aria-pressed=true]{color:var(--ink)!important;background:var(--control)!important;border-color:var(--focus)!important}
+.cm-locked-label{position:absolute;left:0;top:-28px;display:flex;align-items:center;gap:4px;padding:4px 8px;background:var(--raised);border:1px solid var(--studio-border);border-radius:4px;color:var(--ink);font-size:12px;white-space:nowrap}.cm-locked-label svg{width:12px;height:12px}
 .cm-resize-size{position:absolute;top:calc(100% + 24px);left:0;padding:2px 6px;border-radius:3px;background:var(--raised);color:var(--ink);font:600 11px/1.4 sans-serif;white-space:nowrap;pointer-events:none}
 .cm-transform{display:flex;flex-direction:column;gap:.55em}
 .cm-transform input{width:7em}

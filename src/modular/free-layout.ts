@@ -57,7 +57,7 @@ export function convertMeasuredFree(l:Layout,boxes:Record<string,Box>,includeRoo
  return next;
 }
 export function placeFree(l:Layout,id:string,x:number,y:number):Layout{
- const p=parent(l.root,id);if(!p?.free)return l;
+ const p=parent(l.root,id);if(!p?.free||find(l.root,id)?.positionLocked)return l;
  const next=structuredClone(l),n=find(next.root,id)!;
  n.freeX=bounded(x);n.freeY=bounded(y);return next;
 }

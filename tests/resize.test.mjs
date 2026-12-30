@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const b=await build({stdin:{contents:"export * from './src/modular/model';export * from './src/modular/resize';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false});
-const {group,metric,find,validate,resizeElement,anchorResize,handleFactors,dimensionFactors,snapResize}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const {group,metric,find,validate,resizeElement,anchorResize,handleFactors,dimensionFactors,snapResize,touchHandlePositions}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 const fps=metric('fps.value',{scale:100,minWidth:20,paddingX:2,freeX:10,freeY:20}),graph=metric('graph',{width:100,height:32,freeX:10,freeY:60}),line=metric('separator',{axis:'column',width:60,height:2,freeX:120,freeY:10});
 const nested=group('Nested',[fps,graph,line],{free:true,gap:12,paddingX:4,paddingY:6,freeX:50,freeY:40});
 const root=group('Overlay',[nested],{free:true});
@@ -34,3 +34,18 @@ d=anchorResize(resizeElement(doc,nested.id,{x:1.25,y:1.25},boxes),doc,nested.id,
 assert.deepEqual([f(d,nested.id).freeX,f(d,nested.id).freeY],[15,15]);
 const huge=resizeElement(doc,nested.id,{x:99,y:99},boxes);assert.equal(f(huge,nested.id).scale,300);assert.equal(f(huge,graph.id).width,300);validate(huge);
 console.log('PASS resize dimensions, group scale and free geometry, aspect ratio, snap, anchoring, bounds and persistence');
+
+// The two touch controls always fit and never overlap in a handheld viewport.
+for(const zoom of [.1,.5,1,1.8,3])for(const x of [-10,0,100,680,700])for(const y of [-10,0,100,350,380]){
+ const p=touchHandlePositions({x,y,width:25*zoom,height:16*zoom},{width:712,height:400});
+ for(const h of Object.values(p)){assert.ok(h.x>=22&&h.x<=690&&h.y>=22&&h.y<=378)}
+ assert.ok(Math.abs(p.move.x-p.scale.x)>=48||Math.abs(p.move.y-p.scale.y)>=48);
+}
+const freeSnap=snapResize({x:10,y:10,width:100,height:50},'se',7,5,[],4,false,{x:2,y:1});
+assert.deepEqual([freeSnap.guideX,freeSnap.guideY],[114,65]);
+assert.deepEqual([freeSnap.dx,freeSnap.dy],[4,5]);
+console.log('PASS touch handle placement and independent grid-resize snapping');
+
+const locked=structuredClone(doc);f(locked,graph.id).positionLocked=true;
+assert.equal(resizeElement(locked,graph.id,{x:2,y:2},boxes),locked);
+assert.equal(f(resizeElement(locked,nested.id,{x:2,y:2},boxes),graph.id).positionLocked,true);

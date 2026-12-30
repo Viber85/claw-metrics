@@ -14,9 +14,9 @@ import {
   FiChevronRight,
   FiPlus,
   FiMinus,
-  FiLayers, FiEdit2, FiSliders, FiMoreHorizontal,
+  FiLayers, FiEdit2, FiSliders, FiMoreHorizontal, FiGrid, FiCrosshair, FiLock,
 } from 'react-icons/fi';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   GamepadButton,
   DialogButton,
@@ -205,11 +205,28 @@ export function Studio(p: StudioProps) {
   const [dragDoc,setDragDoc]=useState<Layout|null>(null);
   const [guides,setGuides]=useState<{x?:number;y?:number}>({});
   const [snap,setSnap]=useState(true);
+  const [grid,setGrid]=useState(false);
+  const [gridOrigin,setGridOrigin]=useState({x:0,y:0});
+  const suppressCanvasClick=useRef(false);
   type Drag={id:string;pointer:number;sx:number;sy:number;raw:Box;peers:Box[];originX:number;originY:number;zoom:number;next:Layout|null;target:string};
   const drag=useRef<Drag|null>(null);
   const [highlight, focusMetric] = useState('');
   const resize=useResizeEditor({layout,id:inspect?active.id:highlight,zoom:p.zoom,preview:previewRef,enabled:!reorder&&!dragDoc&&!p.saveOpen,snap,commit:p.commit,freezeZoom:()=>fitMode(false)});
   const draft = resize.draft || dragDoc || (reorder && previewOrder ? previewOrder : layout);
+  useLayoutEffect(()=>{
+    const el=previewRef.current;if(!el||!grid)return;
+    const owner=parent(draft.root,inspect?active.id:highlight)||draft.root;
+    const pad=owner.id===draft.root.id?draft:owner;
+    const measure=()=>{const b=readFreeBoxes(el,p.zoom)[owner.id],host=el.getBoundingClientRect();if(!b)return;
+     const origin={x:(b.x+(pad.paddingLeft??pad.paddingX??0))*p.zoom-host.left,y:(b.y+(pad.paddingTop??pad.paddingY??0))*p.zoom-host.top};
+     setGridOrigin(old=>Math.abs(old.x-origin.x)<.25&&Math.abs(old.y-origin.y)<.25?old:origin);
+    };
+    measure();el.addEventListener('scroll',measure,true);
+    const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);ro?.observe(el);
+    return()=>{el.removeEventListener('scroll',measure,true);ro?.disconnect()};
+  },[grid,p.zoom,draft,inspect,active.id,highlight]);
+  const gridStep=8*p.zoom*(p.zoom<.5?Math.ceil(.5/p.zoom):1);
+
   const movePrecise=(id:string,dx:number,dy:number)=>stageOrder(nudgeFree(draft,id,dx,dy));
   const root = draft.root;
   const finishMove = (accept: boolean) => {
@@ -231,6 +248,7 @@ export function Studio(p: StudioProps) {
       finishMove(true);
       return;
     }
+    if(find(layout.root,id)?.positionLocked)return;
     focusMetric(id);
     stageOrder(null);
     grip(id);
@@ -379,13 +397,16 @@ export function Studio(p: StudioProps) {
     p.commit(doc);
   };
   const beginDrag=(event:React.PointerEvent<HTMLDivElement>)=>{
-    if(resize.down(event)||resize.active||reorder||p.saveOpen||event.button!==0||drag.current)return;
-    const target=(event.target as Element).closest<HTMLElement>('.hud-node[data-node-id]');
-    if(!target)return;
-    const targetId=target.dataset.nodeId!;
-    let n=find(layout.root,targetId),owner=n&&parent(layout.root,n.id);
-    while(n&&owner&&!owner.free){n=owner;owner=parent(layout.root,n.id)}
-    if(!n||!owner?.free)return;
+    if(drag.current||resize.isActive()){event.preventDefault();event.stopPropagation();return}
+    suppressCanvasClick.current=false;
+    if(resize.down(event)){suppressCanvasClick.current=true;return}
+    if(reorder||p.saveOpen||event.button!==0)return;
+    const target=(event.target as Element).closest<HTMLElement>('[data-move-handle]');
+    if(!target)return; // body tap only selects; a drag here can pan the preview
+    const targetId=target.dataset.moveHandle!;
+    const n=find(layout.root,targetId),owner=n&&parent(layout.root,n.id);
+    if(!n||n.positionLocked||!owner?.free)return;
+    suppressCanvasClick.current=true;
     const boxes=readFreeBoxes(previewRef.current,p.zoom), box=boxes[n.id],host=boxes[owner.id];
     if(!box||!host)return;
     const pad=owner.id===layout.root.id?layout:owner;
@@ -414,7 +435,7 @@ export function Studio(p: StudioProps) {
     const d=drag.current;if(!d||event.pointerId!==d.pointer)return;
     drag.current=null;setDragDoc(null);setGuides({});
     if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
-    if(accept){if(d.next)p.commit(d.next);else reveal(d.target)}
+    if(accept&&d.next)p.commit(d.next)
     event.preventDefault();event.stopPropagation();
   };
   const shift = (n: Node, delta: number) => {
@@ -464,6 +485,7 @@ export function Studio(p: StudioProps) {
           }}
         >
           <DialogButton
+            disabled={!!n.positionLocked}
             aria-label={'Reorder ' + n.name}
             aria-pressed={reorder === n.id}
             onClick={() => toggleMove(n.id)}
@@ -472,7 +494,7 @@ export function Studio(p: StudioProps) {
           </DialogButton>
           <DialogButton className="cm-name" data-layer-id={n.id} onClick={() => (reorder ? finishMove(true) : reveal(n.id))}>
             {n.kind==='metric'&&isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color="currentColor"/>:<Icon />}
-            <span>{n.name}</span>
+            <span>{n.name}</span>{n.positionLocked&&<FiLock aria-label="Locked"/>}
           </DialogButton>
           <DialogButton
             aria-label={(n.visible ? 'Hide ' : 'Show ') + n.name}
@@ -765,9 +787,13 @@ export function Studio(p: StudioProps) {
                       {p.dataFields}
                       {active.token.endsWith('.label')&&active.kind==='metric'&&<CompactText label="Display label" value={s.custom_labels[active.token.split('.')[0]]||''} maxLength={24} onChange={value=>look({custom_labels:{...s.custom_labels,[active.token.split('.')[0]]:value.replace(/[=,]/g,'')}})}/>}
                     </>:<>
-                      {active.kind==='group'&&<DialogButton onClick={add}>Add to group</DialogButton>}
-                      {p.elementFields}
-                      {p.spacingFields}
+                      {p.owner&&<CompactToggle label="Lock position & size" checked={!!active.positionLocked} onChange={positionLocked=>stamp(active,{positionLocked})}/>}
+                      {active.positionLocked?<small>Locked. This element still moves with its parent group.</small>:<>
+                       {active.kind==='group'&&<DialogButton onClick={add}>Add to group</DialogButton>}
+                       {p.elementFields}
+                       {resize.preciseFields}
+                       {p.spacingFields}
+                      </>}
                       {p.owner&&<DialogButton onClick={()=>reveal(p.owner!.id)}>Parent · {p.owner.name}</DialogButton>}
                     </>
                   ) : panel === 'new' ? (
@@ -849,7 +875,7 @@ export function Studio(p: StudioProps) {
           </div>
           {!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-panel-actions">
             {screenTab==='Elements'?<><DialogButton className="cm-primary" disabled={tabBlocked} onClick={add}><FiPlus/>Add element</DialogButton></>:
-             screenTab==='Edit'?<><DialogButton disabled={tabBlocked||!active.visible} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>{p.actionFields&&<DialogButton aria-pressed={more} onClick={()=>setMore(!more)}><FiMoreHorizontal/>{more?'Done':'More'}</DialogButton>}</>:
+             screenTab==='Edit'?<><DialogButton disabled={tabBlocked||!active.visible||!!active.positionLocked} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>{p.actionFields&&<DialogButton aria-pressed={more} onClick={()=>setMore(!more)}><FiMoreHorizontal/>{more?'Done':'More'}</DialogButton>}</>:
              <DialogButton onClick={()=>{fitMode(true);p.setZoom(fitZoom)}}><FiMaximize/>Fit to screen</DialogButton>}
           </Focusable>}
         </Focusable>
@@ -860,10 +886,10 @@ export function Studio(p: StudioProps) {
             <span className="cm-fill" />
             <DialogButton
               className="cm-scene"
-              aria-label={'Preview background: ' + scenes[backdrop]}
+              aria-label={'Preview background: ' + (scenes[backdrop]==='Grid'?'Checkerboard':scenes[backdrop])}
               onClick={() => changeBackdrop((backdrop + 1) % scenes.length)}
             >
-              {scenes[backdrop]} <FiRotateCw />
+              {scenes[backdrop]==='Grid'?'Checkerboard':scenes[backdrop]} <FiRotateCw />
             </DialogButton>
             <DialogButton aria-label="Zoom out" disabled={resize.active || p.zoom <= 0.1} onClick={() => zoom(-0.1)}>
               <FiMinus />
@@ -876,6 +902,7 @@ export function Studio(p: StudioProps) {
           <div
             className="cm-preview"
             ref={previewRef}
+            onClickCapture={e=>{if(suppressCanvasClick.current&&e.detail>0){suppressCanvasClick.current=false;e.preventDefault();e.stopPropagation()}}}
             onPointerDownCapture={beginDrag}
             onPointerMoveCapture={dragMove}
             onPointerUpCapture={e=>endDrag(e,true)}
@@ -886,6 +913,7 @@ export function Studio(p: StudioProps) {
             style={{ backgroundImage: backdrop === 0 && !draft.root.free ? 'url(' + scene + ')' : undefined, '--cm-game-bg': backdrop===0?'url('+scene+')':undefined } as React.CSSProperties}
           >
             {p.preview(resize.active?resize.id:drag.current?.id || reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
+            {grid&&draft.root.free&&<span className="cm-editor-grid" aria-hidden="true" style={{backgroundSize:[gridStep,gridStep,gridStep*4,gridStep*4].map(v=>v+'px '+v+'px').join(','),backgroundPosition:Array.from({length:4},()=>gridOrigin.x+'px '+gridOrigin.y+'px').join(',')}}/>}
             {resize.chrome}
             {resize.guides.x!==undefined&&<span className="cm-guide cm-guide-x" style={{left:resize.guides.x}}/>}
             {resize.guides.y!==undefined&&<span className="cm-guide cm-guide-y" style={{top:resize.guides.y}}/>}
@@ -899,6 +927,8 @@ export function Studio(p: StudioProps) {
             <DialogButton disabled={!p.canRedo || !!reorder || resize.active} onClick={p.redo}>
               <FiRotateCw /> Redo
             </DialogButton>
+            {draft.root.free&&<><DialogButton className="cm-grid-toggle" aria-label="Show grid" aria-pressed={grid} onClick={()=>setGrid(v=>!v)}><FiGrid/> Grid</DialogButton>
+            <DialogButton className="cm-grid-toggle" aria-label="Toggle snap" aria-pressed={snap} onClick={()=>setSnap(v=>!v)}><FiCrosshair/> Snap</DialogButton></>}
             <DialogButton
               disabled={resize.active}
               onClick={() => {

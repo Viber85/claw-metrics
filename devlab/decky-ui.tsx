@@ -1,5 +1,6 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
+export const GamepadButton={OK:1,CANCEL:2,SECONDARY:3,OPTIONS:4,BUMPER_LEFT:5,BUMPER_RIGHT:6,DIR_UP:9,DIR_DOWN:10,DIR_LEFT:11,DIR_RIGHT:12};
 export const DialogButton=({children,...p}:any)=><button {...p}>{children}</button>;
 export const Focusable=({children,'flow-children':flow,onGamepadDirection,onCancelButton,onOKButton,...p}:any)=><div {...p}>{children}</div>;
 export const TextField=({label,value,onChange,...p}:any)=><label className="web-field">{label}<input value={value} onChange={onChange} {...p}/></label>;

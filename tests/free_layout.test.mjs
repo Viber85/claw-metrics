@@ -42,3 +42,14 @@ assert.ok(!deep.root.free&&!deep.root.children[0].free);
 assert.equal(convertMeasuredFree(deep,{},true),deep);
 assert.deepEqual(validate(migrated),validate(JSON.parse(JSON.stringify(migrated))));
 console.log('PASS measured Free conversion for nested groups, anchors, fitted graph and old layouts.');
+
+const locked=structuredClone(migrated);locked.root.children[0].children[0].positionLocked=true;
+assert.equal(validate(locked).root.children[0].children[0].positionLocked,true);
+assert.equal(placeFree(locked,loadNode.id,210,310),locked);
+assert.equal(nudgeFree(locked,loadNode.id,1,1),locked);
+assert.equal(move(locked,loadNode.id,locked.root.id),locked);
+const moved=placeFree(locked,nested.id,210,310);
+assert.equal(moved.root.children[0].freeX,210);
+assert.equal(moved.root.children[0].children[0].positionLocked,true);
+assert.equal(moved.root.children[0].children[0].freeX,locked.root.children[0].children[0].freeX);
+console.log('PASS locked children resist direct movement yet follow parent groups');

@@ -6,6 +6,14 @@ import type {Box} from './free-layout';
 
 export type Handle='nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w';
 export const handles:Handle[]=['nw','n','ne','e','se','s','sw','w'];
+// Placement in screen pixels. Keep controls within the preview even at the edge.
+export function touchHandlePositions(box:Box,viewport:{width:number;height:number}){
+ const clamp=(x:number,y:number)=>({x:Math.max(22,Math.min(viewport.width-22,x)),y:Math.max(22,Math.min(viewport.height-22,y))});
+ const move=clamp(box.x,box.y-30),preferred=clamp(box.x+box.width,box.y+box.height+30);
+ const apart=(a:{x:number;y:number})=>Math.abs(a.x-move.x)>=48||Math.abs(a.y-move.y)>=48;
+ const scale=[preferred,clamp(box.x+box.width+30,box.y+box.height),clamp(box.x+box.width,box.y-30),clamp(box.x,box.y+box.height+30),clamp(move.x+48,move.y),clamp(move.x-48,move.y),clamp(move.x,move.y+48),clamp(move.x,move.y-48)].find(apart)??preferred;
+ return {move,scale};
+}
 export type Boxes=Record<string,Box>;
 export type ResizeFactors={x:number;y:number};
 const bounded=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(value)));
@@ -35,20 +43,21 @@ export function dimensionFactors(box:Box,width:number|undefined,height:number|un
 }
 // Snap the moving edge, not the original element origin. Use real preview
 // positions, including nested groups, and a screen-space tolerance.
-export function snapResize(box:Box,handle:Handle,dx:number,dy:number,peers:Box[],threshold=6){
+export function snapResize(box:Box,handle:Handle,dx:number,dy:number,peers:Box[],threshold=6,locked=true,gridOrigin?:{x:number;y:number}){
  const edge=(axis:'x'|'y',v:number)=>{
   const dim=axis==='x'?'width':'height';
   let best=threshold+1,guide:number|undefined;
   for(const p of peers)for(const e of [p[axis],p[axis]+p[dim]/2,p[axis]+p[dim]]){
    const d=Math.abs(e-v);if(d<=threshold&&d<best){best=d;guide=e}
   }
+  if(guide===undefined&&gridOrigin){const grid=gridOrigin[axis]+Math.round((v-gridOrigin[axis])/8)*8;if(Math.abs(v-grid)<=threshold)guide=grid}
   return guide;
  };
  const hx=handle.includes('e')?1:handle.includes('w')?-1:0;
  const hy=handle.includes('s')?1:handle.includes('n')?-1:0;
  const ex=box.x+(hx>0?box.width:0),ey=box.y+(hy>0?box.height:0);
  let gx=hx?edge('x',ex+dx):undefined,gy=hy?edge('y',ey+dy):undefined;
- if(hx&&hy){
+ if(hx&&hy&&locked){
   // A locked corner can satisfy only one independent constraint. Prefer
   // the closer edge and project onto the original ratio exactly.
   if(gx!==undefined&&gy!==undefined){if(Math.abs(gx-ex-dx)<=Math.abs(gy-ey-dy))gy=undefined;else gx=undefined}
@@ -59,7 +68,7 @@ export function snapResize(box:Box,handle:Handle,dx:number,dy:number,peers:Box[]
 }
 export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxes:Boxes={}):Layout{
  const original=find(layout.root,id);
- if(!original||!original.visible)return layout;
+ if(!original||!original.visible||original.positionLocked)return layout;
  let x=factor(factors.x),y=factor(factors.y);
  const proportional=nearly(x,y);
  // A font is always uniformly scaled. Keep the existing transport's

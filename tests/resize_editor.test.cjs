@@ -26,7 +26,11 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Readings');
    // Selecting a preview target enters the same real inspector.
    node(graph).click();await settle();
-   check(q('.cm-resize-selection')&&document.querySelectorAll('[data-resize-handle]').length===8,'Missing resize handles');
+   check(q('.cm-resize-selection')&&document.querySelectorAll('[data-resize-handle]').length===1&&document.querySelectorAll('[data-move-handle]').length===1,'Expected precisely two touch handles');
+   const checkToggle=async(label)=>{const b=buttons().find(b=>b.getAttribute('aria-label')===label);check(b,'Missing '+label);b.click();await settle();return b};
+   const g=await checkToggle('Show grid');check(g.getAttribute('aria-pressed')==='true'&&q('.cm-editor-grid'),'Grid did not show');
+   const snap=await checkToggle('Toggle snap');check(snap.getAttribute('aria-pressed')==='false'&&q('.cm-editor-grid'),'Grid and snap not independent');
+   await checkToggle('Show grid');check(!q('.cm-editor-grid'),'Grid did not hide');
    const original=bounds(graph),font0=Number.parseFloat(getComputedStyle(node(fps)).fontSize);
    // Synthetic events cannot obtain a browser pointer capture; stub only
    // capture bookkeeping. Pointer deltas, React handlers, DOM, undo are real.
@@ -34,6 +38,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    preview.setPointerCapture=()=>{captured=true};preview.releasePointerCapture=()=>{captured=false};preview.hasPointerCapture=()=>captured;
    const handle=q('[data-resize-handle="se"]'),hr=handle.getBoundingClientRect(),px=hr.left+hr.width/2,py=hr.top+hr.height/2;
    const fire=(target,type,x,y)=>target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:7,button:0,clientX:x,clientY:y,pointerType:'touch'}));
+   check(hr.width===44&&hr.height===44,'Scale hit target not 44 CSS px');
    fire(handle,'pointerdown',px,py);fire(preview,'pointermove',px+original.width*.5,py+original.height*.5);await settle();
    check(bounds(graph).width>original.width*1.35,'Corner resize did not enlarge graph');
    fire(preview,'pointerup',px+original.width*.5,py+original.height*.5);await settle();
@@ -42,6 +47,23 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Undo');check(Math.abs(bounds(graph).width-original.width)<2,'Undo did not restore pointer resize');
    await click('Redo');check(bounds(graph).width>original.width*1.35,'Redo did not restore resize');
    await click('Undo');
+   // Body touch never moves a metric; only the separate Move handle does.
+   const beforeMove=bounds(graph);
+   fire(node(graph),'pointerdown',beforeMove.x+10,beforeMove.y+10);fire(preview,'pointermove',beforeMove.x+50,beforeMove.y+50);fire(preview,'pointerup',beforeMove.x+50,beforeMove.y+50);await settle();
+   check(Math.abs(bounds(graph).x-beforeMove.x)<2,'Body drag moved a node');
+   const move=q('[data-move-handle]'),mr=move.getBoundingClientRect();check(mr.width===44&&mr.height===44,'Move hit target not 44 CSS px');
+   fire(move,'pointerdown',mr.x+22,mr.y+22);fire(preview,'pointermove',mr.x+62,mr.y+42);await settle();fire(preview,'pointerup',mr.x+62,mr.y+42);await settle();
+   await click('Apply layout');check(get(window.applied.root,graph).freeX>30,'Move handle failed');check(get(window.applied.root,fps).freeX===20,'Wrong node moved');
+   await click('Undo');
+   // Locked child loses both handles, while moving its group is allowed.
+   node(graph).click();await settle();await checkToggle('Lock position & size');
+   check(!q('[data-resize-handle]')&&!q('[data-move-handle]')&&q('.cm-locked-label'),'Locked element still has handles');
+   await click('Apply layout');check(get(window.applied.root,graph).positionLocked===true,'Lock not persisted');
+   node(row).click();await settle();
+   const groupHandle=q('[data-move-handle]'),gr=groupHandle.getBoundingClientRect();
+   fire(groupHandle,'pointerdown',gr.x+22,gr.y+22);fire(preview,'pointermove',gr.x+62,gr.y+42);await settle();fire(preview,'pointerup',gr.x+62,gr.y+42);await settle();
+   await click('Apply layout');check(get(window.applied.root,row).freeX>70,'Parent did not move');check(get(window.applied.root,graph).freeX===30&&get(window.applied.root,graph).positionLocked,'Locked child did not preserve relative position');
+   await click('Undo');node(graph).click();await settle();await checkToggle('Lock position & size');check(q('[data-move-handle]')&&q('[data-resize-handle]'),'Unlock did not restore handles');
    // Group size scales fonts and graph dimensions without CSS scaling the HUD.
    node(row).click();await settle();await click('Scale element · Y');
    setField('Scale from start (%)',150);await click('Set scale');await settle();
@@ -56,7 +78,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    q('.cm-studio').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await settle();
    check(bounds(graph).width>=before.width,'Keyboard resize regressed');
    await click('Cancel');check(Math.abs(bounds(graph).width-before.width)<2,'Cancel committed draft');
-   document.body.dataset.result='PASS eight handles, pointer drag, real group font geometry, persistence, keyboard, undo/redo/cancel';
+   document.body.dataset.result='PASS two 44px handles, grid/snap, body selection, group & lock, pointer resize, real group font geometry, keyboard, undo/redo/cancel';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-resize-'));const html=path.join(dir,'editor.html');
