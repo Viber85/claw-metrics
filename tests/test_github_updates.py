@@ -101,6 +101,25 @@ class UpdateChecks(unittest.TestCase):
         self.assertTrue(newest["asset_url"].startswith("https://github.com/Viber85/claw-metrics/releases/download/"))
         self.assertNotIn("bad.invalid",newest["asset_url"])
 
+    def test_selected_font_package_sizes_and_bounded_update_discovery(self):
+        old = release("v0.4.12")
+        old["assets"][0]["size"] = 25_087_151
+        font_release = release("v0.4.13")
+        font_release["assets"][0]["size"] = 32_478_914
+        fixed = release("v0.4.14")
+        fixed["assets"][0]["size"] = 29_389_001
+        with patch.object(updates, "MAX_ASSET_BYTES", 30 * 1024 * 1024):
+            self.assertEqual(updates.latest_compatible_release([old, font_release])["version"], "0.4.12")
+            self.assertEqual(updates.latest_compatible_release([old, font_release, fixed])["version"], "0.4.14")
+        self.assertEqual(updates.latest_compatible_release([old, font_release])["version"], "0.4.13")
+        boundary = release("v0.4.15")
+        boundary["assets"][0]["size"] = updates.MAX_ASSET_BYTES
+        self.assertEqual(updates.latest_compatible_release([fixed, boundary])["version"], "0.4.14")
+        boundary["assets"][0]["size"] -= 1
+        self.assertEqual(updates.latest_compatible_release([fixed, boundary])["version"], "0.4.15")
+        boundary["assets"][0]["digest"] = ""
+        self.assertEqual(updates.latest_compatible_release([fixed, boundary])["version"], "0.4.14")
+
     def test_expected_github_feed_url_never_depends_on_untrusted_parameters(self):
         self.assertEqual(updates.RELEASES_API,
              "https://api.github.com/repos/Viber85/claw-metrics/releases?per_page=30")

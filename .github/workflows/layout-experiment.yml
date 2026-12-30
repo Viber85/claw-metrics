@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.13 ZIP
+name: Build Claw Metrics v0.4.14 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.13-fullscreen-editor
+  group: claw-metrics-v0.4.14-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -165,7 +165,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, subprocess
-          base = '6457682a0f193c8f6ed9498877521a23e9d737aa'
+          base = 'f446527daeb3897480205917b13e479a48fb29c7'
           recipe = '.github/workflows/layout-experiment.yml'
           def section(text):
               return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0]
@@ -177,7 +177,7 @@ jobs:
               reuse = False
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               print('reuse='+str(reuse).lower(),file=f)
-              print('key='+('claw-native-multilib-Linux--a9015a390bfd643a1d392d7d89b2949489d19772b02d84dfe35ec1b389ce9f2d' if reuse else os.environ['FRESH_KEY']),file=f)
+              print('key='+('claw-native-multilib-Linux--4750f2240428323f52e0f5a8f150c09eb89ea660a1944cd9a2bd8292dda07a90' if reuse else os.environ['FRESH_KEY']),file=f)
           PY
       - name: Restore identical native builds
         id: native-cache
@@ -187,13 +187,13 @@ jobs:
             native64
             native32
           key: ${{ steps.native-key.outputs.key }}
-      - name: Verify identical native cache against published v0.4.6 binaries
+      - name: Verify identical native cache against published v0.4.13 binaries
         if: steps.native-cache.outputs.cache-hit == 'true' && steps.native-key.outputs.reuse == 'true'
         run: |
           sha256sum -c <<'CHECKSUMS'
-          22db01291199ae7e2b8eb5b88bd031698e4aecc8c769a7b7ecf15f7c94adc20d  native32/libMangoHud.so
-          c69c1550fc9e31806ac98d9c4930e78eba10520b5ed1beedc99e794ff4ca58f2  native64/libMangoHud.so
-          b2208924d617fc43c48b09ab62faf01bbaea3ad43a7558912c19e17f4c135ec5  native64/libMangoHud_opengl.so
+          8345d90503ad8ea08f4de33d05fe3a3df70131074cbf81b185d6ab7bebcb0d51  native32/libMangoHud.so
+          16720fea282e4f34591e8de127d5c8224dfb978d9edd66cb0b06a68345b5a781  native64/libMangoHud.so
+          73437ef3c123a4b31fdd5cdc1f3a724bc7ff24b86f97e3b340991134966390b8  native64/libMangoHud_opengl.so
           0a12d7dcc6791516e4c2ecaf65c09466748d1d2910edccd429af9d1f183b7742  native64/libMangoHud_shim.so
           CHECKSUMS
       - name: Build isolated MangoHud 0.8.1 (x86_64 Vulkan and OpenGL)
@@ -398,6 +398,9 @@ jobs:
           cp claw_modular.py artifact/ClawMetrics/py_modules/claw_modular.py
           cp claw_design.py artifact/ClawMetrics/py_modules/claw_design.py
           cp -r dist assets native64 native32 framegen artifact/ClawMetrics/
+          # Sourcemaps are development diagnostics, not required to run the plugin.
+          # Keep the installed ZIP compatible with 30 MiB discovery in older versions.
+          find artifact/ClawMetrics/dist -type f -name '*.map' -delete
           mkdir -p artifact/ClawMetrics/licenses
           cp node_modules/react-icons/LICENSE artifact/ClawMetrics/licenses/react-icons.txt
           cp node_modules/@decky/api/LICENSE artifact/ClawMetrics/licenses/decky-api.txt
@@ -409,7 +412,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.13.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.14.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -439,28 +442,36 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.13', package['version']
-          print(archive,archive.stat().st_size)
+              assert package['version'] == '0.4.14', package['version']
+          assert archive.stat().st_size < 30 * 1024 * 1024, 'ZIP exceeds legacy updater discovery limit'
+          # Run the actual v0.4.13 discovery logic against the built file metadata,
+          # not merely a synthetic hardcoded success.
+          import subprocess, hashlib
+          legacy_updates={}
+          exec(subprocess.check_output(['git','show','f446527daeb3897480205917b13e479a48fb29c7:updates.py'],text=True),legacy_updates)
+          tag='v0.4.14'
+          digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+          metadata={'tag_name':tag,'draft':False,'assets':[{'name':archive.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{archive.name}','digest':'sha256:'+digest,'size':archive.stat().st_size}]}
+          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.14'
+          print(archive,archive.stat().st_size,'legacy updater accepts actual ZIP size and SHA-256')
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.13
-          path: ClawMetrics-v0.4.13.zip
+          name: ClawMetrics-v0.4.14
+          path: ClawMetrics-v0.4.14.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Adds eight user-selected OFL font families: Anybody Condensed, Georama Condensed, Archivo Condensed, Tomorrow, Victor Mono, Quantico, Bai Jamjuree and Science Gothic. Choose Overlay > Typography > Font family (or Colors & Font). Four standard weight selections are retained; Quantico has only Regular and Bold and maps the other selections to real available cuts. True italic is used for seven families; Science Gothic uses its native -10 degree slant axis.
-
-          The selected font and style apply globally; per-element weights remain independent. Offline font assets, portable designs, saved styles, both renderers and existing default Barlow layouts are supported. Only the selected family/style is loaded into the runtime atlas. On-device validation remains outstanding.
+          Hotfix to make the font release discoverable by the in-plugin updater. v0.4.13 exceeded the older 30 MiB asset limit due to a development sourcemap. The installation ZIP omits the sourcemap, retains all eight selected font families and must pass the previous updater's actual discovery logic before publication. Future discovery accepts official SHA-256-verified assets below 64 MiB. No native renderer, font, or layout change.
           EOF
-          gh release create v0.4.13 ClawMetrics-v0.4.13.zip \
+          gh release create v0.4.14 ClawMetrics-v0.4.14.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.13 – Selected typography" \
+            --title "Claw Metrics v0.4.14 – Updater compatibility hotfix" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.13.zip ClawMetrics-v0.2.4-test.143.zip
-          gh release create v0.2.4-test.143 ClawMetrics-v0.2.4-test.143.zip \
+          cp ClawMetrics-v0.4.14.zip ClawMetrics-v0.2.4-test.144.zip
+          gh release create v0.2.4-test.144 ClawMetrics-v0.2.4-test.144.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.13 – Update from older test builds" \
+            --title "Claw Metrics v0.4.14 – Update from older test builds" \
             --notes-file release-notes.txt

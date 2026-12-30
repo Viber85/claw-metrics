@@ -57,6 +57,7 @@ jobs:
           mkdir -p artifact/ClawMetrics/py_modules
           cp diagnostics.py artifact/ClawMetrics/py_modules/diagnostics.py
           cp -r dist assets artifact/ClawMetrics/
+          find artifact/ClawMetrics/dist -type f -name '*.map' -delete
           (cd artifact && zip -r "../ClawMetrics-v${{ steps.version.outputs.number }}.zip" ClawMetrics)
       - name: Validate installation ZIP
         run: |

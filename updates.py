@@ -22,7 +22,7 @@ VERSION_PATTERN = re.compile(
 HISTORICAL_TAG = "0.3.0"
 SHA256_PATTERN = re.compile(r"^sha256:([a-fA-F0-9]{64})$")
 MAX_RESPONSE = 2 * 1024 * 1024
-MAX_ASSET_BYTES = 30 * 1024 * 1024
+MAX_ASSET_BYTES = 64 * 1024 * 1024  # Still bounded; official URL and SHA-256 remain mandatory.
 
 
 def version_number(value):
