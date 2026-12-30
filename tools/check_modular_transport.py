@@ -72,3 +72,17 @@ with tempfile.TemporaryDirectory() as directory:
     template=tmp/'resolution-template.layout';template.write_text(schema.encode_native({**layout,'autoScale':True,'referenceWidth':1280,'referenceHeight':800}))
     off=tmp/'resolution-off.layout';off.write_text(schema.encode_native({**layout,'autoScale':False,'referenceWidth':1280,'referenceHeight':800}))
     subprocess.run([str(resolution_probe),str(legacy),str(template),str(off)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+
+    gradient_probe=tmp/'gradient-transport'
+    subprocess.run(['g++','-std=c++14','-Wall','-Wextra','-Werror','-O1','-pthread',
+                    '-I',str(ROOT/'experiments/native'),str(ROOT/'tools/gradient_transport_probe.cpp'),'-o',str(gradient_probe)],check=True)
+    layout=schema.load_layout((ROOT/'experiments/modular/two-rows.json').read_text())
+    base=deepcopy(layout['root']['children'][0]['children'][0])
+    icon=deepcopy(base);icon.update(id='oriented-icon',token='icon.cpu',width=22,height=22,iconRotation=90,iconFlipX=True)
+    gauge=deepcopy(base);gauge.update(id='gradient-gauge',token='indicator.cpu.load',width=72,height=72,
+        indicator=dict(shape='radial-segments',segmentCount=12,segmentGap=2,min=0,max=100,thickness=8,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[{'value':90,'color':'#FF0000'}],gradient={'colors':['#FF0000','#00FF00','#0000FF'],'reverse':True}))
+    solid=deepcopy(gauge);solid['id']='solid-gauge';del solid['indicator']['gradient']
+    layout.update(autoScale=True,referenceWidth=1280,referenceHeight=800)
+    layout['root']['children']=[icon,gauge,solid]
+    v16=tmp/'v16.layout';v16.write_text(schema.encode_native(layout));assert v16.read_text().startswith('CLAW_MODULAR_V16\n')
+    subprocess.run([str(gradient_probe),str(v16)],check=True)

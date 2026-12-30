@@ -30,7 +30,8 @@ export const indicatorShapes=['horizontal','vertical','ring','semicircle','segme
 export type IndicatorShape=typeof indicatorShapes[number];
 export const isSegmentedIndicator=(shape:IndicatorShape)=>shape==='segmented'||shape==='radial-segments';
 export const DEFAULT_SEGMENT_COUNT=16, DEFAULT_SEGMENT_GAP=2;
-export type IndicatorSettings={shape:IndicatorShape;segmentCount?:number;segmentGap?:number;min:number;max:number;thickness:number;rounded:boolean;fillOpacity:number;trackOpacity:number;trackColor:string;thresholds:{value:number;color:string}[]};
+export type IndicatorGradient={colors:string[];reverse:boolean};
+export type IndicatorSettings={gradient?:IndicatorGradient;shape:IndicatorShape;segmentCount?:number;segmentGap?:number;min:number;max:number;thickness:number;rounded:boolean;fillOpacity:number;trackOpacity:number;trackColor:string;thresholds:{value:number;color:string}[]};
 export function indicatorSettings(token:string):IndicatorSettings {
  const source=indicatorSources[token];
  return {shape:'horizontal',min:source?.min??0,max:source?.max??100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[]};
@@ -40,7 +41,9 @@ export function indicatorDimensions(shape:IndicatorShape):{width:number;height:n
 }
 type Padding={paddingX?:number;paddingY?:number;paddingLeft?:number;paddingRight?:number;paddingTop?:number;paddingBottom?:number};
 export const paddingSides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
-export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;indicator?:IndicatorSettings;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
+export type IconRotation=0|90|180|270;
+export const canTransformIcon=(token:string)=>isIcon(token)||token==='battery.time';
+export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
 export const LEGACY_REFERENCE_WIDTH=1920, LEGACY_REFERENCE_HEIGHT=1200;
 export type Layout=Padding & {autoScale?:boolean;referenceWidth?:number;referenceHeight?:number;schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
@@ -185,6 +188,8 @@ export function validate(input:any):Layout{
   if(v.fontWeight!==undefined){if(!['light','regular','semibold','bold'].includes(v.fontWeight))throw new Error('Invalid font weight.');extras.fontWeight=v.fontWeight;}
   if(v.fontFamily!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||v.token==='separator'||!['barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic'].includes(v.fontFamily))throw new Error('Invalid metric font family.');extras.fontFamily=v.fontFamily;}
   if(v.fontStyle!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||v.token==='separator'||!['normal','italic'].includes(v.fontStyle))throw new Error('Invalid metric font style.');extras.fontStyle=v.fontStyle;}
+  if(v.iconRotation!==undefined){if(v.kind!=='metric'||!canTransformIcon(v.token)||![0,90,180,270].includes(v.iconRotation))throw new Error('Invalid icon rotation.');extras.iconRotation=v.iconRotation;}
+  for(const key of ['iconFlipX','iconFlipY'] as const)if(v[key]!==undefined){if(v.kind!=='metric'||!canTransformIcon(v.token)||typeof v[key]!=='boolean')throw new Error('Invalid icon flip.');extras[key]=v[key];}
   const indicator=v.kind==='metric'&&isIndicator(v.token);
   if(indicator){
    const i=v.indicator;if(!i||!indicatorShapes.includes(i.shape)||typeof i.rounded!=='boolean'||!Array.isArray(i.thresholds)||i.thresholds.length>2)throw new Error('Invalid indicator settings.');
@@ -194,6 +199,7 @@ export function validate(input:any):Layout{
    const thresholds=i.thresholds.map((t:any)=>{if(!t||!color(t.color))throw new Error('Invalid threshold color.');return {value:number(t.value,min,max),color:t.color}});
    if(thresholds.some((t:any,index:number)=>index>0&&t.value<=thresholds[index-1].value))throw new Error('Thresholds must increase.');
    extras.indicator={shape:i.shape,min,max,thickness:number(i.thickness,1,120),rounded:i.rounded,fillOpacity:number(i.fillOpacity,0,100),trackOpacity:number(i.trackOpacity,0,100),trackColor,thresholds};
+   if(i.gradient!==undefined){const g=i.gradient;if(!g||!Array.isArray(g.colors)||![2,3].includes(g.colors.length)||typeof g.reverse!=='boolean'||g.colors.some((c:any)=>!color(c)))throw new Error('Invalid indicator gradient.');extras.indicator.gradient={colors:[...g.colors],reverse:g.reverse};}
    if(isSegmentedIndicator(i.shape)){
     const segmentCount=number(i.segmentCount===undefined?DEFAULT_SEGMENT_COUNT:i.segmentCount,2,32);
     if(!Number.isInteger(segmentCount))throw new Error('Segment count must be an integer.');

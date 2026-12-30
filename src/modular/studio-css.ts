@@ -109,6 +109,11 @@ export const studioCSS=`
 .cm-layout-mode{flex:none;display:flex;flex-direction:column;gap:8px;min-width:0}
 .cm-fields{padding:4px 0 8px;gap:4px;font-size:inherit}
 .cm-studio .cm-fields button{width:100%!important;min-height:var(--studio-hit)!important;overflow-wrap:anywhere}
+.cm-saved-card{position:relative;padding:44px 4px 4px;background:var(--raised);border:1px solid var(--studio-border);border-radius:8px;overflow:hidden}
+.cm-studio .cm-fields .cm-saved-card-select{position:absolute;inset:0;height:100%!important;align-items:flex-start!important;justify-content:flex-start!important;text-align:left!important;padding:12px!important;background:transparent!important;border:0!important;z-index:1}
+.cm-saved-card-select span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.cm-saved-preview{height:128px;border-radius:4px;background:var(--bg);border:1px solid var(--studio-border);overflow:hidden;position:relative;display:grid;place-items:center;pointer-events:none}
+.cm-saved-preview-stage{width:1280px;height:800px;position:absolute;left:0;top:0;transform-origin:top left;pointer-events:none}
 .cm-studio .cm-fields .cm-row button{width:auto!important}
 .cm-studio .claw-builder-tools{display:flex;gap:8px;margin:2px 0}
 .cm-studio .claw-builder-tools>*{flex:1}

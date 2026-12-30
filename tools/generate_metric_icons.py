@@ -10,6 +10,14 @@ for token,icon in source.items():
     paths='{'+','.join('{'+','.join('{'+','.join((str(float(v))+'f') for v in point)+'}' for point in path)+'}' for path in icon['paths'])+'}'
     out.append('  {'+json.dumps(token)+','+json.dumps(icon['reading'])+','+paths+'},')
 out+=[' };',' for(const auto& icon:icons)if(token==icon.token)return &icon;',' return nullptr;','}','inline bool is_icon(const std::string& token){return find_icon(token)!=nullptr;}','}']
+plug=json.loads((ROOT/'src/modular/plug-icon.json').read_text())
+paths='{'+','.join('{'+','.join('{'+','.join((str(float(v))+'f') for v in point)+'}' for point in path)+'}' for path in plug)+'}'
+out[-1:-1]=[
+ 'inline const IconShape& plug_icon(){static const IconShape plug={"plug","battery.time",'+paths+'};return plug;}',
+ 'inline IconPoint orient_icon_point(IconPoint p,int rotation,bool flip_x,bool flip_y){',
+ ' float x=(p.x-12)*(flip_x?-1:1),y=(p.y-12)*(flip_y?-1:1);',
+ ' switch(rotation){case 90:return {12-y,12+x};case 180:return {12-x,12-y};case 270:return {12+y,12-x};default:return {12+x,12+y};}',
+ '}']
 content='\n'.join(out)+'\n'
 path=ROOT/'experiments/native/claw_metric_icons.h'
 if '--check' in sys.argv:

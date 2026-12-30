@@ -36,6 +36,23 @@ class MetricIndicatorTests(unittest.TestCase):
         self.assertEqual(mod.validate_layout(self.document),claw_modular.validate_layout(self.document))
         self.assertEqual(mod.encode_native(self.document),claw_modular.encode_native(self.document))
 
+    def test_gradient_persistence_and_v16(self):
+        for shape in claw_modular.INDICATOR_SHAPES:
+            self.metric['indicator'].update(shape=shape,gradient={'colors':['#FF0000','#00FF00','#0000FF'],'reverse':True})
+            doc=claw_modular.validate_layout(self.document)
+            self.assertEqual(claw_modular.load_layout(json.dumps(doc)),doc)
+            self.assertEqual(doc['root']['children'][0]['indicator']['gradient'],self.metric['indicator']['gradient'])
+            encoded=claw_modular.encode_native(doc)
+            self.assertTrue(encoded.startswith('CLAW_MODULAR_V16\n'))
+            self.assertTrue(encoded.splitlines()[-1].endswith('3 1 FF0000 00FF00 0000FF'))
+            for gradient in (None, {}, {'colors':['#FF0000'],'reverse':False}, {'colors':['#FF0000','#000000'],'reverse':0}, {'colors':['#FF0000',''],'reverse':False}):
+                bad=copy.deepcopy(self.document);bad['root']['children'][0]['indicator']['gradient']=gradient
+                with self.assertRaises(ValueError):claw_modular.validate_layout(bad)
+        spec=importlib.util.spec_from_file_location('devschema',Path('experiments/modular/schema.py'))
+        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        self.assertEqual(mod.validate_layout(self.document),claw_modular.validate_layout(self.document))
+        self.assertEqual(mod.encode_native(self.document),claw_modular.encode_native(self.document))
+
     def test_segment_defaults_and_bounds(self):
         for shape in claw_modular.SEGMENTED_SHAPES:
             self.metric['indicator']['shape']=shape

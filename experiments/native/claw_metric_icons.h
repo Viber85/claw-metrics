@@ -27,4 +27,9 @@ inline const IconShape* find_icon(const std::string& token){
  return nullptr;
 }
 inline bool is_icon(const std::string& token){return find_icon(token)!=nullptr;}
+inline const IconShape& plug_icon(){static const IconShape plug={"plug","battery.time",{{{8.0f,3.0f},{8.0f,8.0f}},{{16.0f,3.0f},{16.0f,8.0f}},{{5.0f,8.0f},{19.0f,8.0f}},{{6.0f,8.0f},{6.0f,12.0f},{7.0f,15.0f},{9.0f,17.0f},{15.0f,17.0f},{17.0f,15.0f},{18.0f,12.0f},{18.0f,8.0f}},{{12.0f,17.0f},{12.0f,22.0f}}}};return plug;}
+inline IconPoint orient_icon_point(IconPoint p,int rotation,bool flip_x,bool flip_y){
+ float x=(p.x-12)*(flip_x?-1:1),y=(p.y-12)*(flip_y?-1:1);
+ switch(rotation){case 90:return {12-y,12+x};case 180:return {12-x,12-y};case 270:return {12+y,12-x};default:return {12+x,12+y};}
+}
 }

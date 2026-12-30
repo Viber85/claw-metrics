@@ -8,8 +8,10 @@ const icons={exports:{}};runInNewContext(ts.transpileModule(readFileSync('src/mo
 const model={exports:{}};runInNewContext(ts.transpileModule(readFileSync('src/modular/model.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:model,exports:model.exports,require:name=>name==='./icon-data'?icons.exports:{}});
 let graphHost=null,capturedLayoutEffect,fitted={};
 const fakeDocument={fonts:{ready:Promise.resolve()}};
+const metricIcon={exports:{}};
+runInNewContext(ts.transpileModule(readFileSync('src/modular/MetricIcon.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module:metricIcon,exports:metricIcon.exports,require:name=>name==='./icon-data'?icons.exports:name==='./plug-icon.json'?{default:JSON.parse(readFileSync('src/modular/plug-icon.json','utf8'))}:name==='react/jsx-runtime'?{jsx,jsxs:jsx}:{}});
 const module={exports:{}};
-runInNewContext(ts.transpileModule(readFileSync('src/modular/Hud.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:name=>name==='./model'?model.exports:name==='./icon-data'?icons.exports:name==='./MetricIcon'?{MetricIcon:'svg-icon'}:name==='./fps-font-metrics'?metrics.exports:name==='./selected-font-assets.generated'?{extraFontCSS:{},extraFontMetrics:{}}:name==='react/jsx-runtime'?{jsx,jsxs:jsx}:name==='react'?{useLayoutEffect:effect=>{capturedLayoutEffect=effect},useRef:()=>({current:graphHost}),useState:initial=>[typeof initial==='function'?initial():initial,next=>{fitted=typeof next==='function'?next(fitted):next}]}:{},console,document:fakeDocument});
+runInNewContext(ts.transpileModule(readFileSync('src/modular/Hud.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:name=>name==='./model'?model.exports:name==='./icon-data'?icons.exports:name==='./MetricIcon'?{MetricIcon:'svg-icon',PlugIcon:metricIcon.exports.PlugIcon}:name==='./fps-font-metrics'?metrics.exports:name==='./selected-font-assets.generated'?{extraFontCSS:{},extraFontMetrics:{}}:name==='react/jsx-runtime'?{jsx,jsxs:jsx}:name==='react'?{useLayoutEffect:effect=>{capturedLayoutEffect=effect},useRef:()=>({current:graphHost}),useState:initial=>[typeof initial==='function'?initial():initial,next=>{fitted=typeof next==='function'?next(fitted):next}]}:{},console,document:fakeDocument});
 const {ModularHud,unitParts,readingText}=module.exports;
 assert.equal(unitParts('cpu.temp','54°C').join('|'),'54|°C');
 assert.equal(unitParts('gpu.clock','1750 MHz').join('|'),'1750|MHz');
@@ -151,6 +153,13 @@ if(!battery){gpu.children.push({...line,id:'battery-time-test',token:'battery.ti
 const charging=walk(ModularHud({layout,settings,data:{batteryStatus:'Charging',batteryHours:Infinity},selected:'none',onSelect:()=>{}}));
 const plugged=charging.find(n=>n.props?.['data-node-id']===(battery?.id||'battery-time-test'));
 assert(walk(plugged).some(n=>n.type===module.exports.Plug));
+for(const data of [{batteryStatus:'Full'},{batteryStatus:'Unknown',batteryPlugged:true},{liveReadings:{'battery.plugged':'1','battery.time':''}}]){
+ const tree=walk(ModularHud({layout,settings,data,selected:'none',onSelect:()=>{}}));
+ const plug=tree.find(n=>n.type===module.exports.Plug);assert(plug,'Online must show the plug');
+ const svg=plug.type(plug.props);
+ assert.equal(svg.props.viewBox,'0 0 24 24');assert.equal(svg.props.strokeWidth,'1.7');
+ assert.deepEqual(Array.from(svg.props.children.props.children,p=>p.props.points),['8,3 8,8','16,3 16,8','5,8 19,8','6,8 6,12 7,15 9,17 15,17 17,15 18,12 18,8','12,17 12,22']);
+}
 assert(!textOf(plugged).includes('Infinity'));assert(!textOf(plugged).includes('-2147483648'));
 function textOf(n){return typeof n==='string'?n:Array.isArray(n)?n.map(textOf).join(''):n&&typeof n==='object'?textOf(n.props?.children):''}
 console.log('PASS battery preview: plugged/full/charge-limit, safe unavailable estimates and common label/value line boxes.');

@@ -1,5 +1,6 @@
 #pragma once
 #include "claw_modular_layout.h"
+#include "claw_stable_readings.h"
 #include "claw_battery_time.h"
 #include "claw_framegen_graph.h"
 #include "imgui.h"
@@ -151,36 +152,46 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
         for(auto child:n.children)resolve(child,weight,depth+1);
     };
     resolve(root,0,0);
-    // One immutable reading snapshot supplies both measurement and drawing.
-    frame.geometry=layout(frame.nodes,root,screen,anchor,x,y,font,[](const std::string&,float){return Size{};},[&](size_t index,const std::string& token,float size){
+    // Structured flow stays tight. A free document reserves common changing
+    // values across the entire tree so nested groups do not grow every frame.
+    const bool free_layout=std::any_of(frame.nodes.begin(),frame.nodes.end(),[](const Node& n){return n.group&&n.free;});
+    auto measure=[&](size_t index,const std::string& token,float size,bool baseline){
         const auto& text=frame.node_readings[index];
         if(!text.font||!text.font->IsLoaded()||text.value.size()>16384)
             throw std::invalid_argument("Missing font or reading");
-        auto extent=reading_size(text,token,size,unit_superscript,text.value);
-        if(token!="fps.value"&&!text.slot.empty()){
-            // Only reserve the CURRENT number of digits, avoiding invisible
-            // space from fixed "888°C" and "888.8 GiB" reference fields.
-            // The two extreme digit widths keep same-length values stable.
-            auto eights=text.value.empty()?text.slot:text.value;
-            for(char& digit:eights)if(digit>='0'&&digit<='9')digit='8';
-            auto zeroes=eights;
+        const auto value=baseline?free_reading_envelope(token,text.value,true):text.value;
+        auto extent=reading_size(text,token,size,unit_superscript,value);
+        const auto expand=[&](const std::string& reference){
+            auto slot=reading_size(text,token,size,unit_superscript,reference);
+            extent.w=std::max(extent.w,slot.w);extent.h=std::max(extent.h,slot.h);
+        };
+        if(token=="fps.value"){
+            if(free_layout&&!baseline)expand("888");
+            return extent;
+        }
+        const bool reserve=reserve_widest_digit||frame.nodes[index].font_family>1||(frame.nodes[index].font_style&&base_family>1);
+        auto variants=[&](std::string reference){
+            for(char& digit:reference)if(digit>='0'&&digit<='9')digit='8';
+            expand(reference);
+            auto zeroes=reference;
             for(char& digit:zeroes)if(digit=='8')digit='0';
-            auto widest=eights;
-            const bool reserve=reserve_widest_digit||frame.nodes[index].font_family>1||(frame.nodes[index].font_style&&base_family>1);
+            expand(zeroes);
             if(reserve){
                 char chosen='0';
                 for(char digit='1';digit<='9';++digit)
                     if(text.font->GetCharAdvance(digit)>text.font->GetCharAdvance(chosen))chosen=digit;
-                for(char& digit:widest)if(digit=='8')digit=chosen;
+                for(char& digit:reference)if(digit=='8')digit=chosen;
+                expand(reference);
             }
-            for(const auto* reference:{&eights,&zeroes,reserve?&widest:nullptr}){
-                if(!reference)continue;
-                auto slot=reading_size(text,token,size,unit_superscript,*reference);
-                extent.w=std::max(extent.w,slot.w);extent.h=std::max(extent.h,slot.h);
-            }
-        }
+        };
+        if(!text.slot.empty())variants(value.empty()?text.slot:value);
+        if(free_layout&&!baseline&&stable_reading(token))variants(free_reading_envelope(token,value,false));
         return extent;
-    });
+    };
+    const auto unmeasured=[](const std::string&,float){return Size{};};
+    std::vector<Rect> baseline;
+    if(free_layout)baseline=layout(frame.nodes,root,screen,anchor,x,y,font,unmeasured,[&](size_t index,const std::string& token,float size){return measure(index,token,size,true);}).boxes;
+    frame.geometry=layout(frame.nodes,root,screen,anchor,x,y,font,unmeasured,[&](size_t index,const std::string& token,float size){return measure(index,token,size,false);},free_layout?&baseline:nullptr);
     return frame;
 }
 // Scale the already-validated/measured frame, not the persisted document.
@@ -206,18 +217,9 @@ inline void scale_frame(Frame& frame,float factor,Size physical){
 inline float text_offset(Align alignment,float available) {
     return alignment==Align::End?available:alignment==Align::Center?available/2:0;
 }
-inline void paint_plug(ImDrawList* draw,ImVec2 top,float size,ImU32 color,float output_scale=1){
-    const float stroke=std::max(output_scale,size*.07f);
-    auto p=[&](float x,float y){return ImVec2(top.x+x*size,top.y+y*size);};
-    draw->AddLine(p(.25f,.08f),p(.25f,.35f),color,stroke);
-    draw->AddLine(p(.55f,.08f),p(.55f,.35f),color,stroke);
-    draw->AddRectFilled(p(.12f,.3f),p(.68f,.64f),color,size*.1f);
-    draw->AddLine(p(.4f,.6f),p(.4f,.84f),color,stroke);
-    draw->AddLine(p(.4f,.84f),p(.68f,.84f),color,stroke);
-}
 // Device-pixel polyline rendering shares the exact SVG coordinates. 24-unit
 // viewBox meets (never stretches) rectangular icon boxes.
-inline void paint_metric_icon(ImDrawList* draw,const IconShape& icon,ImVec2 top,Size box,ImU32 color,float output_scale=1){
+inline void paint_metric_icon(ImDrawList* draw,const IconShape& icon,ImVec2 top,Size box,ImU32 color,float output_scale=1,int rotation=0,bool flip_x=false,bool flip_y=false){
     const float size=std::min(box.w,box.h),ratio=size/24.f;
     if(size<=0)return;
     const ImVec2 origin(top.x+(box.w-size)*.5f,top.y+(box.h-size)*.5f);
@@ -225,13 +227,19 @@ inline void paint_metric_icon(ImDrawList* draw,const IconShape& icon,ImVec2 top,
     for(const auto& path:icon.paths){
         if(path.size()<2||path.size()>32)continue;
         std::array<ImVec2,32> points{};
-        for(size_t i=0;i<path.size();++i)points[i]=ImVec2(origin.x+path[i].x*ratio,origin.y+path[i].y*ratio);
+        for(size_t i=0;i<path.size();++i){
+            const auto point=orient_icon_point(path[i],rotation,flip_x,flip_y);
+            points[i]=ImVec2(origin.x+point.x*ratio,origin.y+point.y*ratio);
+        }
         // Fixed scratch storage and bounded vertex batches; no icon font.
         // ImGui's default polyline joins are mitered and can overshoot the
         // viewBox on sharp turns. Match the SVG's actual round joins/caps.
         for(size_t i=1;i<path.size();++i)draw->AddLine(points[i-1],points[i],color,stroke);
         for(size_t i=0;i<path.size();++i)draw->AddCircleFilled(points[i],stroke*.5f,color,12);
     }
+}
+inline void paint_plug(ImDrawList* draw,ImVec2 top,float size,ImU32 color,float output_scale=1,int rotation=0,bool flip_x=false,bool flip_y=false){
+    paint_metric_icon(draw,plug_icon(),top,{size*.8f,size},color,output_scale,rotation,flip_x,flip_y);
 }
 // The indicator source is an existing immutable reading, identical to the
 // Advanced transport. Reject missing/ambiguous readings rather than assuming zero.
@@ -286,8 +294,8 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
     const double ratio=valid?std::max(0.,std::min(1.,(value-config.low)/(config.high-config.low))):0.;
     const float fraction=float(ratio);
     const auto base=style.text?style.text:found!=readings.end()?found->second.color:IM_COL32(240,242,245,255);
-    auto fill=base;
-    if(valid)for(size_t i=0;i<config.thresholds.size();++i)if(value>=config.thresholds[i].first)fill=style.indicator_threshold_colors[i]?style.indicator_threshold_colors[i]:indicator_rgb(config.thresholds[i].second);
+    auto fill=base;bool gradient=!config.gradient_colors.empty();
+    if(valid)for(size_t i=0;i<config.thresholds.size();++i)if(value>=config.thresholds[i].first){fill=style.indicator_threshold_colors[i]?style.indicator_threshold_colors[i]:indicator_rgb(config.thresholds[i].second);gradient=false;}
     fill=indicator_alpha(fill,config.fill_opacity);
     const auto track=indicator_alpha(style.indicator_track?style.indicator_track:indicator_rgb(config.track_color),config.track_opacity);
     const float w=box.w,h=box.h;
@@ -298,33 +306,76 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
         if(rw<=0||rh<=0||!(ink>>24))return;
         draw->AddRectFilled(p(x,y),p(x+rw,y+rh),ink,config.rounded?std::min(rw,rh)/2:0);
     };
+    std::array<ImU32,3> stops{};
+    if(gradient)for(size_t i=0;i<config.gradient_colors.size();++i)stops[i]=indicator_rgb(config.gradient_colors[i]);
+    auto gradient_rgb=[&](double fraction){
+        fraction=std::max(0.,std::min(1.,config.gradient_reverse?1-fraction:fraction));
+        const int count=int(config.gradient_colors.size());const double q=fraction*(count-1);
+        const int i=std::min(count-2,int(q));const double f=q-i;
+        ImU32 color=0;
+        for(int shift:{0,8,16})color|=ImU32(std::round(((stops[i]>>shift)&255)*(1-f)+((stops[i+1]>>shift)&255)*f))<<shift;
+        return color;
+    };
+    auto tint=[&](int first,const auto& ratio_of){
+        for(int i=first;i<draw->VtxBuffer.Size;++i){auto& v=draw->VtxBuffer[i];v.col=(v.col&0xff000000)|gradient_rgb(ratio_of(v.pos.x-origin.x,v.pos.y-origin.y));}
+    };
+    // Linear color spans the full box, independently from the occupied region.
+    // Split at the midpoint for a three-stop gradient; shared straight edges
+    // have no overlap, and only the four exterior corners retain rounding.
+    auto gradient_rect=[&](float x,float y,float rw,float rh,bool vert){
+        if(!gradient){rect(x,y,rw,rh,fill);return;}
+        if(rw<=0||rh<=0||!(fill>>24))return;
+        const float radius=config.rounded?std::min(rw,rh)/2:0;
+        const float axis0=vert?y:x,axis1=axis0+(vert?rh:rw),mid=(vert?h:w)/2;
+        const bool split=config.gradient_colors.size()==3&&axis0<mid&&mid<axis1;
+        const auto paint=[&](float a,float b,ImDrawFlags flags){
+            const int begin=draw->VtxBuffer.Size;
+            draw->AddRectFilled(vert?p(x,a):p(a,y),vert?p(x+rw,b):p(b,y+rh),fill,radius,flags);
+            tint(begin,[&](float vx,float vy){return vert?1-vy/h:vx/w;});
+        };
+        if(!split){paint(axis0,axis1,ImDrawFlags_RoundCornersAll);return;}
+        paint(axis0,mid,vert?ImDrawFlags_RoundCornersTop:ImDrawFlags_RoundCornersLeft);
+        paint(mid,axis1,vert?ImDrawFlags_RoundCornersBottom:ImDrawFlags_RoundCornersRight);
+    };
+    constexpr double grad_pi=3.14159265358979323846;
+    auto angle_tint=[&](int first,float cx,float cy,double start,double span,double a,double b){
+        const double midpoint=(a+b)/2;
+        tint(first,[&](float x,float y){
+            double angle=std::atan2(y-cy,x-cx);
+            while(angle-midpoint>grad_pi)angle-=2*grad_pi;
+            while(midpoint-angle>grad_pi)angle+=2*grad_pi;
+            return (std::max(a,std::min(b,angle))-start)/span;
+        });
+    };
     const int first=draw->VtxBuffer.Size;
     draw->PushClipRect(origin,p(w,h),true);
     if(is_segmented(config.shape)){
         const int count=config.segment_count,lit=int(std::floor(ratio*count+.5));
         if(config.shape==IndicatorShape::Segmented){
             const float gap=std::min(config.segment_gap,w/count*.8f),sw=(w-gap*(count-1))/count;
-            for(int i=0;i<count;++i){const float x=i*(sw+gap);rect(x,(h-t)/2,sw,t,track);if(i<lit)rect(x,(h-t)/2,sw,t,fill);}
+            for(int i=0;i<count;++i){const float x=i*(sw+gap);rect(x,(h-t)/2,sw,t,track);if(i<lit)gradient_rect(x,(h-t)/2,sw,t,false);}
         }else{
             constexpr double pi=3.14159265358979323846;
             const double d=std::min(w,h),angle=2*pi/count,sine=std::sin(angle/2);
             const double thickness=std::min(double(config.thickness),std::min(d*.8,config.rounded?d*sine/(2+sine):d*.8));
             const double radius=(d-thickness)/2,cap=config.rounded?2*std::asin(std::min(1.,thickness/(2*radius))):0.;
             const double gap=std::min(angle*.95,std::min(config.segment_gap/radius,angle*.8)+cap);
-            auto segment=[&](int i,ImU32 ink){
+            auto segment=[&](int i,ImU32 ink,bool lit=false){
                 if(!(ink>>24))return;
                 const double a=-pi/2+i*angle+gap/2,b=a+angle-gap;
+                const int begin=draw->VtxBuffer.Size;
                 const int points=std::max(2,int(std::ceil((b-a)*96/(2*pi))));
                 for(int j=0;j<=points;++j){const double z=a+(b-a)*j/points;draw->PathLineTo(p(float(w/2+radius*std::cos(z)),float(h/2+radius*std::sin(z))));}
                 draw->PathStroke(ink,ImDrawFlags_None,float(thickness));
                 if(config.rounded)for(double z:{a,b})draw->AddCircleFilled(p(float(w/2+radius*std::cos(z)),float(h/2+radius*std::sin(z))),float(thickness/2),ink,12);
+                if(lit&&gradient)angle_tint(begin,w/2,h/2,-pi/2,2*pi,a,b);
             };
-            for(int i=0;i<count;++i){segment(i,track);if(i<lit)segment(i,fill);}
+            for(int i=0;i<count;++i){segment(i,track);if(i<lit)segment(i,fill,true);}
         }
     }else if(horizontal||vertical){
         const float x=horizontal?0:(w-t)/2,y=horizontal?(h-t)/2:0,tw=horizontal?w:t,th=horizontal?t:h;
         rect(x,y,tw,th,track);
-        if(fraction>0){const float fw=horizontal?tw*fraction:tw,fh=horizontal?th:th*fraction;rect(x,horizontal?y:h-fh,fw,fh,fill);}
+        if(fraction>0){const float fw=horizontal?tw*fraction:tw,fh=horizontal?th:th*fraction;gradient_rect(x,horizontal?y:h-fh,fw,fh,vertical);}
     }else{
         const float radius=ring?(std::min(w,h)-t)/2:std::min((w-t)/2,h-t);
         const float cx=w/2,cy=ring?h/2:(h+radius)/2;
@@ -342,7 +393,23 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
                 for(float a:{start,start+span*extent})draw->AddCircleFilled(p(cx+radius*std::cos(a),cy+radius*std::sin(a)),t/2,ink,16);
             }
         };
-        arc(1,track);arc(fraction,fill);
+        arc(1,track);
+        if(!gradient)arc(fraction,fill);
+        else if(fraction>0&&(fill>>24)){
+            const float end=start+span*fraction,mid=start+span/2;
+            auto gradient_arc=[&](float a,float b,bool first_cap,bool last_cap){
+                const int begin=draw->VtxBuffer.Size;
+                const int steps=std::max(2,int(std::ceil((b-a)*96/(2*pi))));
+                for(int i=0;i<=steps;++i){const float z=a+(b-a)*i/steps;draw->PathLineTo(p(cx+radius*std::cos(z),cy+radius*std::sin(z)));}
+                draw->PathStroke(fill,ImDrawFlags_None,t);
+                if(config.rounded&&first_cap)draw->AddCircleFilled(p(cx+radius*std::cos(a),cy+radius*std::sin(a)),t/2,fill,16);
+                if(config.rounded&&last_cap)draw->AddCircleFilled(p(cx+radius*std::cos(b),cy+radius*std::sin(b)),t/2,fill,16);
+                angle_tint(begin,cx,cy,start,span,a,b);
+            };
+            const bool closed=ring&&fraction>=1;
+            gradient_arc(start,std::min(end,mid),!closed,!closed&&end<=mid);
+            if(end>mid)gradient_arc(mid,end,false,!closed);
+        }
     }
     if(!valid){
         const float half=std::max(2.f*output_scale,std::min(w*.35f,12.f*output_scale)),distance=half*.25f,stroke=std::max(output_scale,std::min(3.f*output_scale,h*.15f));
@@ -399,7 +466,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
             const ImU32 inherited=std::string(icon->reading)=="graph"?frame.graph_color:reading!=frame.readings.end()?reading->second.color:IM_COL32(240,242,245,255);
             const auto ink=style.text?style.text:inherited;const int first=draw->VtxBuffer.Size;
             paint_metric_icon(draw,*icon,ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
-                {box.w-horizontal_insets(n),box.h-vertical_insets(n)},ink,frame.output_scale);
+                {box.w-horizontal_insets(n),box.h-vertical_insets(n)},ink,frame.output_scale,n.icon_rotation,n.icon_flip_x,n.icon_flip_y);
             if(std::getenv("CLAW_METRICS_VERIFY")&&ImGui::GetFrameCount()%60==0){
                 bool rgb_ok=true;for(int j=first;j<draw->VtxBuffer.Size;++j)rgb_ok&=(draw->VtxBuffer[j].col&0xffffff)==(ink&0xffffff);
                 std::fprintf(stderr,"CLAW_METRIC_ICON token=%s color=%08x vertices=%d rgb_ok=%d\n",n.token.c_str(),ink,draw->VtxBuffer.Size-first,rgb_ok?1:0);
@@ -477,7 +544,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
             const float prefix=prefix_width(text,size);
             const float baseline=lo.y+inset_top(n)+(frame.unit_superscript?size*.18f:0);
             if(text.plugged){
-                paint_plug(draw,ImVec2(lo.x+inset_left(n)+offset,baseline),size,color,frame.output_scale);
+                paint_plug(draw,ImVec2(lo.x+inset_left(n)+offset,baseline),size,color,frame.output_scale,n.icon_rotation,n.icon_flip_x,n.icon_flip_y);
                 return;
             }
             const int prefix_first=draw->VtxBuffer.Size;

@@ -1,6 +1,7 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {isGraph,isIcon,isIndicator,type Layout,type Node} from './model';
-import {MetricIcon} from './MetricIcon';
+import {flatten,isGraph,isIcon,isIndicator,type Layout,type Node} from './model';
+import {adaptiveFreeX,freeReadingSlots,readingEnvelope,type FreeSize} from './stable-readings';
+import {MetricIcon,PlugIcon} from './MetricIcon';
 import {MetricIndicator} from './MetricIndicator';
 import {metricIcons} from './icon-data';
 import {fpsFontMetrics} from './fps-font-metrics';
@@ -33,8 +34,8 @@ export function readingText(token:string,value:string,superscript:boolean){
 // Preserve the widest 0/8 glyph for the CURRENT digit count, not a fixed
 // three-digit/three-decimal box. Digit-count changes may grow naturally.
 export function readingReference(value:string,fallback:string){return (value||fallback).replace(/[0-9]/g,'8')}
-export function ReservedReading({token,value,reference,superscript,widest}:{token:string;value:string;reference:string;superscript:boolean;widest?:string}){
- return <span aria-hidden="true" style={{visibility:'hidden',display:'grid'}}>{[reference,reference.replace(/8/g,'0'),...(widest?[reference.replace(/8/g,widest)]:[]),value].map((text,index)=><span key={index} style={{gridArea:'1 / 1',display:'flex'}}>{readingText(token,text,superscript)}</span>)}</span>;
+export function ReservedReading({token,value,reference,superscript,widest,fixed}:{token:string;value:string;reference:string;superscript:boolean;widest?:string;fixed?:string}){
+ return <span aria-hidden="true" style={{visibility:'hidden',display:'grid'}}>{[reference,reference.replace(/8/g,'0'),...(widest?[reference.replace(/8/g,widest)]:[]),...(fixed?[fixed,fixed.replace(/8/g,'0'),...(widest?[fixed.replace(/8/g,widest)]:[])]:[]),value].map((text,index)=><span key={index} style={{gridArea:'1 / 1',display:'flex'}}>{readingText(token,text,superscript)}</span>)}</span>;
 }
 export function batteryTime(count:number,status:string,hours:number,online=false){
  if(count<=0)return {text:'--',plugged:false};
@@ -43,7 +44,7 @@ export function batteryTime(count:number,status:string,hours:number,online=false
  const total=Math.floor(hours*60);
  return {text:total<1?'--':`${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`,plugged:false};
 }
-export function Plug(){return <svg aria-label="Charger connected" width=".8em" height="1em" viewBox="0 0 80 100" style={{display:'block'}}><path d="M25 8V35 M55 8V35 M40 60V84H68" fill="none" stroke="currentColor" strokeWidth="7"/><rect x="12" y="30" width="56" height="34" rx="10" fill="currentColor"/></svg>}
+export function Plug(props:Parameters<typeof PlugIcon>[0]={}){return PlugIcon(props)}
 export function fpsBox(value:string,weight:string='regular',sans=true,family='barlow',style='normal',atlasSize=18){
  let metrics=(sans?extraFontMetrics?.[family]?.[style]?.[weight]:null)||fpsFontMetrics[(!sans?'sans':weight in fpsFontMetrics&&weight!=='sans'?weight:'regular') as keyof typeof fpsFontMetrics];
  // Selected fonts include the source glyph bounding boxes. Convert the
@@ -103,6 +104,55 @@ export function Graph({width,height,color,kind,live}:{width:number;height:number
 }
 export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=true}:{layout:Layout;settings:any;data:any;selected:string;onSelect:(id:string)=>void;editing?:boolean}){
  const host=useRef<HTMLDivElement>(null),[fitWidths,setFitWidths]=useState<Record<string,number>>({});
+ const reserveFree=flatten(layout.root).some(n=>n.kind==='group'&&n.free);
+ const [adjustedX,setAdjustedX]=useState<Record<string,number>>({});
+ useLayoutEffect(()=>{
+   if(!reserveFree)return;
+   const el=host.current;if(!el)return;
+   let alive=true;
+   const measure=()=>{
+    if(!alive)return;
+    const ruler=el.querySelector<HTMLElement>('[data-reserve-ruler]');
+    const inheritedZoom=(ruler?.getBoundingClientRect().width??100)/100;
+    if(!inheritedZoom)return;
+    const baseline:Record<string,FreeSize>={},now:Record<string,FreeSize>={};
+    const sizes=(selector:string,attribute:string,out:Record<string,FreeSize>)=>{
+     for(const node of Array.from(el.querySelectorAll<HTMLElement>(selector))){
+      const id=node.getAttribute(attribute);if(!id)continue;
+      const rect=node.getBoundingClientRect();out[id]={width:rect.width/inheritedZoom,height:rect.height/inheritedZoom};
+     }
+    };
+    sizes('[data-baseline-id]','data-baseline-id',baseline);sizes('[data-node-id]','data-node-id',now);
+    if(!baseline[layout.root.id]||!now[layout.root.id])return;
+    const adjusted:Record<string,number>={};
+    // Rebuild group extents from measured leaf boxes bottom-up, so all
+    // nested corrections propagate to adjacent groups in one layout pass.
+    function resolve(n:Node):FreeSize{
+      if(!n.visible)return {width:0,height:0};
+      if(n.kind==='metric')return now[n.id]??{width:0,height:0};
+      const visible=n.children.filter(c=>c.visible);
+      for(const child of visible)now[child.id]=resolve(child);
+      let w=0,h=0;
+      if(n.free){
+       const own=adaptiveFreeX(visible,baseline,now);
+       for(const child of visible){const r=now[child.id],x=own[child.id]??child.freeX??0,y=child.freeY??0;
+        if(Math.abs(x-(child.freeX??0))>.01)adjusted[child.id]=x;
+        w=Math.max(w,x+r.width);h=Math.max(h,y+r.height);
+       }
+      }else if(n.axis==='row'){
+       w=visible.reduce((sum,c)=>sum+now[c.id].width,0)+Math.max(0,visible.length-1)*n.gap;h=Math.max(0,...visible.map(c=>now[c.id].height));
+      }else{
+       h=visible.reduce((sum,c)=>sum+now[c.id].height,0)+Math.max(0,visible.length-1)*n.gap;w=Math.max(0,...visible.map(c=>now[c.id].width));
+      }
+      const p=n.id===layout.root.id?layout:n;
+      return {width:w+(p.paddingLeft??p.paddingX??0)+(p.paddingRight??p.paddingX??0),height:h+(p.paddingTop??p.paddingY??0)+(p.paddingBottom??p.paddingY??0)};
+    }
+    resolve(layout.root);
+    setAdjustedX(previous=>JSON.stringify(previous)===JSON.stringify(adjusted)?previous:adjusted);
+   };
+   measure();void el.ownerDocument?.fonts?.ready.then(measure);
+   return()=>{alive=false};
+ },[layout,s.fontsize,s.sans,s.font_weight,s.font_family,s.font_italic,s.token_weights,s.custom_labels,s.unit_superscript,d.liveReadings,d.gpu,d.cpu,d.fps,fitWidths,reserveFree]);
  useLayoutEffect(()=>{
   const element=host.current;if(!element)return;
   let alive=true;
@@ -142,7 +192,7 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
    for(const key of Object.keys(values))values[key]=d.liveReadings[key]??'--';
  }
  const labels:any={fps:'FPS',cpu:'CPU',gpu:'GPU',ram:'RAM',vram:'VRAM',battery:'BATT',tdp:'TDP'};
- function render(n:Node,root=false,parentAlignment:'start'|'center'|'end'='start',parentAxis:'row'|'column'='row',inheritedWeight?:string,freeChild=false):React.ReactNode{
+ function render(n:Node,root=false,parentAlignment:'start'|'center'|'end'='start',parentAxis:'row'|'column'='row',inheritedWeight?:string,freeChild=false,baseline=false):React.ReactNode{
   if(!n.visible)return null;
   const [category,part]=n.token.split('.');
   const override=n.fontWeight||inheritedWeight;
@@ -157,7 +207,7 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const padding=root?layout:n;
   const left=padding.paddingLeft??padding.paddingX??0,right=padding.paddingRight??padding.paddingX??0;
   const top=padding.paddingTop??padding.paddingY??0,bottom=padding.paddingBottom??padding.paddingY??0;
-  const base:React.CSSProperties={position:'relative',flexShrink:0,display:'flex',alignSelf:n.selfAlign==='start'?'flex-start':n.selfAlign==='end'?'flex-end':n.selfAlign==='center'?'center':undefined,alignItems:n.align==='start'?'flex-start':n.align==='end'?'flex-end':'center',gap:n.gap,padding:0,paddingLeft:left,paddingRight:right,paddingTop:top,paddingBottom:bottom,fontSize:`${n.scale/100}em`,borderRadius:root?s.rounding:n.kind==='group'?(n.cornerRadius??(n.outline?6:0)):6,fontWeight:n.kind==='metric'?fontWeight:undefined,...(n.kind==='metric'&&s.sans&&(n.fontFamily||n.fontStyle)?{fontFamily:metricFace(nodeFamily,nodeStyle)}:{}),...(root&&!n.free?backgroundStyle(s):{}),...(n.background?{background:rgba(n.background,n.opacity)}:{}),...(n.outline?{boxShadow:`inset 0 0 0 ${n.outlineWidth??1}px ${rgba(n.outlineColor||'#8fb8d9',n.outlineOpacity??100)}`} :{}),outline:editing&&selected===n.id?'2px solid #959fff':undefined,outlineOffset:0,...(freeChild?{gridArea:'1 / 1',marginLeft:n.freeX??0,marginTop:n.freeY??0,alignSelf:'start',justifySelf:'start'}:{})};
+  const base:React.CSSProperties={position:'relative',flexShrink:0,display:'flex',alignSelf:n.selfAlign==='start'?'flex-start':n.selfAlign==='end'?'flex-end':n.selfAlign==='center'?'center':undefined,alignItems:n.align==='start'?'flex-start':n.align==='end'?'flex-end':'center',gap:n.gap,padding:0,paddingLeft:left,paddingRight:right,paddingTop:top,paddingBottom:bottom,fontSize:`${n.scale/100}em`,borderRadius:root?s.rounding:n.kind==='group'?(n.cornerRadius??(n.outline?6:0)):6,fontWeight:n.kind==='metric'?fontWeight:undefined,...(n.kind==='metric'&&s.sans&&(n.fontFamily||n.fontStyle)?{fontFamily:metricFace(nodeFamily,nodeStyle)}:{}),...(root&&!n.free?backgroundStyle(s):{}),...(n.background?{background:rgba(n.background,n.opacity)}:{}),...(n.outline?{boxShadow:`inset 0 0 0 ${n.outlineWidth??1}px ${rgba(n.outlineColor||'#8fb8d9',n.outlineOpacity??100)}`} :{}),outline:!baseline&&editing&&selected===n.id?'2px solid #959fff':undefined,outlineOffset:0,...(freeChild?{gridArea:'1 / 1',marginLeft:(!baseline&&reserveFree?adjustedX[n.id]:undefined)??n.freeX??0,marginTop:n.freeY??0,alignSelf:'start',justifySelf:'start'}:{})};
   // Only the decorative layer is sheared. Layout boxes, child text, graphs
   // and pointer/selection geometry remain exactly as at zero degrees.
   const skew=!root&&n.kind==='group'?(n.backgroundSkew??0):0;
@@ -167,30 +217,36 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
    delete base.background;delete base.boxShadow;base.isolation='isolate';
   }
   const graphWidth=n.width===0?(freeChild?180:fitWidths[n.id]??180):n.width;
-  const props:any={'data-node-id':n.id,...(isGraph(n.token)&&n.width===0?{'data-auto-width':'true','data-padding':left+right}:{}),onClick:(e:React.MouseEvent)=>{if(editing){e.stopPropagation();onSelect(n.id)}},style:base};
-  if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{skewLayer}{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free))}{editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
+  const props:any={...(baseline?{'data-baseline-id':n.id}:{'data-node-id':n.id}),...(!baseline&&isGraph(n.token)&&n.width===0?{'data-auto-width':'true','data-padding':left+right}:{}),onClick:(e:React.MouseEvent)=>{if(editing&&!baseline){e.stopPropagation();onSelect(n.id)}},style:base};
+  if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{skewLayer}{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free,baseline))}{!baseline&&editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
   if(isIndicator(n.token)){
    const source=n.token.slice('indicator.'.length);
    const tint=n.color||'#'+(s.token_colors?.[source]||s.colors[source==='fps.value'?'fps_value':source==='battery.power'?'draw':'text']||s.colors.text);
-   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color:tint}}><MetricIndicator node={n} reading={values[source]} color={tint}/></div>;
+   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color:tint}}>{baseline?<span style={{width:n.width,height:n.height}}/>:<MetricIndicator node={n} reading={values[source]} color={tint}/>}</div>;
   }
   if(isIcon(n.token)){
    const icon=metricIcons[n.token];
    const tint=n.color||'#'+(s.token_colors?.[icon.reading]||s.colors[icon.palette]||s.colors.text);
-   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color:tint}}><MetricIcon token={n.token} width={n.width} height={n.height} color={tint}/></div>;
+   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color:tint}}>{baseline?<span style={{width:n.width,height:n.height}}/>:<MetricIcon token={n.token} width={n.width} height={n.height} color={tint} rotation={n.iconRotation} flipX={n.iconFlipX} flipY={n.iconFlipY}/>}</div>;
   }
-  const value=part==='label'?(s.custom_labels?.[category]||(d.liveReadings?.[n.token])||labels[category]):values[n.token]??'--';
+  const liveValue=part==='label'?(s.custom_labels?.[category]||(d.liveReadings?.[n.token])||labels[category]):values[n.token]??'--';
+  const value=baseline?readingEnvelope(n.token,String(liveValue),true):String(liveValue);
+  const fixed=reserveFree&&!baseline&&freeReadingSlots[n.token]?readingEnvelope(n.token,String(value)):undefined;
   const alignment=parentAxis==='column'&&n.selfAlign!=='auto'?n.selfAlign:parentAlignment;
   const justifyContent=alignment==='center'?'center':alignment==='end'?'flex-end':'flex-start';
   const minimumWidth:React.CSSProperties=n.minWidth?{
    minWidth:n.minWidth+left+right,boxSizing:'border-box',justifyContent
   }:{};
-  if(n.token==='fps.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight}}><FpsValue value={String(value)} weight={weight} sans={Boolean(s.sans)} family={nodeFamily} style={nodeStyle} atlasSize={s.fontsize}/></div>;
-  if(n.token==='tdp.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color,fontWeight,flexDirection:'row',gap:'.25em',alignItems:'flex-start'}}><span data-tdp-part="label" style={{color:n.color||'#'+(s.token_colors?.['tdp.label']||s.colors.tdp||s.colors.text),fontWeight:s.sans?(weights[override||s.token_weights?.['tdp.label']||s.font_weight]||400):400,lineHeight:'1em',paddingTop:s.unit_superscript?'.18em':0}}>{s.custom_labels?.tdp||'TDP'}</span><span data-tdp-part="value">{readingText('tdp.value',d.liveReadings?values['tdp.reading']:`${d.tdp} W`,s.unit_superscript)}</span></div>;
-  if(n.token==='battery.time'&&remaining.plugged)return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color}}><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript} widest={widest}/><span style={{position:'absolute',left,right,top,display:'flex',justifyContent,paddingTop:s.unit_superscript?'.18em':0}}><Plug/></span></div>;
-  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style} live={d.liveReadings?(d.liveGraphs??{}):undefined}/>:n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:slots[n.token]?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token])} superscript={s.unit_superscript} widest={widest}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{readingText(n.token,String(value),s.unit_superscript)}</span></>:readingText(n.token,String(value),s.unit_superscript)}</div>
+  if(n.token==='fps.value'){
+   const q=fpsBox(String(value),weight,Boolean(s.sans),nodeFamily,nodeStyle,s.fontsize),reserved=fixed?fpsBox(fixed,weight,Boolean(s.sans),nodeFamily,nodeStyle,s.fontsize):q;
+   const min=fixed?Math.max(q.width,reserved.width)/q.metrics.lineUnits:undefined;
+   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,...(min!==undefined?{minWidth:'max('+((n.minWidth??0)+left+right)+'px, calc('+min+'em + '+(left+right)+'px))',boxSizing:'border-box',justifyContent}: {})}}>{baseline?<span style={{width:q.width/q.metrics.lineUnits+'em',height:q.height/q.metrics.lineUnits+'em'}}/>:<FpsValue value={String(value)} weight={weight} sans={Boolean(s.sans)} family={nodeFamily} style={nodeStyle} atlasSize={s.fontsize}/>}</div>;
+  }
+  if(n.token==='tdp.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,color,fontWeight,flexDirection:'row',gap:'.25em',alignItems:'flex-start'}}><span data-tdp-part="label" style={{color:n.color||'#'+(s.token_colors?.['tdp.label']||s.colors.tdp||s.colors.text),fontWeight:s.sans?(weights[override||s.token_weights?.['tdp.label']||s.font_weight]||400):400,lineHeight:'1em',paddingTop:s.unit_superscript?'.18em':0}}>{s.custom_labels?.tdp||'TDP'}</span><span data-tdp-part="value" style={fixed?{position:'relative',display:'flex'}:undefined}>{(fixed?<><ReservedReading token='tdp.value' value={String(values['tdp.reading'])} reference={readingReference(String(values['tdp.reading']),'100 W')} superscript={s.unit_superscript} widest={widest} fixed={fixed}/><span style={{position:'absolute',left:0,top:0}}>{readingText('tdp.value',String(values['tdp.reading']),s.unit_superscript)}</span></>:readingText('tdp.value',baseline?readingEnvelope('tdp.value',String(values['tdp.reading']),true):d.liveReadings?values['tdp.reading']:`${d.tdp} W`,s.unit_superscript))}</span></div>;
+  if(n.token==='battery.time'&&remaining.plugged&&!baseline)return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color}}><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token]??String(value))} superscript={s.unit_superscript} widest={widest} fixed={fixed}/><span style={{position:'absolute',left,right,top,display:'flex',justifyContent,paddingTop:s.unit_superscript?'.18em':0}}><Plug rotation={n.iconRotation} flipX={n.iconFlipX} flipY={n.iconFlipY}/></span></div>;
+  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?(baseline?<span style={{width:graphWidth,height:n.height}}/>:<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style} live={d.liveReadings?(d.liveGraphs??{}):undefined}/>):n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:(slots[n.token]||fixed)?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token]??String(value))} superscript={s.unit_superscript} widest={widest} fixed={fixed}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{readingText(n.token,String(value),s.unit_superscript)}</span></>:readingText(n.token,String(value),s.unit_superscript)}</div>
  }
  const bottom=layout.anchor.startsWith('bottom'),right=layout.anchor.endsWith('right'),center=layout.anchor.endsWith('center'),middle=layout.anchor.startsWith('center-');
- return s.enabled?<div ref={host} className="modular-hud" style={{position:'absolute',top:middle?`calc(50% + ${layout.y}px)`:bottom?undefined:layout.y,bottom:bottom?layout.y:undefined,left:center?'50%':right?undefined:layout.x,right:right?layout.x:undefined,transform:center?`translateX(calc(-50% + ${layout.x}px))`:middle?'translateY(-50%)':undefined,fontSize:s.fontsize,fontFamily:s.sans?(customCSS?'ClawFont-'+family+'-'+faceStyle:'ClawPreviewBarlow'):'ClawPreviewSans',fontWeight:s.sans?(weights[s.font_weight]||400):400,fontKerning:'none',fontVariantNumeric:'normal',fontVariantLigatures:'none',letterSpacing:0,lineHeight:1.2}}>{familyCSS.size>0&&<style>{[...familyCSS].join('\n')}</style>}{render(layout.root,true)}</div>:null;
+ return s.enabled?<div ref={host} className="modular-hud" style={{position:'absolute',top:middle?`calc(50% + ${layout.y}px)`:bottom?undefined:layout.y,bottom:bottom?layout.y:undefined,left:center?'50%':right?undefined:layout.x,right:right?layout.x:undefined,transform:center?`translateX(calc(-50% + ${layout.x}px))`:middle?'translateY(-50%)':undefined,fontSize:s.fontsize,fontFamily:s.sans?(customCSS?'ClawFont-'+family+'-'+faceStyle:'ClawPreviewBarlow'):'ClawPreviewSans',fontWeight:s.sans?(weights[s.font_weight]||400):400,fontKerning:'none',fontVariantNumeric:'normal',fontVariantLigatures:'none',letterSpacing:0,lineHeight:1.2}}>{familyCSS.size>0&&<style>{[...familyCSS].join('\n')}</style>}{render(layout.root,true)}{reserveFree&&<div aria-hidden='true' style={{position:'absolute',left:0,top:0,width:'max-content',visibility:'hidden',pointerEvents:'none'}}><span data-reserve-ruler style={{display:'block',width:100,height:0}}/>{render(layout.root,true,'start','row',undefined,false,true)}</div>}</div>:null;
 }
 

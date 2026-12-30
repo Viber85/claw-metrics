@@ -47,10 +47,10 @@ inline Document decode(const std::string& bytes){
     std::istringstream input(bytes);input.imbue(std::locale::classic());
     std::string magic;int anchor=0,count=0;Document doc;
     const std::string prefix="CLAW_MODULAR_V";
-    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||(magic!=prefix+"14"&&magic!=prefix+"13"&&magic!=prefix+"12"&&magic!=prefix+"11"&&magic!=prefix+"10"&&(magic.size()!=prefix.size()+1||magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'))||
+    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||(magic!=prefix+"16"&&magic!=prefix+"15"&&magic!=prefix+"14"&&magic!=prefix+"13"&&magic!=prefix+"12"&&magic!=prefix+"11"&&magic!=prefix+"10"&&(magic.size()!=prefix.size()+1||magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'))||
        anchor<0||anchor>7||count<1||count>96)
         throw std::invalid_argument("Invalid transport header");
-    const int version=magic==prefix+"14"?14:magic==prefix+"13"?13:magic==prefix+"12"?12:magic==prefix+"11"?11:magic==prefix+"10"?10:magic.back()-'0';
+    const int version=magic==prefix+"16"?16:magic==prefix+"15"?15:magic==prefix+"14"?14:magic==prefix+"13"?13:magic==prefix+"12"?12:magic==prefix+"11"?11:magic==prefix+"10"?10:magic.back()-'0';
     doc.anchor=static_cast<Anchor>(anchor);doc.nodes.resize(count);doc.appearance.resize(count);
     if(version>=3&&!(input>>doc.nodes[0].overlay_padding_x>>doc.nodes[0].overlay_padding_y))
         throw std::invalid_argument("Invalid overlay padding");
@@ -105,6 +105,13 @@ inline Document decode(const std::string& bytes){
             throw std::invalid_argument("Invalid metric font family");
         if(version>=13&&(!(input>>n.font_style)||n.font_style<0||n.font_style>2||(n.font_style&&(n.group||is_graph(n.token)||is_icon(n.token)||is_indicator(n.token)||n.token=="separator"))))
             throw std::invalid_argument("Invalid metric font style");
+        if(version>=15){
+            int flip_x=0,flip_y=0;
+            if(!(input>>n.icon_rotation>>flip_x>>flip_y)||(n.icon_rotation!=0&&n.icon_rotation!=90&&n.icon_rotation!=180&&n.icon_rotation!=270)||
+               flip_x<0||flip_x>1||flip_y<0||flip_y>1||((n.icon_rotation||flip_x||flip_y)&&(n.group||(!is_icon(n.token)&&n.token!="battery.time"))))
+                throw std::invalid_argument("Invalid icon orientation");
+            n.icon_flip_x=flip_x!=0;n.icon_flip_y=flip_y!=0;
+        }
         if(is_indicator(n.token)){
             auto& gauge=n.indicator;int shape=0,rounded=0,count=0;
             if(n.group||version<9||!(input>>shape>>gauge.low>>gauge.high>>gauge.thickness>>rounded>>gauge.fill_opacity>>gauge.track_opacity>>gauge.track_color>>count)||
@@ -117,6 +124,7 @@ inline Document decode(const std::string& bytes){
                     throw std::invalid_argument("Invalid segmented indicator record");
                 gauge.segment_count=0;for(char digit:segments)gauge.segment_count=gauge.segment_count*10+(digit-'0');
             }
+            if(version>=16){int count=0,reverse=0;if(!(input>>count>>reverse)||(count!=0&&count!=2&&count!=3)||reverse<0||reverse>1)throw std::invalid_argument("Invalid gradient record");gauge.gradient_reverse=reverse!=0;for(int j=0;j<count;++j){std::string color;if(!(input>>color))throw std::invalid_argument("Invalid gradient color");gauge.gradient_colors.push_back(std::move(color));}}
             if(!valid_indicator(gauge))throw std::invalid_argument("Invalid indicator settings");
         }
         if(version<6&&n.token=="separator")n.axis=Axis::Row;

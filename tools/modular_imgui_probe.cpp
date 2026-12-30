@@ -210,6 +210,32 @@ int main(int argc,char**argv){
         const auto quarter=render_indicator("25%"),half=render_indicator("50%"),full=render_indicator("100%");
         assert(quarter[2]>0&&half[2]>quarter[2]&&full[1]>red[1]);
     }
+
+    gauge.indicator.gradient_colors={"FF0000","00FF00","0000FF"};
+    gauge.indicator.thresholds.clear();
+    auto gradient_counts=[&](const std::string& value){
+        auto sample=prepare({root,gauge},indicator_styles,{{"gpu.load",{value,font}}},{},0,{float(width),float(height)},Anchor::TopLeft,10,10,24,false);
+        ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();paint(sample,&ink);
+        std::array<int,3> counts{};
+        for(const auto& v:ink.VtxBuffer){
+            if(!(v.col>>24))continue;
+            int rgb[]={int(v.col&255),int((v.col>>8)&255),int((v.col>>16)&255)};
+            for(int c=0;c<3;++c)if(rgb[c]>115&&rgb[c]>rgb[(c+1)%3]+20&&rgb[c]>rgb[(c+2)%3]+20)++counts[c];
+            assert(std::isfinite(v.pos.x)&&std::isfinite(v.pos.y));
+        }
+        return counts;
+    };
+    const auto full=gradient_counts("100%"),half=gradient_counts("40%"),missing=gradient_counts("--");
+    assert(full[0]>0&&full[1]>0&&full[2]>0);
+    assert(half[0]>0&&half[1]>0&&half[2]==0);
+    assert(missing[0]==0&&missing[1]==0&&missing[2]==0);
+    gauge.indicator.gradient_reverse=true;
+    const auto reverse=gradient_counts("40%");
+    assert(reverse[2]>0&&reverse[1]>0&&reverse[0]==0);
+    gauge.indicator.thresholds={{30,"00FF00"}};
+    const auto override=gradient_counts("40%");
+    assert(override[0]==0&&override[1]>0&&override[2]==0);
+    gauge.width=1;gauge.height=1;gauge.indicator.thresholds.clear();gradient_counts("75%");
  }
  double measured=0;
  assert(indicator_value("cpu.temp","122°F",measured)&&std::abs(measured-50)<.001);
@@ -283,6 +309,21 @@ int main(int argc,char**argv){
   assert(std::abs(charge.geometry.boxes[0].h-discharge.geometry.boxes[0].h)<.001f);
   ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();paint(charge,&ink);assert(ink.VtxBuffer.Size>20);
  }
+ // In a rectangular 48x24 icon box a 90 degree turn exchanges
+ // path width and height, but centering and stroke remain unscaled.
+ {
+  auto bounds=[&](int angle,bool flip_x,bool flip_y){
+    ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();
+    paint_metric_icon(&ink,plug_icon(),ImVec2(20,30),{48,24},IM_COL32_WHITE,1,angle,flip_x,flip_y);
+    float l=10000,t=10000,r=-10000,b=-10000;
+    for(const auto& v:ink.VtxBuffer){l=std::min(l,v.pos.x);t=std::min(t,v.pos.y);r=std::max(r,v.pos.x);b=std::max(b,v.pos.y);}
+    assert(l>=31&&r<=57&&t>=29&&b<=55);
+    return Size{r-l,b-t};
+  };
+  auto normal=bounds(0,false,false),turned=bounds(90,true,false);
+  assert(normal.h>normal.w+3&&turned.w>turned.h+3);
+  assert(std::abs(normal.h-turned.w)<.01f&&std::abs(normal.w-turned.h)<.01f);
+ }
  // Rounded backgrounds must become real capsules on both axes.
  for(bool vertical:{false,true}){
   Node root;root.id="pill";root.overlay_padding_x=vertical?30:120;root.overlay_padding_y=vertical?120:30;
@@ -333,6 +374,39 @@ int main(int argc,char**argv){
   value.overlay_padding_x=7;value.overlay_padding_y=5;
   const auto padded=prepare({root,value},std::vector<Style>(2),{{value.token,reading}},{},0,{float(width),float(height)},Anchor::TopLeft,20,30,24,raised);
   assert(std::abs(padded.geometry.boxes[1].w-box.w-14)<.01f);assert(std::abs(padded.geometry.boxes[1].h-box.h-10)<.01f);
+ }
+ // Old converted Free Layout coordinates have two-digit readings. The
+ // reserved third digit and 100% loads must not push into sibling labels or
+ // cause the outer sibling group to overlap; actual ink retains its height.
+ {
+  Node hud;hud.id="old-overlay";hud.children={1,4};hud.gap=4;
+  Node fps_group;fps_group.id="old-fps-group";fps_group.children={2,3};fps_group.gap=4;
+  Node fps;fps.id="old-fps";fps.token="fps.value";fps.group=false;fps.scale=2;
+  Node label=fps;label.id="old-fps-label";label.token="fps.label";label.scale=1;
+  Node gpu;gpu.id="old-gpu-group";gpu.children={5,6};gpu.gap=4;
+  Node load=label;load.id="old-load";load.token="gpu.load";
+  Node cpu=label;cpu.id="old-next";cpu.token="cpu.label";
+  std::vector<Node> old={hud,fps_group,fps,label,gpu,load,cpu};
+  std::vector<Style> local_styles(old.size());
+  std::map<std::string,Text> sample_values={{"fps.value",{"84",font}},{"fps.label",{"FPS",font}},{"gpu.load",{"72%",font}},{"cpu.label",{"CPU",font}}};
+  sample_values["gpu.load"].slot="100%";
+  auto legacy=prepare(old,local_styles,sample_values,{},0,{1280,800},Anchor::TopLeft,10,10,24);
+  for(size_t i:{0u,1u,4u}){
+      old[i].free=true;
+      for(auto child:old[i].children){old[child].free_x=std::round(legacy.geometry.boxes[child].x-legacy.geometry.boxes[i].x);old[child].free_y=std::round(legacy.geometry.boxes[child].y-legacy.geometry.boxes[i].y);}
+  }
+  const auto baseline=prepare(old,local_styles,sample_values,{},0,{1280,800},Anchor::TopLeft,10,10,24);
+  for(const std::string fps_value:{"117","999","7","84"}){
+      auto dynamic=sample_values;dynamic["fps.value"].value=fps_value;dynamic["gpu.load"].value="100%";
+      auto reserved=prepare(old,local_styles,dynamic,{},0,{1280,800},Anchor::TopLeft,10,10,24);
+      for(size_t i=0;i<old.size();++i){const auto& a=baseline.geometry.boxes[i];const auto& b=reserved.geometry.boxes[i];assert(std::abs(a.x-b.x)<.001f&&std::abs(a.y-b.y)<.001f&&std::abs(a.w-b.w)<.001f&&std::abs(a.h-b.h)<.001f);}
+      for(auto pair:{std::pair<size_t,size_t>{1,4},{2,3},{5,6}}){const auto& a=reserved.geometry.boxes[pair.first];const auto& b=reserved.geometry.boxes[pair.second];assert(a.x+a.w<=b.x+.001f);}
+      assert(std::abs(reserved.geometry.boxes[2].h-fps_extent(dynamic["fps.value"],48,fps_value).h)<.001f);
+      ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();paint(reserved,&ink);assert(ink.VtxBuffer.Size>0);
+  }
+  old[3].free_x=2;const auto intentional=prepare(old,local_styles,sample_values,{},0,{1280,800},Anchor::TopLeft,10,10,24);
+  assert(std::abs(intentional.geometry.boxes[3].x-intentional.geometry.boxes[1].x-2)<.001f);
+  std::cout<<"PASS reserved free FPS 84/117/999/7, GPU 100%, adaptive old sibling positions and intentional overlap\n";
  }
  // Verify actual graph primitives: every style honors its node override,
  // and clearing it returns to the shared plugin color.
@@ -395,7 +469,7 @@ int main(int argc,char**argv){
     assert(std::abs(b.h-vertical_insets(nodes[i])-nodes[i].height)<.01f);
     ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();
     const auto color=IM_COL32(0xAB,0xCD,0xEF,255);
-    paint_metric_icon(&ink,*icon,ImVec2(b.x,b.y),{nodes[i].width,nodes[i].height},color);
+    paint_metric_icon(&ink,*icon,ImVec2(b.x,b.y),{nodes[i].width,nodes[i].height},color,1,nodes[i].icon_rotation,nodes[i].icon_flip_x,nodes[i].icon_flip_y);
     assert(ink.VtxBuffer.Size>10);
     for(const auto& v:ink.VtxBuffer){
       assert((v.col&0xffffff)==(color&0xffffff));

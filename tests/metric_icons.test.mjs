@@ -15,4 +15,8 @@ assert.deepEqual(validate(grp),validate(JSON.parse(JSON.stringify(grp))));
 assert.equal(duplicateElement(doc,id).layout.root.children[1].token,nodes[0].token);
 for(const [token,shape] of Object.entries(metricIcons)){assert.ok(shape.paths.length&&shape.paths.every(p=>p.length>1&&p.every(q=>q.length===2&&q.every(x=>x>=1&&x<=23))));assert.ok(readFileSync('experiments/native/claw_metric_icons.h','utf8').includes('"'+token+'"'))}
 assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...nodes[0],width:241}]}}));
+const oriented={...doc,root:{...doc.root,children:[{...nodes[0],iconRotation:270,iconFlipX:true,iconFlipY:false},nodes[1]]}};
+assert.deepEqual(validate(oriented),oriented);
+assert.equal(duplicateElement(oriented,id).layout.root.children[1].iconRotation,270);
+for(const [key,value] of [['iconRotation',45],['iconRotation','90'],['iconFlipX',1],['iconFlipY',null]])assert.throws(()=>validate({...oriented,root:{...oriented.root,children:[{...nodes[0],[key]:value}]}}));
 console.log('PASS 15 vector symbols, dimensions, independent transform, duplication, group sizing, raw geometry, persistence');

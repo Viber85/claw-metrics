@@ -32,6 +32,8 @@ struct Indicator {
     float fill_opacity=100,track_opacity=80;
     std::string track_color="50545C";
     std::vector<std::pair<double,std::string>> thresholds;
+    std::vector<std::string> gradient_colors;
+    bool gradient_reverse=false;
 };
 inline std::string indicator_source(const std::string& token){
     static const std::string prefix="indicator.";
@@ -48,6 +50,8 @@ struct Node {
     int font_weight=0; // 0 inherits the group/plugin; 1..4 are bundled faces.
     int font_family=0; // 0 inherits plugin; 1..9 are bundled families.
     int font_style=0; // 0 inherits, 1 normal, 2 italic.
+    int icon_rotation=0;
+    bool icon_flip_x=false,icon_flip_y=false;
     Axis axis=Axis::Row;
     Align align=Align::Center;
     SelfAlign self_align=SelfAlign::Auto;
@@ -78,13 +82,14 @@ inline bool valid_indicator(const Indicator& i){
        !range(i.thickness,1,120)||!range(i.fill_opacity,0,100)||!range(i.track_opacity,0,100)||i.thresholds.size()>2)return false;
     if(is_segmented(i.shape)&&(i.segment_count<2||i.segment_count>32||!range(i.segment_gap,0,24)))return false;
     auto rgb=[](const std::string& c){return c.size()==6&&c.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos;};
-    if(!rgb(i.track_color))return false;
+    if(!rgb(i.track_color)||(!i.gradient_colors.empty()&&(i.gradient_colors.size()<2||i.gradient_colors.size()>3)))return false;
+    for(const auto& c:i.gradient_colors)if(!rgb(c))return false;
     double prior=i.low-1;
     for(const auto& t:i.thresholds){if(!range(t.first,i.low,i.high)||t.first<=prior||!rgb(t.second))return false;prior=t.first;}
     return true;
 }
 inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
-                     Anchor anchor,float x,float y,float font,const Measure& measure,const NodeMeasure& node_measure={}) {
+                     Anchor anchor,float x,float y,float font,const Measure& measure,const NodeMeasure& node_measure={},const std::vector<Rect>* baseline=nullptr) {
     if(nodes.empty()||nodes.size()>96||root>=nodes.size()||!nodes[root].group||
        !range(screen.w,1,32768)||!range(screen.h,1,32768)||!range(x,0,2000)||
        !range(y,anchor==Anchor::CenterLeft||anchor==Anchor::CenterRight?-2000.f:0.f,2000)||!range(font,1,256)||static_cast<int>(anchor)<0||static_cast<int>(anchor)>7||!measure)
@@ -102,6 +107,8 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
            (n.self_align!=SelfAlign::Auto&&n.self_align!=SelfAlign::Start&&n.self_align!=SelfAlign::Center&&n.self_align!=SelfAlign::End)||
            (n.free&&!n.group)||!range(n.free_x,-2000,2000)||!range(n.free_y,-2000,2000)||
            (n.font_weight<0||n.font_weight>4)||(n.font_family<0||n.font_family>9)||(n.font_style<0||n.font_style>2)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
+           (n.icon_rotation!=0&&n.icon_rotation!=90&&n.icon_rotation!=180&&n.icon_rotation!=270)||
+           ((n.icon_rotation||n.icon_flip_x||n.icon_flip_y)&&(n.group||(!is_icon(n.token)&&n.token!="battery.time")))||
            !range(n.min_width,0,240)||
            !range(n.gap,0,n.group?240.f:80.f)||!range(n.padding,0,80)||!range(n.scale,.5,3.0)||
            !range(n.width,!n.group&&is_graph(n.token)?0.f:1.f,is_icon(n.token)?240.f:1000.f)||!range(n.height,1.f,240)||(!n.group&&!n.children.empty())||
@@ -112,6 +119,8 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
     validate(root,0);
     if(std::find(visited.begin(),visited.end(),false)!=visited.end())throw std::invalid_argument("Unreachable nodes");
     std::vector<Size> sizes(nodes.size());
+    std::vector<float> adjusted_x(nodes.size());
+    for(size_t i=0;i<nodes.size();++i)adjusted_x[i]=nodes[i].free_x;
     std::function<Size(size_t,float)> size=[&](size_t i,float inherited) -> Size {
         const auto& n=nodes[i];if(!n.visible)return {};
         const float scale=inherited*n.scale;
@@ -144,9 +153,29 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
                 sizes[child].w=target;
             }
             if(n.free){
+                if(baseline&&baseline->size()==nodes.size()){
+                    auto order=children;
+                    std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){return nodes[a].free_x<nodes[b].free_x;});
+                    for(size_t j=0;j<order.size();++j){
+                        const auto child=order[j];const auto& current=nodes[child];
+                        const float x=current.free_x,y=current.free_y;
+                        const auto& old=(*baseline)[child];const auto now=sizes[child];
+                        float next=x;
+                        for(size_t k=0;k<j;++k){
+                            const auto sibling=order[k];const auto& peer=nodes[sibling];
+                            const float px=peer.free_x,py=peer.free_y;
+                            const auto& prior=(*baseline)[sibling];const auto live=sizes[sibling];
+                            if(px>=x||px+prior.w>x+1.1f||py>=y+old.h-.25f||y>=py+prior.h-.25f)continue;
+                            if(py>=y+now.h-.25f||y>=py+live.h-.25f)continue;
+                            const float edge=adjusted_x[sibling]+live.w;
+                            if(edge>next+.05f)next=std::max(next,edge+std::max(0.f,std::min(4.f,x-px-prior.w)));
+                        }
+                        adjusted_x[child]=next;
+                    }
+                }
                 out={};
                 for(auto child:children){
-                    out.w=std::max(out.w,nodes[child].free_x+sizes[child].w);
+                    out.w=std::max(out.w,adjusted_x[child]+sizes[child].w);
                     out.h=std::max(out.h,nodes[child].free_y+sizes[child].h);
                 }
             }else if(n.axis==Axis::Column){
@@ -176,7 +205,7 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
             if(!nodes[child].visible)continue;
             const auto c=sizes[child];
             if(n.free){
-                place(child,px+px_inset+nodes[child].free_x,py+py_inset+nodes[child].free_y);
+                place(child,px+px_inset+adjusted_x[child],py+py_inset+nodes[child].free_y);
                 continue;
             }
             float cross=n.axis==Axis::Row?s.h-vertical_insets(n)-c.h:s.w-horizontal_insets(n)-c.w;

@@ -11,8 +11,21 @@ import {createRoot} from 'react-dom/client';
 import {Builder} from './src/modular/Builder';
 import {Studio,compactLayout} from './src/modular/Studio';
 import {defaults} from './src/controller';
+import {builtInTemplates} from './src/modular/templates';
+import {group,metric} from './src/modular/model';
 const doc=compactLayout();
-const settings={...defaults,fontsize:24,font_weight:'bold',opacity:87,rounding:14};
+const wide=builtInTemplates[0].create(),tall=builtInTemplates[1].create();
+const negative={...doc,anchor:'bottom-right',x:200,y:80,root:group('Negative origin',[
+ metric('fps.value',{freeX:-95,freeY:-30,scale:200}),metric('graph',{freeX:80,freeY:8,width:300,height:24})
+],{free:true,background:'#252B2F'})};
+const style_presets={
+ '10':{...wide.appearance,modular_layout:wide.layout},
+ '11':{...tall.appearance,modular_layout:tall.layout},
+ '12':{...defaults,modular_layout:negative}
+};
+window.slotSnapshot=JSON.stringify(style_presets);
+window.fixtureSlots=style_presets;
+const settings={...defaults,fontsize:24,font_weight:'bold',opacity:87,rounding:14,style_presets,style_names:{'10':'Wide strip','11':'Tall stack','12':'Negative origin'}};
 createRoot(document.getElementById('root')).render(<Builder initial={doc} workspace={Studio} settings={settings} topSafeInset={56} onApply={(doc,appearance)=>window.applied={doc,appearance}} onSaveStyle={async(id,doc,a,name)=>({presets:{[id]:{...a,modular_layout:doc}},names:{[id]:name}})}/>);
 `,
     },
@@ -96,7 +109,34 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         if(!window.applied.doc.root.free)throw Error('Free layout not applied');
         await click('Switch to Structured Layout');await click('Apply layout');
         if(window.applied.doc.root.free)throw Error('Structured layout not restored');
-        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings';
+        const previousApplied=window.applied;
+        await click('My overlays');
+        await document.fonts.ready;await settle();await settle();
+        const cards=[...document.querySelectorAll('.cm-saved-card')];
+        if(cards.length!==3)throw Error('Missing saved overlay thumbnails');
+        if(!q('.cm-fields').textContent.includes('Previews use sample readings'))throw Error('Missing sample-data disclosure');
+        for(const [i,card] of cards.entries()){
+          const frame=card.querySelector('.cm-saved-preview'),stage=card.querySelector('.cm-saved-preview-stage');
+          if(!frame||!stage||stage.style.visibility!=='visible')throw Error('Thumbnail '+i+' not fitted');
+          const bounds=frame.getBoundingClientRect();
+          for(const node of stage.querySelectorAll('.hud-node')){
+            const r=node.getBoundingClientRect();
+            if(r.left<bounds.left+1||r.top<bounds.top+1||r.right>bounds.right-1||r.bottom>bounds.bottom-1)
+              throw Error('Thumbnail '+i+' clips '+node.textContent);
+          }
+          if(card.querySelectorAll('button').length!==1)throw Error('Thumbnail introduces extra focus targets');
+          if(card.querySelector('button').getBoundingClientRect().height<44)throw Error('Thumbnail touch target too small');
+        }
+        const wideHud=cards[0].querySelector('.hud-group-node'),tallHud=cards[1].querySelector('.hud-group-node');
+        if(wideHud.getBoundingClientRect().width<wideHud.getBoundingClientRect().height*3)throw Error('Wide thumbnail shape lost');
+        if(tallHud.getBoundingClientRect().height<tallHud.getBoundingClientRect().width)throw Error('Tall thumbnail shape lost');
+        if(!cards[0].querySelector('[data-metric-icon]')||!cards[0].querySelector('[data-metric-indicator]'))throw Error('Thumbnail missing actual icon or indicator');
+        if(window.applied!==previousApplied||JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Browsing thumbnails mutated the current or saved overlay');
+        await click('Wide strip');
+        await click('Apply layout');
+        if(window.applied.doc.root.name!=='Signal Strip'||window.applied.appearance.font_family!=='tomorrow')throw Error('Preview card loads the wrong slot');
+        if(JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Loading thumbnail mutated saved slot');
+        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews';
       }catch(e){document.body.dataset.result='FAIL '+e.message}
     };
     fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}});</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
@@ -159,6 +199,12 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Preview background: Landscape');
     assert.equal(q('.cm-preview').dataset.scene, 'Dark');
     assert.ok(!q('.cm-dirty'));
+    await click('My overlays');
+    assert.equal(window.document.querySelectorAll('.cm-saved-card').length,3);
+    assert.ok(find('Wide strip')&&find('Tall stack')&&find('Negative origin'));
+    assert.equal(window.applied,undefined);
+    assert.equal(JSON.stringify(window.fixtureSlots),window.slotSnapshot);
+    await click('My overlays');
     find('CPU').focus();
     await settle();
     assert.match(q('.modular-hud > div > :nth-child(2)').style.outline, /solid/);
@@ -202,6 +248,8 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Auto scale to resolution');
     assert.equal(q('.cm-preview-head small').textContent,'1280 × 800');
     await click('My overlays');
+    assert.ok(q('.cm-saved-card .modular-hud .hud-metric'),'Saved style displays the real HUD structure');
+    assert.ok(q('.cm-fields').textContent.includes('Previews use sample readings'));
     await click('Style 1');
     assert.equal(window.applied, undefined);
     await click('Apply layout');

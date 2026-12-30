@@ -29,14 +29,14 @@ export function indicatorVisual(node:Node,reading:unknown,baseColor:string){
  const settings=node.indicator??indicatorSettings(node.token);
  const value=indicatorValue(node.token,reading);
  const fraction=value===null?null:Math.max(0,Math.min(1,(value-settings.min)/(settings.max-settings.min)));
- let color=baseColor;
- if(value!==null)for(const threshold of settings.thresholds)if(value>=threshold.value)color=threshold.color;
+ let color=baseColor,gradient=settings.gradient;
+ if(value!==null)for(const threshold of settings.thresholds)if(value>=threshold.value){color=threshold.color;gradient=undefined;}
  const w=node.width,h=node.height,shape=settings.shape;
  const t=Math.min(settings.thickness,shape==='horizontal'||shape==='segmented'?h:shape==='vertical'?w:Math.min(w,h)*.8);
  const radius=shape==='ring'?(Math.min(w,h)-t)/2:Math.min((w-t)/2,h-t);
  const cx=w/2,cy=shape==='semicircle'?(h+radius)/2:h/2;
  const start=shape==='ring'?-Math.PI/2:Math.PI,span=shape==='ring'?2*Math.PI:Math.PI;
- return {settings,value,fraction,color,w,h,shape,t,radius,cx,cy,start,span};
+ return {settings,value,fraction,color,gradient,w,h,shape,t,radius,cx,cy,start,span};
 }
 // Segments map the reading to the nearest whole segment. Keep exact telemetry in the separate value element.
 export function segmentGeometry(node:Node,fraction:number|null){
@@ -52,8 +52,14 @@ export function segmentGeometry(node:Node,fraction:number|null){
  const angularGap=Math.min(angle*.95,Math.min(requestedGap/r,angle*.8)+cap);
  return {count,lit,gap,width,angle,angularGap,thickness,r};
 }
+export function gradientColor(colors:string[],fraction:number,reverse=false):string{
+ const position=Math.max(0,Math.min(1,reverse?1-fraction:fraction))*(colors.length-1);
+ const index=Math.min(colors.length-2,Math.floor(position)),f=position-index;
+ const a=parseInt(colors[index].slice(1),16),b=parseInt(colors[index+1].slice(1),16);
+ return '#'+[16,8,0].map(shift=>Math.round(((a>>shift)&255)*(1-f)+((b>>shift)&255)*f).toString(16).padStart(2,'0').toUpperCase()).join('');
+}
 export function MetricIndicator({node,reading,color}:{node:Node;reading:unknown;color:string}){
- const {settings,value,fraction,color:fill,w,h,shape,t,radius,cx,cy,start,span}=indicatorVisual(node,reading,color);
+ const {settings,value,fraction,color:fill,gradient,w,h,shape,t,radius,cx,cy,start,span}=indicatorVisual(node,reading,color);
  const radiusFor=(width:number,height:number)=>settings.rounded?Math.min(width,height)/2:0;
  const arc=(f:number)=>{
   const point=(angle:number)=>[cx+radius*Math.cos(angle),cy+radius*Math.sin(angle)];
@@ -63,30 +69,51 @@ export function MetricIndicator({node,reading,color}:{node:Node;reading:unknown;
  };
  const track=settings.trackColor,alpha=settings.fillOpacity/100,trackAlpha=settings.trackOpacity/100;
  const f=fraction??0;
+ // IDs contain the exact settings and geometry, so repeated preview copies
+ // cannot accidentally reference a differently sized or colored definition.
+ const stops=gradient?.reverse?[...gradient.colors].reverse():gradient?.colors;
+ const id=['cmg',node.id,w,h,shape,t,f,...(stops||[]),settings.segmentCount,settings.segmentGap,settings.rounded].join('-').replace(/[^a-zA-Z0-9_-]/g,'_');
+ const angular=shape==='ring'||shape==='semicircle'||shape==='radial-segments';
+ const paint=gradient&&!angular?'url(#'+id+')':fill;
+ const radial=shape==='radial-segments',angleStart=radial?-Math.PI/2:start,angleSpan=radial?Math.PI*2:span;
+ const angleCx=radial?w/2:cx,angleCy=radial?h/2:cy;
+ const angularFill=(d:string,width:number,cap:'round'|'butt',a:number,b:number,_key:string|number)=>{
+  if(!gradient)return <path data-indicator-fill d={d} fill="none" stroke={fill} strokeOpacity={alpha} strokeWidth={width} strokeLinecap={cap}/>;
+  const r=radial?segmentGeometry(node,fraction).r:radius;
+  const closed=b-a>=2*Math.PI-.001,steps=Math.max(2,Math.ceil((b-a)*96/(Math.PI*2)));
+  const point=(angle:number)=>[angleCx+r*Math.cos(angle),angleCy+r*Math.sin(angle)].join(',');
+  const tint=(angle:number)=>gradientColor(gradient.colors,(angle-angleStart)/angleSpan,gradient.reverse);
+  return <g data-indicator-fill opacity={alpha}>
+  {Array.from({length:steps},(_,i)=>{const first=a+(b-a)*i/steps,last=a+(b-a)*(i+1)/steps,mid=(first+last)/2;return <path key={i} d={`M${point(first-(i>0?.003:0))} A${r} ${r} 0 0 1 ${point(last)}`} fill="none" stroke={tint(mid)} strokeWidth={width} strokeLinecap="butt"/>})}
+  {cap==='round'&&!closed&&[a,b].map((z,i)=><circle key={i} cx={angleCx+r*Math.cos(z)} cy={angleCy+r*Math.sin(z)} r={width/2} fill={tint(z)}/>)}
+  </g>;
+ };
+
  const half=Math.max(2,Math.min(w*.35,12)),distance=half*.25,stroke=Math.max(1,Math.min(3,h*.15));
  return <svg data-metric-indicator={node.token} data-indicator-value={value===null?'unavailable':value} data-indicator-fraction={fraction??'unavailable'}
  width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img"
  aria-label={indicatorSources[node.token]?.label+': '+(value===null?'No data':value+' '+indicatorSources[node.token]?.unit)} style={{display:'block',overflow:'hidden'}}>
- {shape==='segmented'||shape==='radial-segments'?(()=>{
+ {gradient&&!angular&&<defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1={shape==='vertical'?h:0} x2={shape==='vertical'?0:w} y2="0">{stops!.map((c,i)=><stop key={i} offset={i/(stops!.length-1)} stopColor={c}/>)}</linearGradient></defs>}
+ {shape==='segmented' ||shape==='radial-segments'?(()=>{
  const seg=segmentGeometry(node,fraction);
  return Array.from({length:seg.count},(_,i)=>{
   const active=i<seg.lit;
   if(shape==='segmented'){
    const x=i*(seg.width+seg.gap),y=(h-t)/2,rx=radiusFor(seg.width,t);
-   return <g key={i} data-indicator-segment={i}><rect x={x} y={y} width={seg.width} height={t} rx={rx} fill={track} fillOpacity={trackAlpha}/>{active&&<rect data-indicator-fill x={x} y={y} width={seg.width} height={t} rx={rx} fill={fill} fillOpacity={alpha}/>}</g>;
+   return <g key={i} data-indicator-segment={i}><rect x={x} y={y} width={seg.width} height={t} rx={rx} fill={track} fillOpacity={trackAlpha}/>{active&&<rect data-indicator-fill x={x} y={y} width={seg.width} height={t} rx={rx} fill={paint} fillOpacity={alpha}/>}</g>;
   }
   const a=-Math.PI/2+i*seg.angle+seg.angularGap/2,b=a+seg.angle-seg.angularGap;
   const point=(angle:number)=>[w/2+seg.r*Math.cos(angle),h/2+seg.r*Math.sin(angle)];
   const d=`M${point(a)} A${seg.r} ${seg.r} 0 0 1 ${point(b)}`;
   const cap=settings.rounded?'round':'butt';
-  return <g key={i} data-indicator-segment={i}><path d={d} fill="none" stroke={track} strokeOpacity={trackAlpha} strokeWidth={seg.thickness} strokeLinecap={cap}/>{active&&<path data-indicator-fill d={d} fill="none" stroke={fill} strokeOpacity={alpha} strokeWidth={seg.thickness} strokeLinecap={cap}/>}</g>;
+  return <g key={i} data-indicator-segment={i}><path d={d} fill="none" stroke={track} strokeOpacity={trackAlpha} strokeWidth={seg.thickness} strokeLinecap={cap}/>{active&&angularFill(d,seg.thickness,cap,a,b,i)}</g>;
  });
  })():shape==='horizontal'||shape==='vertical'?(()=>{
  const horizontal=shape==='horizontal',x=horizontal?0:(w-t)/2,y=horizontal?(h-t)/2:0,tw=horizontal?w:t,th=horizontal?t:h;
  const fw=horizontal?tw*f:tw,fh=horizontal?th:th*f;
- return <><rect x={x} y={y} width={tw} height={th} rx={radiusFor(tw,th)} fill={track} fillOpacity={trackAlpha}/>{f>0&&<rect data-indicator-fill x={x} y={horizontal?y:h-fh} width={fw} height={fh} rx={radiusFor(fw,fh)} fill={fill} fillOpacity={alpha}/>}</>;
+ return <><rect x={x} y={y} width={tw} height={th} rx={radiusFor(tw,th)} fill={track} fillOpacity={trackAlpha}/>{f>0&&<rect data-indicator-fill x={x} y={horizontal?y:h-fh} width={fw} height={fh} rx={radiusFor(fw,fh)} fill={paint} fillOpacity={alpha}/>}</>;
  })():<><path d={arc(1)} fill="none" stroke={track} strokeOpacity={trackAlpha} strokeWidth={t} strokeLinecap={settings.rounded?'round':'butt'}/>
- {f>0&&<path data-indicator-fill d={arc(f)} fill="none" stroke={fill} strokeOpacity={alpha} strokeWidth={t} strokeLinecap={settings.rounded?'round':'butt'}/>}</>}
+ {f>0&&angularFill(arc(f),t,settings.rounded?'round':'butt',start,start+span*f,'arc')}</>}
  {value===null&&<path data-indicator-unavailable d={`M${w/2-half} ${h/2} H${w/2-distance} M${w/2+distance} ${h/2} H${w/2+half}`} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="butt"/>}
  </svg>;
 }

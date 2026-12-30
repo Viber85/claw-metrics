@@ -26,7 +26,10 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    const icon=q('.claw-builder-stage [data-metric-icon="icon.cpu"]');
    check(icon&&icon.getAttribute('width')==='22'&&icon.getAttribute('height')==='22','Missing 22px live preview icon');
    check(icon.getAttribute('stroke').startsWith('#'),'Missing inherited color');
-   await click('Scale element · Y');
+   await click('Style');await click('Icon rotation');await click('90°');
+   await click('Flip horizontally');await click('Flip vertically');
+   check(icon.querySelector('g').getAttribute('transform')==='translate(12 12) rotate(90) scale(-1 -1) translate(-12 -12)','SVG transform mismatch');
+   await click('Size & position');await click('Scale element · Y');
    const input=[...document.querySelectorAll('label')].find(l=>l.textContent.trim()==='Scale from start (%)')?.querySelector('input');
    check(input,'Missing scale field');
    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'200');
@@ -34,6 +37,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Apply layout');
    const node=get(window.applied.root,'icon.cpu');
    check(node&&node.width===44&&node.height===44,'Icon scaling failed to persist');
+   check(node.iconRotation===90&&node.iconFlipX===true&&node.iconFlipY===true,'Icon style did not persist');
    check(q('.claw-builder-stage [data-metric-icon="icon.cpu"]').getAttribute('width')==='44','Preview did not resize');
    await click('Undo');check(q('.claw-builder-stage [data-metric-icon="icon.cpu"]').getAttribute('width')==='22','Undo resize failed');
    document.body.dataset.result='PASS icon gallery, selected independent SVG preview, resizing, Apply and Undo';

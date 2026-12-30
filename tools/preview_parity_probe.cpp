@@ -83,7 +83,9 @@ int main(int argc,char**argv){
  auto shrunk=prepare(doc.nodes,styles,compact,{},0,design_screen,doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font,mixed);
  for(size_t i=0;i<doc.nodes.size();++i){
   if(doc.nodes[i].id=="gpu-clock"||doc.nodes[i].id=="ram-value"){
-   if(!(shrunk.geometry.boxes[i].w+0.5f<frame.geometry.boxes[i].w))return 6;
+   const bool free_layout=std::any_of(doc.nodes.begin(),doc.nodes.end(),[](const Node& n){return n.group&&n.free;});
+   if(free_layout){if(std::abs(shrunk.geometry.boxes[i].w-frame.geometry.boxes[i].w)>.001f)return 6;}
+   else if(!(shrunk.geometry.boxes[i].w+0.5f<frame.geometry.boxes[i].w))return 6;
   }
  }
  scale_frame(frame,output_scale,physical);

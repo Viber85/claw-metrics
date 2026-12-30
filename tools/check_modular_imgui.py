@@ -116,7 +116,7 @@ def run(args):
                 document.update(anchor='top-left',x=10,y=10,paddingX=10,paddingY=10)
                 document['root'].update(axis='row',align='center',gap=8,children=[metric])
                 for i,(token,icon) in enumerate(icons.items()):
-                    n=deepcopy(metric);n.update(id='fixture-'+token,token=token,name=icon['label'],width=24+i*2,height=24+i*2,color='#ABCDEF',scale=100)
+                    n=deepcopy(metric);n.update(id='fixture-'+token,token=token,name=icon['label'],width=24+i*2,height=24+i*2+(12 if i%2 else 0),color='#ABCDEF',scale=100,iconRotation=90*(i%4),iconFlipX=bool(i%2),iconFlipY=bool(i%3))
                     document['root']['children'].append(n)
                 document=schema.validate_layout(document)
             if name=='metric-indicators':

@@ -1,4 +1,5 @@
 import {builtInTemplates} from './templates';
+import {SavedOverlayPreview} from './SavedOverlayPreview';
 import { designName } from './design-name';
 import { themeCSS } from '../ui-theme';
 import {
@@ -42,7 +43,7 @@ import {
 } from 'react-icons/fa';
 import { MetricIcon } from './MetricIcon';
 import { metricIcons,isIcon } from './icon-data';
-import { catalog, find, flatten, group, metric, move, parent, preset, type Layout, type Node } from './model';
+import { catalog, find, flatten, group, metric, move, parent, preset, validate, splitLegacyTdp, type Layout, type Node } from './model';
 import { enableFree, convertMeasuredFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
 import { arrangeGroups, selectableGroup, type Alignment, type Arrange } from './align';
 import { copyGroupStyle, canPasteGroupStyle, pasteGroupStyle, groupStyleFields, groupStyleValue, type GroupStyleClipboard, type GroupStyleKey } from './group-style';
@@ -428,7 +429,7 @@ export function Studio(p: StudioProps) {
     fitMode(true);
   };
   const slots = styleSlotIds.filter((id) => p.styleStore.presets[id]);
-  const loadStyle = (id: string) => {
+  const savedOverlay = (id: string) => {
     const saved = p.styleStore.presets[id] as Partial<Settings>;
     const data = { ...s, ...saved, ...styleMetricUpdatesFrom(saved, s) };
     const doc = saved.modular_layout ?? preset(data.hud_orientation, data);
@@ -446,9 +447,7 @@ export function Studio(p: StudioProps) {
       graph_style,
       unit_superscript,
     } = data;
-    load(
-      doc,
-      {
+    const look = {
         colors: { ...defaultColors, ...colors },
         fontsize,
         sans,
@@ -463,10 +462,10 @@ export function Studio(p: StudioProps) {
         opacity,
         graph_style,
         unit_superscript,
-      },
-      id,
-    );
+      };
+    return {doc:validate(splitLegacyTdp(doc)),look,data:{...data,...look}};
   };
+  const loadStyle=(id:string)=>{try{const {doc,look}=savedOverlay(id);load(doc,look,id)}catch{ /* Invalid slot cannot replace the active draft. */ }};
   const stamp = (n: Node, values: Partial<Node>) => {
     const doc = structuredClone(layout);
     Object.assign(find(doc.root, n.id)!, values);
@@ -918,11 +917,16 @@ export function Studio(p: StudioProps) {
                   ) : panel === 'library' ? (
                     <>
                       {!slots.length && <small>Use Save style to keep your first overlay here.</small>}
-                      {slots.map((id) => (
-                        <DialogButton key={id} onClick={() => loadStyle(id)}>
-                          {p.styleStore.names[id] || 'Style ' + id}
-                        </DialogButton>
-                      ))}
+                      {!!slots.length&&<small>Previews use sample readings.</small>}
+                      {slots.map(id=>{
+                        const name=p.styleStore.names[id] || 'Style '+id;
+                        let saved:ReturnType<typeof savedOverlay>|undefined;
+                        try{saved=savedOverlay(id)}catch{/* Keep the slot visible even if its layout is invalid. */}
+                        return <div className="cm-saved-card" key={id}>
+                          <DialogButton className="cm-saved-card-select" aria-label={name} disabled={!saved} onClick={()=>loadStyle(id)}><span>{name}</span></DialogButton>
+                          {saved?<SavedOverlayPreview layout={saved.doc} settings={saved.data}/>:<div className="cm-saved-preview"><small>Preview unavailable</small></div>}
+                        </div>;
+                      })}
                     </>
                   ) : (
                     <>

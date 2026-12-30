@@ -1,3 +1,13 @@
+## v0.4.19 — Saved overlay previews and styling
+
+**My overlays** shows individual previews with sample readings, without applying
+the saved design or contacting telemetry. Variable readings keep adequate
+space as FPS reaches three digits or utilization reaches 100%.
+
+The AC-connected status uses a monoline outline plug. **Edit → Style** supports
+individual icon rotation and mirroring, and graphical indicators can use solid
+colors or configurable gradients. Older updaters may show test.149.
+
 ## v0.4.18 — Resolution-aware overlay scaling and new templates
 
 **Templates:** Signal Strip and Pulse place all telemetry in one horizontal row;

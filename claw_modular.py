@@ -91,6 +91,14 @@ def validate_layout(value):
             if v['kind'] != 'metric' or icon or indicator or v['token'] in ('graph','graph.framegen','separator') or v['fontStyle'] not in ('normal','italic'):
                 raise ValueError('Invalid metric font style')
             out['fontStyle'] = v['fontStyle']
+        for field in ('iconRotation','iconFlipX','iconFlipY'):
+            if field in v:
+                if not (icon or (v['kind']=='metric' and v['token']=='battery.time')):
+                    raise ValueError('Invalid icon orientation target')
+                val = v[field]
+                if (field == 'iconRotation' and (type(val) is not int or val not in (0,90,180,270))) or (field != 'iconRotation' and type(val) is not bool):
+                    raise ValueError('Invalid icon orientation')
+                out[field] = val
         if indicator:
             i = v.get('indicator')
             if not isinstance(i, dict) or i.get('shape') not in INDICATOR_SHAPES or type(i.get('rounded')) is not bool or not isinstance(i.get('thresholds'), list) or len(i['thresholds']) > 2:
@@ -112,6 +120,11 @@ def validate_layout(value):
             out['indicator'] = {'shape': i['shape'], 'min': low, 'max': high, 'rounded': i['rounded'],
                 'thickness':number(i.get('thickness'),1,120), 'fillOpacity':number(i.get('fillOpacity'),0,100),
                 'trackOpacity':number(i.get('trackOpacity'),0,100), 'trackColor':track, 'thresholds':thresholds}
+            if 'gradient' in i:
+                g = i['gradient']
+                if not isinstance(g, dict) or type(g.get('reverse')) is not bool or not isinstance(g.get('colors'), list) or len(g['colors']) not in (2, 3) or not all(color(c) for c in g['colors']):
+                    raise ValueError('Invalid indicator gradient')
+                out['indicator']['gradient'] = {'colors': list(g['colors']), 'reverse': g['reverse']}
             if i['shape'] in SEGMENTED_SHAPES:
                 count = number(i.get('segmentCount', 16), 2, 32)
                 if count != int(count):
@@ -164,14 +177,16 @@ def encode_native(value):
         return format(value, '.17g')
     indicators = any(n['token'] in INDICATOR_TOKENS for n, _ in nodes)
     segmented = any(n['token'] in INDICATOR_TOKENS and n['indicator']['shape'] in SEGMENTED_SHAPES for n, _ in nodes)
-    resolution = any(k in layout for k in ('autoScale','referenceWidth','referenceHeight'))
+    gradients = any('gradient' in n.get('indicator', {}) for n, _ in nodes)
+    icon_orientation = gradients or any(any(k in n for k in ('iconRotation','iconFlipX','iconFlipY')) for n, _ in nodes)
+    resolution = icon_orientation or any(k in layout for k in ('autoScale','referenceWidth','referenceHeight'))
     mixed_style = resolution or any('fontStyle' in n for n, _ in nodes)
     mixed = mixed_style or any('fontFamily' in n for n, _ in nodes)
     skewed = mixed or any(n.get('backgroundSkew', 0) != 0 for n, _ in nodes)
     free = skewed or indicators or any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
     extended = free or any(key in layout for key in PADDING_SIDES) or any(
         any(key in node for key in (*PADDING_SIDES, 'minWidth')) for node, _ in nodes)
-    lines = ['CLAW_MODULAR_V14' if resolution else 'CLAW_MODULAR_V13' if mixed_style else 'CLAW_MODULAR_V12' if mixed else 'CLAW_MODULAR_V11' if skewed else 'CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    lines = ['CLAW_MODULAR_V16' if gradients else 'CLAW_MODULAR_V15' if icon_orientation else 'CLAW_MODULAR_V14' if resolution else 'CLAW_MODULAR_V13' if mixed_style else 'CLAW_MODULAR_V12' if mixed else 'CLAW_MODULAR_V11' if skewed else 'CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
     if resolution: lines.append(' '.join((str(int(layout.get('autoScale',True))),str(layout.get('referenceWidth',1920)),str(layout.get('referenceHeight',1200)))))
     for index, (n, children) in enumerate(nodes):
         fields = [n['id'].encode().hex() or '-', n['token'], str(int(n['kind'] == 'group')),
@@ -199,6 +214,8 @@ def encode_native(value):
             fields.append(str(FONT_FAMILIES.index(n['fontFamily']) + 1 if 'fontFamily' in n else 0))
         if mixed_style:
             fields.append(str(('', 'normal', 'italic').index(n.get('fontStyle',''))))
+        if icon_orientation:
+            fields += [str(n.get('iconRotation',0)), str(int(n.get('iconFlipX',False))), str(int(n.get('iconFlipY',False)))]
         if n['token'] in INDICATOR_TOKENS:
             i = n['indicator']
             fields += [str(INDICATOR_SHAPES.index(i['shape'])), numeric(i['min']), numeric(i['max']), numeric(i['thickness']),
@@ -207,6 +224,9 @@ def encode_native(value):
                 fields += [numeric(t['value']), t['color'][1:]]
             if i['shape'] in SEGMENTED_SHAPES:
                 fields += [str(i['segmentCount']), numeric(i['segmentGap'])]
+            if gradients:
+                g = i.get('gradient', {'colors': [], 'reverse': False})
+                fields += [str(len(g['colors'])), str(int(g['reverse']))] + [c[1:] for c in g['colors']]
         fields += [str(child) for child in children]
         lines.append(' '.join(fields))
     encoded = '\n'.join(lines) + '\n'

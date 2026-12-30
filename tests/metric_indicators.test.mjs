@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {readFileSync} from 'node:fs';
 const b=await build({stdin:{contents:"export * from './src/modular/model';export * from './src/modular/MetricIndicator';export * from './src/modular/resize';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false,jsx:'automatic'});
-const {metric,group,validate,find,isIndicator,indicatorCatalog,indicatorSources,indicatorSettings,indicatorShapes,indicatorDimensions,indicatorVisual,indicatorValue,segmentGeometry,resizeElement,duplicateElement}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const {metric,group,validate,find,isIndicator,indicatorCatalog,indicatorSources,indicatorSettings,indicatorShapes,indicatorDimensions,indicatorVisual,gradientColor,indicatorValue,segmentGeometry,resizeElement,duplicateElement}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 assert.equal(Object.keys(indicatorCatalog).length,18);
 assert.equal(Object.keys(indicatorSources).length,Object.keys(indicatorCatalog).length);
 let nodes=Object.keys(indicatorCatalog).map(t=>metric(t));assert.ok(nodes.every(n=>n.width===96&&n.height===16&&isIndicator(n.token)));
@@ -56,3 +56,22 @@ for(const shape of ['segmented','radial-segments']){
 console.log('PASS 18 vector indicator sources, 6 shapes, clamped values, thresholds, missing data, Fahrenheit, independent resize and validation');
 
 for(const shape of ['ring','semicircle']){const n=metric('indicator.fps.value',{width:1,height:1});n.indicator.shape=shape;const v=indicatorVisual(n,'60','#ffffff');assert.ok(v.radius>0&&v.t<1);}
+
+const colors=['#FF0000','#00FF00','#0000FF'];
+assert.equal(gradientColor(colors,0),colors[0]);
+assert.equal(gradientColor(colors,.25),'#808000');
+assert.equal(gradientColor(colors,.5),colors[1]);
+assert.equal(gradientColor(colors,1),colors[2]);
+assert.equal(gradientColor(colors,.25,true),'#008080');
+for(const shape of indicatorShapes){
+ const n={...node,...indicatorDimensions(shape),indicator:{...node.indicator,shape,gradient:{colors,reverse:true}}};
+ const doc2={...doc,root:{...doc.root,children:[n]}};
+ assert.deepEqual(validate(doc2).root.children[0].indicator.gradient,n.indicator.gradient);
+ assert.deepEqual(indicatorVisual(n,'46%','#FFFFFF').gradient,n.indicator.gradient);
+ assert.equal(indicatorVisual(n,'91%','#FFFFFF').gradient,undefined);
+ assert.equal(indicatorVisual(n,'--','#FFFFFF').fraction,null);
+ for(const gradient of [null,{}, {colors:['#ffffff'],reverse:false},{colors:['#ffffff','#12345'],reverse:false},{colors:['#ffffff','#000000'],reverse:1}]){
+  assert.throws(()=>validate({...doc2,root:{...doc2.root,children:[{...n,indicator:{...n.indicator,gradient}}]}}));
+ }
+}
+console.log('PASS gradient interpolation, reversal, all six shapes, threshold precedence, validated persistence and missing data');
