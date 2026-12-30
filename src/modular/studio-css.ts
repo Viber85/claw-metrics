@@ -147,6 +147,17 @@ export const studioCSS=`
 .cm-studio .cm-compact-row.cm-compact-number{gap:4px}
 .cm-studio .cm-compact-step button[aria-disabled=true]:focus-visible{opacity:1}
 
+/* Group selection and compact alignment tools. */
+.cm-studio .cm-row .cm-group-check{padding:4px!important}
+.cm-row .cm-group-check[aria-checked=true] .cm-compact-check{background:var(--accent);border-color:var(--accent)}
+.cm-studio .hud-node[data-multi-selected=true]{outline:1px solid var(--focus);outline-offset:1px}
+.cm-align-fields>strong{font-size:14px;font-weight:650;margin-bottom:4px}
+.cm-align-row{display:flex;gap:4px}
+.cm-studio .cm-align-row button{flex:1;flex-direction:row;padding:4px!important;gap:4px;min-height:44px!important;font-size:12px!important}
+.cm-studio .cm-align-row button svg{width:24px;height:24px}
+.cm-align-spacing-title{border-top:1px solid var(--studio-border);padding-top:8px;margin-top:4px}
+.cm-align-fields [role=alert]{padding:4px 0!important}
+
 /* Transform chrome lives in editor pixels, not in the saved HUD or zoom. */
 .cm-resize-selection{position:absolute;z-index:6;pointer-events:none;outline:1px solid var(--focus);outline-offset:0}
 .cm-transform-handle{position:absolute;width:44px;height:44px;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);display:grid;place-items:center;background:var(--accent);border:1px solid var(--focus);border-radius:8px;color:white;box-sizing:border-box}
