@@ -119,7 +119,7 @@ export function useResizeEditor(p:Props){
   {movable&&<span role="presentation" title="Move element" data-move-handle={id} className="cm-transform-handle cm-move-handle" style={{left:positions.move.x-box.x,top:positions.move.y-box.y}}><FiMove/></span>}
   {!elementLocked&&<span role="presentation" title="Scale element" data-resize-handle="se" className="cm-transform-handle cm-resize-handle" style={{left:positions.scale.x-box.x,top:positions.scale.y-box.y}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 5l14 14M5 12V5h7M12 19h7v-7"/></svg></span>}
   {elementLocked&&<span className="cm-locked-label" style={{top:Math.max(-28,4-box.y)}}><FiLock/> Locked</span>}
-  <span className="cm-resize-size">{Math.round(box.width/p.zoom)} × {Math.round(box.height/p.zoom)}</span>
+  <span className="cm-resize-size" style={!elementLocked?{left:positions.scale.x+96<=p.preview.current!.clientWidth?positions.scale.x-box.x+14:Math.max(4,positions.scale.x-96)-box.x,top:Math.max(4,Math.min(p.preview.current!.clientHeight-22,positions.scale.y-9))-box.y}:undefined}>{Math.round(box.width/p.zoom)} × {Math.round(box.height/p.zoom)}</span>
  </div>;
  const proportionControl=<CompactToggle label="Lock proportions" checked={pointerLocked} onChange={setPointerLocked}/>;
  const exactSize=(width:number|undefined,height:number|undefined)=>{

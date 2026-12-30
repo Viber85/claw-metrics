@@ -14,7 +14,7 @@ import {
   FiChevronRight,
   FiPlus,
   FiMinus,
-  FiLayers, FiEdit2, FiSliders, FiMoreHorizontal, FiGrid, FiCrosshair, FiLock,
+  FiLayers, FiEdit2, FiSliders, FiMoreHorizontal, FiGrid, FiCrosshair, FiLock, FiCopy, FiClipboard, FiX,
 } from 'react-icons/fi';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -44,6 +44,7 @@ import { metricIcons,isIcon } from './icon-data';
 import { catalog, find, flatten, group, metric, move, parent, preset, type Layout, type Node } from './model';
 import { enableFree, convertMeasuredFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
 import { arrangeGroups, selectableGroup, type Alignment, type Arrange } from './align';
+import { copyGroupStyle, canPasteGroupStyle, pasteGroupStyle, groupStyleFields, groupStyleValue, type GroupStyleClipboard, type GroupStyleKey } from './group-style';
 import { useResizeEditor } from './ResizeEditor';
 import { previewFontCSS } from './preview-fonts';
 import { scene } from './scene';
@@ -224,17 +225,38 @@ export function Studio(p: StudioProps) {
   const [alignError,setAlignError]=useState('');
   const [horizontalGap,setHorizontalGap]=useState(24);
   const [verticalGap,setVerticalGap]=useState(24);
-  const selectedGroups=checked.filter(id=>{const n=find(layout.root,id);return !!n&&selectableGroup(layout,n)});
+  const [clipboard,setClipboard]=useState<GroupStyleClipboard|null>(null);
+  const [pasteOpen,setPasteOpen]=useState(false);
+  const [styleKeys,setStyleKeys]=useState<GroupStyleKey[]>([]);
+  const [outlineOptionsOpen,setOutlineOptionsOpen]=useState(false);
+  const eligible=(n:Node)=>clipboard?canPasteGroupStyle(layout,n.id,clipboard):selectableGroup(layout,n);
+  const selectedGroups=checked.filter(id=>{const n=find(layout.root,id);return !!n&&eligible(n)});
   const multi=selectedGroups.length>0;
-  const alignAvailable=selectedGroups.length>=2;
+  const alignAvailable=selectedGroups.length>=2&&selectedGroups.every(id=>selectableGroup(layout,find(layout.root,id)!)&&parent(layout.root,id)?.id===parent(layout.root,selectedGroups[0])?.id);
   const aligning=alignOpen&&alignAvailable;
-  const clearGroups=()=>{setChecked([]);setAlignOpen(false);setAlignError('')};
+  const pasteAvailable=!!clipboard&&selectedGroups.length>0;
+  const pasting=pasteOpen&&pasteAvailable;
+  const clearGroups=()=>{setChecked([]);setAlignOpen(false);setAlignError('');setPasteOpen(false)};
   const toggleGroup=(id:string)=>{
-    const n=find(layout.root,id);if(!n||!selectableGroup(layout,n))return;
-    if(selectedGroups.includes(id)){setChecked(selectedGroups.filter(x=>x!==id));setAlignOpen(false)}
-    else {const owner=parent(layout.root,id)?.id;setChecked(selectedGroups.filter(x=>parent(layout.root,x)?.id===owner).concat(id))}
+    const n=find(layout.root,id);if(!n||!eligible(n))return;
+    if(selectedGroups.includes(id)){setChecked(selectedGroups.filter(x=>x!==id));setAlignOpen(false);setPasteOpen(false)}
+    else {const owner=parent(layout.root,id)?.id;setChecked((clipboard?selectedGroups:selectedGroups.filter(x=>parent(layout.root,x)?.id===owner)).concat(id))}
     setAlignError('');
   };
+  const clearClipboard=()=>{setClipboard(null);setStyleKeys([]);clearGroups()};
+  const copyStyle=()=>{
+    const result=copyGroupStyle(layout,active.id);if(!result)return;
+    setClipboard(result);setStyleKeys([]);setOutlineOptionsOpen(false);open('metrics');
+  };
+  const startPaste=()=>{if(pasteAvailable){setAlignOpen(false);setPasteOpen(true)}};
+  const pasteDraft=pasting&&clipboard?pasteGroupStyle(layout,clipboard,selectedGroups,styleKeys):layout;
+  const commitPaste=()=>{
+    if(!pasting||!styleKeys.length)return;
+    if(pasteDraft!==layout)p.commit(pasteDraft);
+    setPasteOpen(false);
+  };
+  const toggleStyleKey=(key:GroupStyleKey)=>setStyleKeys(old=>old.includes(key)?old.filter(k=>k!==key):[...old,key]);
+  const outlineDetails=groupStyleFields.filter(f=>['outlineColor','outlineWidth','outlineOpacity'].includes(f.key));
   const arrange=(operation:Arrange)=>{
     const result=arrangeGroups(layout,selectedGroups,readFreeBoxes(previewRef.current,p.zoom),operation);
     setAlignError(result.error||'');
@@ -243,7 +265,8 @@ export function Studio(p: StudioProps) {
   useEffect(()=>{
     if(checked.length!==selectedGroups.length)setChecked(selectedGroups);
     if(!alignAvailable)setAlignOpen(false);
-  },[layout,checked]);
+    if(!pasteAvailable)setPasteOpen(false);
+  },[layout,checked,clipboard]);
   useLayoutEffect(()=>{
     const el=previewRef.current;if(!el)return;
     const ids=new Set(selectedGroups);
@@ -251,9 +274,9 @@ export function Studio(p: StudioProps) {
       if(ids.has(node.dataset.nodeId!))node.dataset.multiSelected='true';
       else delete node.dataset.multiSelected;
     }
-  },[layout,checked,p.zoom]);
+  },[layout,checked,p.zoom,clipboard,pasteOpen,styleKeys]);
   const resize=useResizeEditor({layout,id:inspect?active.id:highlight,zoom:p.zoom,preview:previewRef,enabled:!multi&&!reorder&&!dragDoc&&!p.saveOpen,snap,commit:p.commit,freezeZoom:()=>fitMode(false)});
-  const draft = resize.draft || dragDoc || (reorder && previewOrder ? previewOrder : layout);
+  const draft = resize.draft || dragDoc || (reorder && previewOrder ? previewOrder : pasteDraft);
   useLayoutEffect(()=>{
     const el=previewRef.current;if(!el||!grid)return;
     const owner=parent(draft.root,inspect?active.id:highlight)||draft.root;
@@ -341,6 +364,7 @@ export function Studio(p: StudioProps) {
     if(resize.active)resize.finish(false);
     else if (p.saveOpen) open('metrics');
     else if (reorder) finishMove(false);
+    else if (pasting)setPasteOpen(false);
     else if (aligning){setAlignOpen(false);setAlignError('')}
     else if (multi)clearGroups();
     else if(more)setMore(false);
@@ -373,7 +397,7 @@ export function Studio(p: StudioProps) {
   useEffect(() => {
     if (fit && p.overlaySize.width && Math.abs(fitZoom - p.zoom) > 0.001) p.setZoom(fitZoom);
   }, [fit, fitZoom, p.overlaySize.width, p.zoom]);
-  const pageKey=aligning?'align':transient ? (p.saveOpen?'save':panel==='add'?addSection:panel) : screenTab==='Edit' ? (more?'actions':resize.mode?'scale':editSection) : screenTab==='Overlay' ? overlaySection : 'layers';
+  const pageKey=pasting?'paste':aligning?'align':transient ? (p.saveOpen?'save':panel==='add'?addSection:panel) : screenTab==='Edit' ? (more?'actions':resize.mode?'scale':editSection) : screenTab==='Overlay' ? overlaySection : 'layers';
   useEffect(() => {
     const el=scroll.current;
     if(el)el.scrollTop=0;
@@ -394,6 +418,7 @@ export function Studio(p: StudioProps) {
   },[pageKey,screenTab,active.id]);
   const load = (doc: Layout, look?: Partial<BuilderAppearance>, slot?: string, newDesign=false) => {
     pendingFree.current=(newDesign||doc.root.free)?{root:doc.root.id,includeRoot:newDesign}:null;
+    clearClipboard();
     p.replaceDraft(doc, look, slot);
     open('metrics');
     expand(new Set());
@@ -530,10 +555,10 @@ export function Studio(p: StudioProps) {
             if(dy||(dx&&parent(root,n.id)?.free)){event.preventDefault();event.stopPropagation();if(parent(root,n.id)?.free)movePrecise(n.id,dx,dy);else shift(n,dy);}
           }}
         >
-          {n.kind==='group'&&parent(root,n.id)?.free&&<DialogButton
+          {n.kind==='group'&&(clipboard||parent(root,n.id)?.free)&&<DialogButton
             className="cm-group-check" {...{role:"checkbox"}} aria-label={'Select group '+n.name}
             aria-checked={selectedGroups.includes(n.id)}
-            disabled={!selectableGroup(layout,n)||!!reorder||resize.active||(multi&&!selectedGroups.includes(n.id)&&parent(root,n.id)?.id!==parent(root,selectedGroups[0])?.id)}
+            disabled={!eligible(n)||!!reorder||resize.active||(!clipboard&&multi&&!selectedGroups.includes(n.id)&&parent(root,n.id)?.id!==parent(root,selectedGroups[0])?.id)}
             onClick={()=>toggleGroup(n.id)}
           ><span className="cm-compact-check" data-checked={selectedGroups.includes(n.id)}>{selectedGroups.includes(n.id)&&<FiCheck/>}</span></DialogButton>}
           <DialogButton
@@ -544,9 +569,9 @@ export function Studio(p: StudioProps) {
           >
             <FaGripVertical />
           </DialogButton>
-          <DialogButton className="cm-name" data-layer-id={n.id} onClick={() => (reorder ? finishMove(true) : multi ? (selectedGroups.includes(n.id)||parent(root,n.id)?.id===parent(root,selectedGroups[0])?.id)&&toggleGroup(n.id) : reveal(n.id))}>
+          <DialogButton className="cm-name" data-layer-id={n.id} onClick={() => (reorder ? finishMove(true) : multi ? (clipboard||selectedGroups.includes(n.id)||parent(root,n.id)?.id===parent(root,selectedGroups[0])?.id)&&toggleGroup(n.id) : reveal(n.id))}>
             {n.kind==='metric'&&isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color="currentColor"/>:<Icon />}
-            <span>{n.name}</span>{n.positionLocked&&<FiLock aria-label="Locked"/>}
+            <span>{n.name}</span>{n.positionLocked&&<FiLock aria-label="Locked"/>}{clipboard?.sourceId===n.id&&<small className="cm-style-source">Source</small>}
           </DialogButton>
           <DialogButton
             disabled={multi}
@@ -755,10 +780,10 @@ export function Studio(p: StudioProps) {
         e.preventDefault();
         e.stopPropagation();
         if(resize.mode)resize.togglePad();
-        else if(multi){if(alignAvailable)setAlignOpen(true)}
+        else if(multi){if(pasteAvailable&&!pasting)startPaste();else if(alignAvailable&&!pasting)setAlignOpen(true)}
         else if (!p.saving && !reorder && !resize.active) add();
       }}
-      onSecondaryActionDescription={resize.mode?'Toggle resize / navigation':multi?(alignAvailable&&!aligning?'Align':undefined):'Add element'}
+      onSecondaryActionDescription={resize.mode?'Toggle resize / navigation':multi?(pasting?undefined:pasteAvailable?'Paste style':alignAvailable&&!aligning?'Align':undefined):'Add element'}
       onOptionsButton={(event) => {
         if(multi){event.preventDefault();event.stopPropagation();return}
         if(resize.mode){event.preventDefault();event.stopPropagation();resize.finish(true);return}
@@ -811,7 +836,7 @@ export function Studio(p: StudioProps) {
             })}
           </Focusable>
           <Focusable flow-children="column" className="cm-fixed-head">
-            {aligning?<div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to selected groups" onClick={()=>{setAlignOpen(false);setAlignError('')}}><FiArrowLeft/></DialogButton><div><strong>Align</strong><small>{selectedGroups.length} groups selected</small></div></div>:detail ? <>
+            {pasting?<div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to selected groups" onClick={()=>setPasteOpen(false)}><FiArrowLeft/></DialogButton><div><strong>Paste style</strong><small>{clipboard!.sourceName} → {selectedGroups.length} selected {selectedGroups.length===1?'group':'groups'}</small></div></div>:aligning?<div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to selected groups" onClick={()=>{setAlignOpen(false);setAlignError('')}}><FiArrowLeft/></DialogButton><div><strong>Align</strong><small>{selectedGroups.length} groups selected</small></div></div>:detail ? <>
               {transient?<DialogButton className="cm-heading" onClick={back}><FiArrowLeft/>{info}</DialogButton>:
                 <div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to elements" onClick={back}><FiArrowLeft/></DialogButton><div><strong>{active.name}</strong><small>{(p.owner?.name||'Overlay')+' · '+(active.kind==='group'?'Group':isIcon(active.token)?'Icon':active.token.startsWith('indicator.')?'Indicator':'Reading')}</small></div></div>}
               {inspect&&!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-segment" aria-label="Element settings">
@@ -832,7 +857,15 @@ export function Studio(p: StudioProps) {
           </Focusable>
           <div ref={scroll} className="cm-scroll">
             <Focusable flow-children="column" className="cm-side">
-              {aligning ? <Focusable flow-children="column" className="cm-fields cm-align-fields">
+              {pasting ? <Focusable flow-children="column" className="cm-fields cm-style-paste-fields">
+                <Focusable flow-children="row" className="cm-style-paste-head"><strong>Choose what to paste</strong><DialogButton onClick={()=>setStyleKeys(styleKeys.length===groupStyleFields.length?[]:groupStyleFields.map(f=>f.key))}>{styleKeys.length===groupStyleFields.length?'Clear all':'Select all'}</DialogButton></Focusable>
+                {groupStyleFields.filter(field=>outlineOptionsOpen||!outlineDetails.some(f=>f.key===field.key)).map(field=><div key={field.key}>
+                  <DialogButton className="cm-compact-row" aria-label={'Paste '+field.label} {...{role:'checkbox'}} aria-checked={styleKeys.includes(field.key)} onClick={()=>toggleStyleKey(field.key)}><span className="cm-compact-label"><span className="cm-compact-check" data-checked={styleKeys.includes(field.key)}>{styleKeys.includes(field.key)&&<FiCheck/>}</span>{field.label}</span><span className="cm-compact-value">{groupStyleValue(clipboard!,field.key)}</span></DialogButton>
+                  {field.key==='outline'&&<DialogButton className="cm-compact-row cm-style-detail-toggle" aria-expanded={outlineOptionsOpen} onClick={()=>setOutlineOptionsOpen(!outlineOptionsOpen)}><span className="cm-compact-label">Outline details</span><span className="cm-compact-value">{outlineDetails.filter(f=>styleKeys.includes(f.key)).length}/3 {outlineOptionsOpen?<FiChevronUp/>:<FiChevronDown/>}</span></DialogButton>}
+                </div>)}
+                <small className="cm-style-paste-note">Only checked properties change. Positions, sizes and readings stay unchanged.</small>
+                {styleKeys.includes('opacity')&&!styleKeys.includes('background')&&selectedGroups.some(id=>!find(layout.root,id)?.background)&&<small>Opacity is visible only on groups with a background fill.</small>}
+              </Focusable>:aligning ? <Focusable flow-children="column" className="cm-fields cm-align-fields">
                 <strong>Align objects</strong>
                 {[['left','center-x','right'],['top','center-y','bottom']].map((line,i)=><Focusable key={i} flow-children="row" className="cm-align-row">
                   {line.map(direction=><DialogButton key={direction} aria-label={'Align '+alignLabels[direction as Alignment]} onClick={()=>arrange({align:direction as Alignment})}><AlignIcon direction={direction as Alignment}/><span>{alignLabels[direction as Alignment]}</span></DialogButton>)}
@@ -930,6 +963,7 @@ export function Studio(p: StudioProps) {
                 </>
               ) : (
                 <>
+                  {clipboard&&<Focusable flow-children="row" className="cm-style-clipboard"><FiClipboard/><span>Style copied from {clipboard.sourceName}</span><DialogButton aria-label="Clear copied style" onClick={clearClipboard}><FiX/></DialogButton></Focusable>}
                   <Focusable flow-children="row" className="cm-root-row">
                     <DialogButton disabled={multi} className="cm-name" data-layer-id={root.id} onClick={()=>reveal(root.id)}><FiLayers/><span>{root.name}</span></DialogButton>
                     <small>Group</small>
@@ -940,8 +974,8 @@ export function Studio(p: StudioProps) {
             </Focusable>
           </div>
           {!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-panel-actions">
-            {aligning?<DialogButton className="cm-primary" onClick={()=>{setAlignOpen(false);setAlignError('')}}>Done</DialogButton>:screenTab==='Elements'&&multi?<><DialogButton onClick={clearGroups}>Clear</DialogButton>{alignAvailable&&<DialogButton className="cm-primary" onClick={()=>setAlignOpen(true)}>Align</DialogButton>}</>:screenTab==='Elements'?<><DialogButton className="cm-primary" disabled={tabBlocked} onClick={add}><FiPlus/>Add element</DialogButton></>:
-             screenTab==='Edit'?<><DialogButton disabled={tabBlocked||!active.visible||!!active.positionLocked} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>{p.actionFields&&<DialogButton aria-pressed={more} onClick={()=>setMore(!more)}><FiMoreHorizontal/>{more?'Done':'More'}</DialogButton>}</>:
+            {pasting?<><DialogButton onClick={()=>setPasteOpen(false)}>Cancel</DialogButton><DialogButton className="cm-primary cm-style-paste-action" disabled={!styleKeys.length} onClick={commitPaste}>Apply to {selectedGroups.length} {selectedGroups.length===1?'group':'groups'}</DialogButton></>:aligning?<DialogButton className="cm-primary" onClick={()=>{setAlignOpen(false);setAlignError('')}}>Done</DialogButton>:screenTab==='Elements'&&multi?<><DialogButton onClick={clearGroups}>Clear</DialogButton>{alignAvailable&&<DialogButton className={pasteAvailable?undefined:"cm-primary"} onClick={()=>setAlignOpen(true)}>Align</DialogButton>}{pasteAvailable&&<DialogButton className="cm-primary cm-style-paste-action" onClick={startPaste}>Paste style</DialogButton>}</>:screenTab==='Elements'?<><DialogButton className="cm-primary" disabled={tabBlocked} onClick={add}><FiPlus/>Add element</DialogButton></>:
+             screenTab==='Edit'?<>{editSection==='Style'&&active.kind==='group'&&active.id!==layout.root.id&&!more?<DialogButton className="cm-primary" disabled={tabBlocked} onClick={copyStyle}><FiCopy/>Copy style</DialogButton>:<DialogButton disabled={tabBlocked||!active.visible||!!active.positionLocked} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>}{p.actionFields&&<DialogButton aria-pressed={more} onClick={()=>setMore(!more)}><FiMoreHorizontal/>{more?'Done':'More'}</DialogButton>}</>:
              <DialogButton onClick={()=>{fitMode(true);p.setZoom(fitZoom)}}><FiMaximize/>Fit to screen</DialogButton>}
           </Focusable>}
         </Focusable>
@@ -981,16 +1015,17 @@ export function Studio(p: StudioProps) {
             {p.preview(multi?'':resize.active?resize.id:drag.current?.id || reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
             {grid&&draft.root.free&&<span className="cm-editor-grid" aria-hidden="true" style={{backgroundSize:[gridStep,gridStep,gridStep*4,gridStep*4].map(v=>v+'px '+v+'px').join(','),backgroundPosition:Array.from({length:4},()=>gridOrigin.x+'px '+gridOrigin.y+'px').join(',')}}/>}
             {resize.chrome}
+            {pasting&&styleKeys.length>0&&<span className="cm-style-preview-note">Preview · selected style properties</span>}
             {resize.guides.x!==undefined&&<span className="cm-guide cm-guide-x" style={{left:resize.guides.x}}/>}
             {resize.guides.y!==undefined&&<span className="cm-guide cm-guide-y" style={{top:resize.guides.y}}/>}
             {guides.x!==undefined&&<span className="cm-guide cm-guide-x" style={{left:guides.x}}/>}
             {guides.y!==undefined&&<span className="cm-guide cm-guide-y" style={{top:guides.y}}/>}
           </div>
           <Focusable flow-children="row" className="cm-preview-foot">
-            <DialogButton disabled={!p.canUndo || !!reorder || resize.active} onClick={p.undo}>
+            <DialogButton disabled={!p.canUndo || !!reorder || resize.active || pasting} onClick={p.undo}>
               <FiRotateCcw /> Undo
             </DialogButton>
-            <DialogButton disabled={!p.canRedo || !!reorder || resize.active} onClick={p.redo}>
+            <DialogButton disabled={!p.canRedo || !!reorder || resize.active || pasting} onClick={p.redo}>
               <FiRotateCw /> Redo
             </DialogButton>
             {draft.root.free&&<><DialogButton className="cm-grid-toggle" aria-label="Show grid" aria-pressed={grid} onClick={()=>setGrid(v=>!v)}><FiGrid/> Grid</DialogButton>
@@ -1016,8 +1051,8 @@ export function Studio(p: StudioProps) {
         <DialogButton onClick={back}>
           <b>B</b> {reorder || resize.mode ? 'Cancel' : 'Back'}
         </DialogButton>
-        {(!multi||alignAvailable&&!aligning)&&<DialogButton onClick={resize.mode?resize.togglePad:multi?()=>setAlignOpen(true):add} disabled={p.saving || !!reorder || (multi&&!alignAvailable)}>
-          <b>X</b> {resize.mode?(resize.padMode?'Navigate':'Resize'):multi?'Align':'Add element'}
+        {(!multi||!pasting&&(pasteAvailable||alignAvailable&&!aligning))&&<DialogButton onClick={resize.mode?resize.togglePad:multi?(pasteAvailable?startPaste:()=>setAlignOpen(true)):add} disabled={p.saving || !!reorder || (multi&&!alignAvailable&&!pasteAvailable)}>
+          <b>X</b> {resize.mode?(resize.padMode?'Navigate':'Resize'):multi?(pasteAvailable?'Paste style':'Align'):'Add element'}
         </DialogButton>}
         {!multi&&(inspect || panel === 'metrics') &&
           !p.saveOpen &&
@@ -1028,7 +1063,7 @@ export function Studio(p: StudioProps) {
           )}
         <DialogButton
           className="cm-save"
-          disabled={p.saving || !!reorder || resize.active}
+          disabled={p.saving || !!reorder || resize.active || pasting}
           onClick={() => {
             clearGroups();
             Inspect(false);
@@ -1038,7 +1073,7 @@ export function Studio(p: StudioProps) {
         >
           Save style
         </DialogButton>
-        <DialogButton className="cm-apply" disabled={p.saving || !!reorder || resize.active} onClick={p.apply}>
+        <DialogButton className="cm-apply" disabled={p.saving || !!reorder || resize.active || pasting} onClick={p.apply}>
           <FiCheck /> Apply layout
         </DialogButton>
       </Focusable>

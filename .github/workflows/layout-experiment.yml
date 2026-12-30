@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.9 ZIP
+name: Build Claw Metrics v0.4.10 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.9-fullscreen-editor
+  group: claw-metrics-v0.4.10-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -88,6 +88,8 @@ jobs:
           node tests/metric_indicators.test.mjs
           node tests/metric_icons_editor.test.cjs "$(command -v google-chrome)"
           node tests/metric_indicators_editor.test.cjs "$(command -v google-chrome)"
+          node tests/group_style.test.mjs
+          node tests/group_style_editor.test.cjs "$(command -v google-chrome)"
           node tests/align.test.mjs
           node tests/align_editor.test.cjs "$(command -v google-chrome)"
           node tests/resize.test.mjs
@@ -403,7 +405,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.9.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.10.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -422,28 +424,28 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.9', package['version']
+              assert package['version'] == '0.4.10', package['version']
           print(archive,archive.stat().st_size)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.9
-          path: ClawMetrics-v0.4.9.zip
+          name: ClawMetrics-v0.4.10
+          path: ClawMetrics-v0.4.10.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Multi-select groups with checkboxes in Free Layout. Align appears when two or more visible, unlocked siblings are selected. Six alignment tools use the selection bounds; horizontal and vertical spacing use exact pixel gaps and actual measured dimensions. Each operation is a single undo step; locked children follow their parent without changing relative position. Existing touch transforms, Grid/Snap and renderer settings remain unchanged.
+          Copy Style from a group, select one or several destination groups and choose exactly which style properties to paste. Background color/opacity, corner radius, outline options and inherited font weight can be transferred independently or together. Preview the changes before applying them; one undo restores all affected groups. Locked groups can receive style changes without changing their saved position or size. Existing Align / Distribute remains available for eligible sibling groups.
 
-          Existing structured layouts and renderer transport remain compatible. Browser and automated packaging tests are required; physical handheld validation remains to be done.
+          Move and Scale handles now have 22 px visible surfaces and 12 px glyphs, while preserving the original 44 px non-overlapping touch targets. Existing native/Advanced renderer transport, saved layouts, precise positioning, grid and snap remain compatible. Physical handheld validation remains to be done.
           EOF
-          gh release create v0.4.9 ClawMetrics-v0.4.9.zip \
+          gh release create v0.4.10 ClawMetrics-v0.4.10.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.9 – Group alignment & spacing" \
+            --title "Claw Metrics v0.4.10 – Copy and paste group styles" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.9.zip ClawMetrics-v0.2.4-test.139.zip
-          gh release create v0.2.4-test.139 ClawMetrics-v0.2.4-test.139.zip \
+          cp ClawMetrics-v0.4.10.zip ClawMetrics-v0.2.4-test.140.zip
+          gh release create v0.2.4-test.140 ClawMetrics-v0.2.4-test.140.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.9 – Update from older test builds" \
+            --title "Claw Metrics v0.4.10 – Update from older test builds" \
             --notes-file release-notes.txt

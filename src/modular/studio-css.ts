@@ -158,10 +158,27 @@ export const studioCSS=`
 .cm-align-spacing-title{border-top:1px solid var(--studio-border);padding-top:8px;margin-top:4px}
 .cm-align-fields [role=alert]{padding:4px 0!important}
 
+/* The clipboard is a flat, contextual extension of the existing group list. */
+.cm-style-clipboard{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--studio-border)}
+.cm-style-clipboard>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--focus);font-size:13px;font-weight:600}
+.cm-studio .cm-style-clipboard button{flex:none;padding:4px 8px!important;background:transparent!important}
+.cm-style-source{font-size:11px;color:var(--muted);font-weight:400}
+.cm-style-paste-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.cm-studio .cm-style-paste-head button{width:auto!important;flex:none}
+.cm-style-paste-fields .cm-compact-row{min-height:var(--studio-hit)!important}
+.cm-style-paste-fields .cm-compact-row[aria-checked=true]{background:var(--raised)!important}
+.cm-style-paste-fields .cm-compact-label{display:flex;align-items:center;gap:8px}
+.cm-style-paste-fields .cm-compact-value{max-width:42%}
+.cm-studio .cm-style-paste-fields .cm-style-detail-toggle{padding-left:36px!important;color:var(--muted)!important}
+.cm-style-paste-note{padding:4px 0}
+.cm-style-preview-note{position:absolute;bottom:8px;left:8px;z-index:5;pointer-events:none;background:var(--surface);border:1px solid var(--studio-border);border-radius:4px;padding:4px 8px;color:var(--ink);font-size:12px}
+.cm-studio .cm-panel-actions .cm-style-paste-action{flex:1.5}
+
 /* Transform chrome lives in editor pixels, not in the saved HUD or zoom. */
 .cm-resize-selection{position:absolute;z-index:6;pointer-events:none;outline:1px solid var(--focus);outline-offset:0}
-.cm-transform-handle{position:absolute;width:44px;height:44px;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);display:grid;place-items:center;background:var(--accent);border:1px solid var(--focus);border-radius:8px;color:white;box-sizing:border-box}
-.cm-transform-handle svg{width:24px;height:24px;stroke-width:1.9;pointer-events:none}
+.cm-transform-handle{position:absolute;width:44px;height:44px;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);display:grid;place-items:center;background:transparent;border:0;box-sizing:border-box}
+.cm-transform-handle::before{content:'';position:absolute;inset:11px;background:var(--accent);border:1px solid var(--focus);border-radius:4px;pointer-events:none;box-sizing:border-box}
+.cm-transform-handle svg{position:relative;width:12px;height:12px;stroke-width:1.9;pointer-events:none;color:white;background:var(--accent)}
 .cm-move-handle{cursor:grab}.cm-move-handle:active{cursor:grabbing}.cm-resize-handle{cursor:nwse-resize}
 .cm-repeat-host{display:flex;flex:none;touch-action:manipulation}.cm-repeat-button{touch-action:manipulation}
 .cm-editor-grid{position:absolute;inset:0;pointer-events:none;z-index:3;background-image:linear-gradient(to right,rgba(160,177,200,.10) 1px,transparent 1px),linear-gradient(to bottom,rgba(160,177,200,.10) 1px,transparent 1px),linear-gradient(to right,rgba(160,177,200,.24) 1px,transparent 1px),linear-gradient(to bottom,rgba(160,177,200,.24) 1px,transparent 1px)}
