@@ -6,6 +6,30 @@ from sensors import draw
 
 
 class Settings(unittest.TestCase):
+    def test_metric_family_native_config_uses_only_visible_bundled_faces(self):
+        import json
+        from unittest.mock import patch
+        layout=json.loads((Path(__file__).resolve().parents[1]/'assets/modular/two-rows.json').read_text())
+        metrics=[]
+        def scan(node):
+            if node['kind']=='metric' and node['token'] not in ('graph','graph.framegen','separator'): metrics.append(node)
+            for child in node['children']:scan(child)
+        scan(layout['root'])
+        metrics[0]['fontFamily']='tomorrow'
+        metrics[1]['fontFamily']='victormono'
+        metrics[1]['visible']=False
+        def bundled(family,italic):
+            return {weight:'/fonts/%s-%s-%s.ttf'%(family,italic,weight) for weight in main.FONT_WEIGHTS[1:]} if family!='barlow' else None
+        settings={'modular_enabled':True,'modular_layout':layout,'sans':True,'font_family':'quantico','font_italic':True}
+        with patch.object(main,'selected_font_paths',side_effect=bundled):
+            config=main.mango_config(settings,native_spacing=True)
+            line=next(x for x in config.splitlines() if x.startswith('claw_metric_font_files='))
+            self.assertIn('26|/fonts/tomorrow-True-light.ttf',line)
+            self.assertIn('29|/fonts/tomorrow-True-bold.ttf',line)
+            self.assertNotIn('victormono',line)
+            self.assertNotIn('claw_metric_font_files=',main.mango_config({**settings,'sans':False},native_spacing=True))
+            self.assertNotIn('claw_metric_font_files=',main.mango_config(settings,native_spacing=False))
+
     def test_old_settings_keep_power_and_visibility(self):
         d = main.normalize({'power': False, 'gpu': False, 'fontsize': 22})
         self.assertFalse(d['gpu'])

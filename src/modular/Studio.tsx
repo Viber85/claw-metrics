@@ -47,7 +47,8 @@ import { arrangeGroups, selectableGroup, type Alignment, type Arrange } from './
 import { copyGroupStyle, canPasteGroupStyle, pasteGroupStyle, groupStyleFields, groupStyleValue, type GroupStyleClipboard, type GroupStyleKey } from './group-style';
 import { useResizeEditor } from './ResizeEditor';
 import { previewFontCSS } from './preview-fonts';
-import {fontChoices,fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
+import {fontPreviewChoices} from "./font-preview";
+import {fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
 import { scene } from './scene';
 import { studioCSS } from './studio-css';
 import { BackgroundEditor } from '../pages/BackgroundEditor';
@@ -680,7 +681,7 @@ export function Studio(p: StudioProps) {
           <>
             <CompactToggle label="Use bundled font" checked={s.sans} onChange={(sans) => look({ sans })} />
             <CompactSelect label="Font family" value={fontFamily(s.font_family)} disabled={!s.sans}
-              options={fontChoices} onChange={(value)=>look({font_family:fontFamily(value),font_italic:value==='barlow'?false:s.font_italic})}/>
+              options={fontPreviewChoices()} onChange={(value)=>look({font_family:fontFamily(value),font_italic:value==='barlow'?false:s.font_italic})}/>
             <CompactToggle label={fontItalicLabel(fontFamily(s.font_family))} checked={!!s.font_italic}
               disabled={!s.sans||fontFamily(s.font_family)==='barlow'} onChange={(font_italic)=>look({font_italic})}/>
             {s.font_family==='quantico'&&<small>Quantico has Regular and Bold. Light and SemiBold use the available cuts.</small>}

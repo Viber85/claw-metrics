@@ -24,8 +24,8 @@ with tempfile.TemporaryDirectory() as directory:
     (tmp/'modular.json').write_text(json.dumps(manifest))
     def atomic(path,text):
         staging=path.with_suffix('.tmp');staging.write_text(text);os.replace(staging,path)
-    def settings(size=24, style="line", background="linear", enabled=True, units=False, family="barlow", italic=False):
-        value=main.normalize({'font_family':family,'font_italic':italic,'unit_superscript':units,'token_colors':{'tdp.label':'FFAC12','tdp.value':'DDEEFF'},'token_weights':{'tdp.label':'bold','tdp.value':'light'},'modular_enabled':enabled,'modular_layout':docs['two-rows'],'graph_style':style,'background':{'mode':background,'outline_enabled':True,'outline_width':2,'outline_opacity':60},'rounding':1000,'opacity':0 if background=='solid' else 80,'fontsize':size,'fps':True,'cpu':True,'gpu':True,'ram':True,'vram':True,'battery':True,'tdp':True,'draw':True,'frametime':True,'time':True,'hud_position':'top-left','metrics':{'graph':True,'fps_average':True,'fps_low1':True,'ram_game':True,'ram_swap':True}})
+    def settings(size=24, style="line", background="linear", enabled=True, units=False, family="barlow", italic=False, document=None):
+        value=main.normalize({'font_family':family,'font_italic':italic,'unit_superscript':units,'token_colors':{'tdp.label':'FFAC12','tdp.value':'DDEEFF'},'token_weights':{'tdp.label':'bold','tdp.value':'light'},'modular_enabled':enabled,'modular_layout':document or docs['two-rows'],'graph_style':style,'background':{'mode':background,'outline_enabled':True,'outline_width':2,'outline_opacity':60},'rounding':1000,'opacity':0 if background=='solid' else 80,'fontsize':size,'fps':True,'cpu':True,'gpu':True,'ram':True,'vram':True,'battery':True,'tdp':True,'draw':True,'frametime':True,'time':True,'hud_position':'top-left','metrics':{'graph':True,'fps_average':True,'fps_low1':True,'ram_game':True,'ram_swap':True}})
         atomic(config,main.mango_config(value,native_spacing=True)+'fps_limit=60\n')
         # Match the production Apply layout contract: the native loader watches
         # modular.layout.enabled, not modular_enabled in MangoHud.conf.
@@ -36,6 +36,13 @@ with tempfile.TemporaryDirectory() as directory:
         document['root'].update(outline=True,outlineWidth=2,outlineColor='#AA66FF',outlineOpacity=40)
         document['root']['children'][0].update(paddingX=5,paddingY=3,outline=True,outlineWidth=3,outlineColor='#22CC88',outlineOpacity=40)
     docs['graph-focus'].update(anchor='center-left',x=16,y=-12)
+    if (ROOT/'assets/fonts/selected/manifest.json').is_file():
+        def mixed(node):
+            if node['kind']=='metric' and node['token']=='fps.value': node['fontFamily']='quantico'
+            if node['kind']=='metric' and node['token']=='cpu.load': node['fontFamily']='victormono'
+            for child in node['children']:mixed(child)
+        mixed(docs['graph-focus']['root'])
+
     stress=copy.deepcopy(docs['two-rows']);stress['root'].update(id='stress-root',axis='column',children=[])
     metric=copy.deepcopy(docs['two-rows']['root']['children'][1]['children'][1]['children'][-1])
     for row in range(4):
@@ -71,26 +78,26 @@ with tempfile.TemporaryDirectory() as directory:
             if stop.wait(2):return
             atomic(transport,'CLAW_MODULAR_V1\ntruncated')
             if stop.wait(2):return
-            atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'area','radial',units=True)
+            atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'area','radial',units=True,document=docs['graph-focus'])
             if stop.wait(2):return
-            settings(26,'bars','solid',units=True,family="tomorrow",italic=True) if (ROOT/"assets/fonts/selected/manifest.json").is_file() else settings(26,'bars','solid',units=True)
+            settings(26,'bars','solid',units=True,family="tomorrow",italic=True,document=docs['graph-focus']) if (ROOT/"assets/fonts/selected/manifest.json").is_file() else settings(26,'bars','solid',units=True)
             if stop.wait(2):return
-            settings(26,'dual','linear',family='sciencegothic',italic=True) if (ROOT/'assets/fonts/selected/manifest.json').is_file() else settings(26,'dual','linear')
+            settings(26,'dual','linear',family='sciencegothic',italic=True,document=docs['graph-focus']) if (ROOT/'assets/fonts/selected/manifest.json').is_file() else settings(26,'dual','linear')
             if stop.wait(2):return
-            settings(26,'smooth','radial')
+            settings(26,'smooth','radial',document=docs['graph-focus'])
             if stop.wait(2):return
             atomic(transport,schema.encode_native(docs['two-rows']));settings(24,'dual_layer','linear')
             if stop.wait(2):return
             settings(24,'line','solid',False)
             if stop.wait(2):return
-            atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'line','radial')
+            atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'line','radial',document=docs['graph-focus'])
             if stop.wait(2):return
             atomic(transport,schema.encode_native(stress));settings(24,'dual_layer','radial')
             if stop.wait(2):return
             atomic(transport,schema.encode_native(free));settings(24,'line','radial')
             if stop.wait(2):return
             docs['graph-focus'].update(anchor='center-right',x=42,y=-17)
-            atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'line','radial')
+            atomic(transport,schema.encode_native(docs['graph-focus']));settings(24,'line','radial',document=docs['graph-focus'])
         except Exception as error:errors.append(error)
     worker=threading.Thread(target=transitions);worker.start()
     env={**os.environ,'VK_LAYER_PATH':str(tmp),'VK_INSTANCE_LAYERS':'VK_LAYER_CLAW_METRICS_modular_ci','VK_ICD_FILENAMES':str(icds[0]),'DISABLE_MANGOHUD':'1','MANGOHUD_CONFIGFILE':str(config),'CLAW_METRICS_VERIFY':'1'}
@@ -105,6 +112,10 @@ with tempfile.TemporaryDirectory() as directory:
         for family in ('tomorrow','sciencegothic'):
             assert re.search(r'CLAW_FONT_FACE configured=.*ClawFont-'+family+r'-italic-regular.ttf regular=.*'+family+r'-italic-regular',log),('Live native font reload did not load selected face',family)
 
+    if (ROOT/'assets/fonts/selected/manifest.json').is_file():
+        for token,family,index in [('fps.value','quantico',7),('cpu.load','victormono',6)]:
+            for style in ('normal','italic'):
+                assert re.search(r'CLAW_METRIC_FACE token='+re.escape(token)+r' family='+str(index)+r' face=.*'+family+'-'+style,log),('Independent live native face missing',token,style)
     assert {int(m[0]) for m in matches}==expected_counts,matches
     for count,key,fps,vertices,outside,frame in matches:
         assert float(fps)>0 and int(vertices)>100 and outside=='0',matches

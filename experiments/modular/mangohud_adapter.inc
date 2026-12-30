@@ -1,3 +1,4 @@
+extern std::array<std::array<ImFont*,5>,10> claw_metric_families;
 // Included at the end of hud_elements.cpp: reuses its actual fonts/colors/sensors.
 bool ClawTryModular() {
     const char* filename=std::getenv("CLAW_MODULAR_LAYOUT_FILE");
@@ -174,7 +175,7 @@ bool ClawTryModular() {
     try {
         const auto size=ImGui::GetIO().DisplaySize;
         const ImU32 root_fill=styles[0].fill;styles[0].fill=0;
-        auto frame=claw_modular::prepare(active->nodes,styles,readings,graph,0,{size.x,size.y},active->anchor,active->x,active->y,p.font_size*p.font_scale,p.claw_unit_superscript,{nullptr,claw_metric_light,claw_metric_regular,claw_metric_semibold,claw_bold_fps_font},p.font_file.find("ClawFont-")!=std::string::npos);
+        auto frame=claw_modular::prepare(active->nodes,styles,readings,graph,0,{size.x,size.y},active->anchor,active->x,active->y,p.font_size*p.font_scale,p.claw_unit_superscript,{nullptr,claw_metric_light,claw_metric_regular,claw_metric_semibold,claw_bold_fps_font},p.font_file.find("ClawFont-")!=std::string::npos,claw_metric_families,p.font_file==p.claw_light_font_file?1:p.font_file==p.claw_semibold_font_file?3:p.font_file==p.claw_bold_font_file?4:2);
         frame.graph_style=int(p.claw_graph_style);
         frame.framegen=framegen;
         const auto& box=frame.geometry.boxes[0];
@@ -188,6 +189,11 @@ bool ClawTryModular() {
         auto* draw=ImGui::GetForegroundDrawList();const int before=draw->VtxBuffer.Size;
         claw_modular::paint(frame,draw);
         if(std::getenv("CLAW_METRICS_VERIFY")){
+            if(data.n_frames%60==0){
+                for(size_t i=0;i<frame.nodes.size();++i)
+                    if(frame.nodes[i].font_family&&frame.node_readings[i].font)
+                        std::fprintf(stderr,"CLAW_METRIC_FACE token=%s family=%d face=%s\n",frame.nodes[i].token.c_str(),frame.nodes[i].font_family,frame.node_readings[i].font->GetDebugName());
+            }
             static std::string previous_font;
             const auto loaded_name=claw_metric_regular?claw_metric_regular->GetDebugName():"missing";
             const std::string font_signature=p.font_file+"|"+loaded_name;

@@ -14,7 +14,8 @@ import { FaPalette, FaChevronRight, FaPlay, FaPen } from "react-icons/fa";
 
 import * as Core from "../controller";
 import {styleSlotIds} from "../style-presets";
-import {fontChoices,fontFamily,fontItalicLabel,fontWeightNames} from "../modular/font-options";
+import {fontPreviewChoices} from "../modular/font-preview";
+import {fontFamily,fontItalicLabel,fontWeightNames} from "../modular/font-options";
 
 type FontWeight = Core.FontWeight;
 type StyleCategory = Core.StyleCategory;
@@ -57,7 +58,7 @@ export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
           <PanelSectionRow><Field label="GLOBAL" description="Global settings apply by default. Custom element overrides remain until explicitly reset." /></PanelSectionRow>
           {toggle("sans", "Use bundled font")}
           <PanelSectionRow><DropdownItem label="Font family" selectedOption={fontFamily(settings.font_family)}
-            rgOptions={fontChoices} disabled={!ready||!settings.sans}
+            rgOptions={fontPreviewChoices()} disabled={!ready||!settings.sans}
             onChange={o=>update({font_family:fontFamily(o.data),font_italic:o.data==='barlow'?false:settings.font_italic})}/></PanelSectionRow>
           <PanelSectionRow><ToggleField label={fontItalicLabel(fontFamily(settings.font_family))} checked={!!settings.font_italic}
             disabled={!ready||!settings.sans||fontFamily(settings.font_family)==='barlow'} onChange={font_italic=>update({font_italic})}/></PanelSectionRow>

@@ -32,6 +32,7 @@ struct Style {
     std::array<ImU32,2> indicator_threshold_colors{};
 };
 using FontFaces=std::array<ImFont*,5>; // 0 is automatic.
+using FamilyFaces=std::array<FontFaces,10>; // index 0 inherits global.
 struct Frame {
     std::vector<Node> nodes;
     std::vector<Style> styles;
@@ -108,7 +109,7 @@ inline Size reading_size(const Text& text,const std::string& token,float size,bo
 }
 inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
                      std::map<std::string,Text> readings, std::vector<float> graph,
-                     size_t root,Size screen,Anchor anchor,float x,float y,float font,bool unit_superscript=false,const FontFaces& faces={},bool reserve_widest_digit=false) {
+                     size_t root,Size screen,Anchor anchor,float x,float y,float font,bool unit_superscript=false,const FontFaces& faces={},bool reserve_widest_digit=false,const FamilyFaces& families={},int base_weight=2) {
     if(nodes.empty()||nodes.size()>96||root>=nodes.size()||styles.size()!=nodes.size()||graph.size()>30000)throw std::invalid_argument("Invalid drawing snapshot");
     for(const auto& s:styles)if(!range(s.rounding,0,1000)||!range(s.outline_width,0,12)||!range(s.separator_opacity,0,100)||!range(s.background_skew,-20,20))throw std::invalid_argument("Invalid drawing style");
     for(float value:graph)if(!range(value,0,1000000))throw std::invalid_argument("Invalid graph sample");
@@ -128,7 +129,17 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
             const auto found=frame.readings.find(n.token);
             if(found!=frame.readings.end()){
                 auto text=found->second;
-                if(weight&&faces[weight]){text.font=faces[weight];if(!text.prefix.empty())text.prefix_font=faces[weight];}
+                auto face=[&](ImFont* original){
+                    int w=weight;
+                    if(!w){
+                        w=base_weight;
+                        for(int k=1;k<=4;++k)if(faces[k]&&original==faces[k]){w=k;break;}
+                    }
+                    if(n.font_family>0&&n.font_family<10&&w>0&&w<=4&&families[n.font_family][w])return families[n.font_family][w];
+                    return weight&&faces[weight]?faces[weight]:original;
+                };
+                text.font=face(text.font);
+                if(!text.prefix.empty())text.prefix_font=face(text.prefix_font?text.prefix_font:found->second.font);
                 frame.node_readings[i]=std::move(text);
             }
         }
@@ -150,13 +161,14 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
             auto zeroes=eights;
             for(char& digit:zeroes)if(digit=='8')digit='0';
             auto widest=eights;
-            if(reserve_widest_digit){
+            const bool reserve=reserve_widest_digit||frame.nodes[index].font_family>1;
+            if(reserve){
                 char chosen='0';
                 for(char digit='1';digit<='9';++digit)
                     if(text.font->GetCharAdvance(digit)>text.font->GetCharAdvance(chosen))chosen=digit;
                 for(char& digit:widest)if(digit=='8')digit=chosen;
             }
-            for(const auto* reference:{&eights,&zeroes,reserve_widest_digit?&widest:nullptr}){
+            for(const auto* reference:{&eights,&zeroes,reserve?&widest:nullptr}){
                 if(!reference)continue;
                 auto slot=reading_size(text,token,size,unit_superscript,*reference);
                 extent.w=std::max(extent.w,slot.w);extent.h=std::max(extent.h,slot.h);

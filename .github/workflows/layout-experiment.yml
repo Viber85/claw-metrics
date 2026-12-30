@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.14 ZIP
+name: Build Claw Metrics v0.4.15 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.14-fullscreen-editor
+  group: claw-metrics-v0.4.15-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -221,6 +221,7 @@ jobs:
           python3 ../experiments/enable_apu_v3_metrics.py src
           python3 ../experiments/apply_token_styles.py src
           python3 ../experiments/enable_fps_size_center.py src
+          python3 ../experiments/enable_metric_families.py src
           python3 ../experiments/enable_exact_edge_anchors.py src
           python3 ../experiments/enable_frametime_graph_styles.py src
           python3 ../experiments/enable_zero_vertical_padding.py src
@@ -412,7 +413,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.14.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.15.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -442,36 +443,39 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.14', package['version']
+              assert package['version'] == '0.4.15', package['version']
           assert archive.stat().st_size < 30 * 1024 * 1024, 'ZIP exceeds legacy updater discovery limit'
           # Run the actual v0.4.13 discovery logic against the built file metadata,
           # not merely a synthetic hardcoded success.
           import subprocess, hashlib
           legacy_updates={}
           exec(subprocess.check_output(['git','show','f446527daeb3897480205917b13e479a48fb29c7:updates.py'],text=True),legacy_updates)
-          tag='v0.4.14'
+          tag='v0.4.15'
           digest=hashlib.sha256(archive.read_bytes()).hexdigest()
           metadata={'tag_name':tag,'draft':False,'assets':[{'name':archive.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{archive.name}','digest':'sha256:'+digest,'size':archive.stat().st_size}]}
-          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.14'
+          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.15'
+          previous_updates={}
+          exec(subprocess.check_output(['git','show','0586562f4fb8697364e41d6b904976dcde44e4fc:updates.py'],text=True),previous_updates)
+          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.15'
           print(archive,archive.stat().st_size,'legacy updater accepts actual ZIP size and SHA-256')
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.14
-          path: ClawMetrics-v0.4.14.zip
+          name: ClawMetrics-v0.4.15
+          path: ClawMetrics-v0.4.15.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Hotfix to make the font release discoverable by the in-plugin updater. v0.4.13 exceeded the older 30 MiB asset limit due to a development sourcemap. The installation ZIP omits the sourcemap, retains all eight selected font families and must pass the previous updater's actual discovery logic before publication. Future discovery accepts official SHA-256-verified assets below 64 MiB. No native renderer, font, or layout change.
+          Font menus render each family using its real bundled face. Edit > Style lets each text metric select a different font family or inherit the overlay default, with existing independent weights. Both Advanced and Native renderers preserve per-element selections in layouts, presets and imports. Older designs retain their global font. The package is checked with both the pre-0.4.14 and 0.4.14 update discovery logic.
           EOF
-          gh release create v0.4.14 ClawMetrics-v0.4.14.zip \
+          gh release create v0.4.15 ClawMetrics-v0.4.15.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.14 – Updater compatibility hotfix" \
+            --title "Claw Metrics v0.4.15 – Metric font families and font previews" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.14.zip ClawMetrics-v0.2.4-test.144.zip
-          gh release create v0.2.4-test.144 ClawMetrics-v0.2.4-test.144.zip \
+          cp ClawMetrics-v0.4.15.zip ClawMetrics-v0.2.4-test.145.zip
+          gh release create v0.2.4-test.145 ClawMetrics-v0.2.4-test.145.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.14 – Update from older test builds" \
+            --title "Claw Metrics v0.4.15 – Update from older test builds" \
             --notes-file release-notes.txt

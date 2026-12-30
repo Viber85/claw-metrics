@@ -1,3 +1,4 @@
+import type {FontFamily} from './font-options';
 import {isIcon,iconCatalog} from './icon-data';
 export {isIcon,iconCatalog} from './icon-data';
 export const MIN_ELEMENT_SCALE=50, MAX_ELEMENT_SCALE=300;
@@ -39,7 +40,7 @@ export function indicatorDimensions(shape:IndicatorShape):{width:number;height:n
 }
 type Padding={paddingX?:number;paddingY?:number;paddingLeft?:number;paddingRight?:number;paddingTop?:number;paddingBottom?:number};
 export const paddingSides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
-export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;indicator?:IndicatorSettings;fontWeight?:FontWeight;children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;indicator?:IndicatorSettings;fontWeight?:FontWeight;fontFamily?:FontFamily;children:Node[];token:string;width:number;height:number};
 export type Layout=Padding & {schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
 export const catalog:Record<string,string>={
@@ -137,9 +138,9 @@ export function splitLegacyTdp(layout:Layout):Layout{
   for(let i=0;i<groupNode.children.length;i++){
    const child=groupNode.children[i];
    if(child.kind==='metric'&&child.token==='tdp.value'&&count+2<=96){
-    const label=metric('tdp.label',{id:child.id.slice(0,85)+'-tdp-label',color:child.color,visible:child.visible});
-    const reading=metric('tdp.reading',{id:child.id.slice(0,84)+'-tdp-value',color:child.color,visible:child.visible,fontWeight:child.fontWeight});
-    const container:Node={...child,kind:'group',name:'TDP',axis:'row',gap:4,children:[label,reading],fontWeight:undefined};
+    const label=metric('tdp.label',{id:child.id.slice(0,85)+'-tdp-label',color:child.color,visible:child.visible,fontFamily:child.fontFamily});
+    const reading=metric('tdp.reading',{id:child.id.slice(0,84)+'-tdp-value',color:child.color,visible:child.visible,fontWeight:child.fontWeight,fontFamily:child.fontFamily});
+    const container:Node={...child,kind:'group',name:'TDP',axis:'row',gap:4,children:[label,reading],fontWeight:undefined,fontFamily:undefined};
     groupNode.children[i]=container;count+=2;
    }else if(child.kind==='group')visit(child);
   }
@@ -181,6 +182,7 @@ export function validate(input:any):Layout{
   if(depth>0&&v.kind==='group'&&v.backgroundSkew!==undefined)extras.backgroundSkew=number(v.backgroundSkew,-20,20);
   if(v.kind==='metric'&&v.token==='separator'&&v.separatorOpacity!==undefined)extras.separatorOpacity=number(v.separatorOpacity,0,100);
   if(v.fontWeight!==undefined){if(!['light','regular','semibold','bold'].includes(v.fontWeight))throw new Error('Invalid font weight.');extras.fontWeight=v.fontWeight;}
+  if(v.fontFamily!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||v.token==='separator'||!['barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic'].includes(v.fontFamily))throw new Error('Invalid metric font family.');extras.fontFamily=v.fontFamily;}
   const indicator=v.kind==='metric'&&isIndicator(v.token);
   if(indicator){
    const i=v.indicator;if(!i||!indicatorShapes.includes(i.shape)||typeof i.rounded!=='boolean'||!Array.isArray(i.thresholds)||i.thresholds.length>2)throw new Error('Invalid indicator settings.');

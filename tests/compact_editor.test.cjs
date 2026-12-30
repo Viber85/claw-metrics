@@ -59,7 +59,9 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    check(findDoc(window.applied.root,window.ids.frame).freeY===132,'Exact Y did not persist');
    await click('Undo');await click('Apply layout');
    check(findDoc(window.applied.root,window.ids.frame).freeY===before.freeY,'Undo did not restore offset');
-   await click('Overlay');await click('Typography');await click('Font family');await click('Tomorrow');await document.fonts.ready;await settle();
+   await click('Overlay');await click('Typography');await click('Font family');await document.fonts.ready;await settle();
+   for(const [slug,name] of [['tomorrow','ClawFont-tomorrow-normal'],['victormono','ClawFont-victormono-normal'],['barlow','ClawPreviewBarlow']]){const sample=q('[data-font-specimen='+slug+']');check(sample&&getComputedStyle(sample).fontFamily.includes(name)&&document.fonts.check('400 18px '+name),'Menu specimen missing '+slug)}
+   await click('Tomorrow');await document.fonts.ready;await settle();
    check(getComputedStyle(q('.modular-hud')).fontFamily.includes('ClawFont-tomorrow-normal'),'Selected family missing from real preview');
    await click('Italic');await document.fonts.ready;await settle();
    const selectedFamily=getComputedStyle(q('.modular-hud')).fontFamily;
@@ -67,6 +69,11 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    await click('Apply layout');check(window.appearance.font_family==='tomorrow'&&window.appearance.font_italic===true,'Font choice not persisted');
    await click('Undo');check(getComputedStyle(q('.modular-hud')).fontFamily.includes('ClawFont-tomorrow-normal'),'Italic undo failed');
    await click('Redo');check(getComputedStyle(q('.modular-hud')).fontFamily.includes('ClawFont-tomorrow-italic'),'Italic redo failed');
+   findNode(window.ids.frame).click();await settle();await click('Style');await click('Font family');await click('Victor Mono');await document.fonts.ready;await settle();
+   check(getComputedStyle(findNode(window.ids.frame)).fontFamily.includes('ClawFont-victormono-italic'),'Metric override not rendered');
+   check(getComputedStyle(findNode(window.ids.fps)).fontFamily.includes('ClawFont-tomorrow-italic'),'Sibling global font changed');
+   await click('Apply layout');check(findDoc(window.applied.root,window.ids.frame).fontFamily==='victormono','Metric family not persisted');
+   await click('Font family');await click('Use global font');await settle();check(getComputedStyle(findNode(window.ids.frame)).fontFamily.includes('ClawFont-tomorrow-italic'),'Reset did not inherit');
    await click('New');await click('Blank overlay');await settle();await click('Apply layout');
    check(window.applied.root.free&&window.applied.root.children.length===0,'Blank overlay not Free by default');
    document.body.dataset.result='PASS Free defaults, compact rows, single press, hold +/−, release/cancel, Y exact, undo';

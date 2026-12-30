@@ -15,6 +15,27 @@ class ModularSchemaTests(unittest.TestCase):
     def setUp(self):
         self.layout = json.loads((ROOT / 'experiments/modular/two-rows.json').read_text())
 
+    def test_metric_family_roundtrip_and_compatibility(self):
+        import claw_modular
+        group = self.layout['root']['children'][0]
+        metric = group['children'][0]
+        self.assertEqual(metric['kind'],'metric')
+        legacy = schema.encode_native(self.layout)
+        for family in schema.FONT_FAMILIES:
+            metric['fontFamily'] = family
+            validated = schema.validate_layout(self.layout)
+            self.assertEqual(validated['root']['children'][0]['children'][0]['fontFamily'],family)
+            encoded = schema.encode_native(self.layout)
+            self.assertTrue(encoded.startswith('CLAW_MODULAR_V12\n'))
+            self.assertEqual(encoded,claw_modular.encode_native(self.layout))
+        for bad in ('invalid','',None,1,{}):
+            metric['fontFamily'] = bad
+            with self.assertRaises(ValueError): schema.validate_layout(self.layout)
+        del metric['fontFamily']
+        self.assertEqual(legacy,schema.encode_native(self.layout))
+        group['fontFamily']='tomorrow'
+        with self.assertRaises(ValueError): schema.validate_layout(self.layout)
+
     def test_group_background_skew_roundtrip_and_old_transport(self):
         import claw_modular
         group = self.layout['root']['children'][0]

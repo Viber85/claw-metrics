@@ -1256,6 +1256,25 @@ def mango_config(settings, native_spacing=False, show_framegen=False):
         ])
         if not is_horizontal:
             lines.append("claw_vertical_category_gap=" + str(d["vertical_category_gap"]))
+    if d["sans"] and native_spacing and d["modular_enabled"]:
+        families = set()
+        def scan_fonts(node):
+            if not node["visible"]: return
+            if node.get("fontFamily"): families.add(node["fontFamily"])
+            for child in node["children"]: scan_fonts(child)
+        scan_fonts(d["modular_layout"]["root"])
+        entries = []
+        for family in FONT_FAMILIES:
+            if family not in families: continue
+            paths = (dict((w, sans_font(w)) for w in FONT_WEIGHTS[1:]) if family == "barlow"
+                     else selected_font_paths(family, d["font_italic"]))
+            if paths:
+                for index,w in enumerate(FONT_WEIGHTS[1:], 1):
+                    path = paths[w]
+                    if any(c in path for c in ("|", "\r", "\n")): continue
+                    entries.extend((str((FONT_FAMILIES.index(family)+1)*5+index),path))
+        if entries:
+            lines.append("claw_metric_font_files=" + "|".join(entries))
     if d["sans"]:
         chosen = selected_font_paths(d["font_family"], d["font_italic"])
         primary = chosen[d["font_weight"]] if chosen else sans_font(d["font_weight"])

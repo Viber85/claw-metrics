@@ -6,8 +6,8 @@
 #include <sstream>
 using namespace claw_modular;
 int main(int argc,char**argv){
- if(argc!=7&&argc!=8)return 2;
- const bool selected_font=argc==8;
+ if(argc!=7&&argc!=8&&argc!=9)return 2;
+ const bool selected_font=argc>=8&&std::string(argv[7])=="selected";
  const float size=std::stof(argv[5]);
  ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;
  io.DisplaySize={1280,800};io.DeltaTime=1.f/60;io.BackendFlags|=ImGuiBackendFlags_RendererHasVtxOffset;
@@ -16,12 +16,24 @@ int main(int argc,char**argv){
  const char* names[]={"Light","Regular","SemiBold","Bold"};
  for(int i=1;i<=4;++i){const auto name=directory+"BarlowSemiCondensed-"+names[i-1]+".ttf";
   faces[i]=name==path?font:io.Fonts->AddFontFromFileTTF(name.c_str(),size);if(!faces[i])return 3;}
+ std::ifstream transport(argv[2]);std::string encoded((std::istreambuf_iterator<char>(transport)),{});
+ const auto doc=decode(encoded);FamilyFaces mixed{};
+ if(argc==9){
+  const std::string folder=argv[8];const char* family[]={"","barlow","anybody","georama","archivo","tomorrow","victormono","quantico","baijamjuree","sciencegothic"};
+  const char* weight[]={"","light","regular","semibold","bold"};
+  for(const auto& n:doc.nodes)if(n.font_family&&!mixed[n.font_family][1]){
+   const int f=n.font_family;
+   for(int w=1;w<=4;++w){
+    const auto file=f==1?folder+"/../BarlowSemiCondensed-"+names[w-1]+".ttf":folder+"/"+family[f]+"-normal-"+weight[w]+".ttf";
+    mixed[f][w]=io.Fonts->AddFontFromFileTTF(file.c_str(),size);if(!mixed[f][w])return 7;
+   }
+  }
+ }
  io.FontDefault=font;io.Fonts->Build();
  unsigned char* atlas;int aw,ah;io.Fonts->GetTexDataAsAlpha8(&atlas,&aw,&ah);
  std::ofstream pgm(std::string(argv[4])+"-atlas.pgm",std::ios::binary);
  pgm<<"P5\n"<<aw<<" "<<ah<<"\n255\n";pgm.write((char*)atlas,aw*ah);pgm.close();
- std::ifstream transport(argv[2]);std::string encoded((std::istreambuf_iterator<char>(transport)),{});
- const auto doc=decode(encoded);std::map<std::string,Text> readings;
+ std::map<std::string,Text> readings;
  std::ifstream snapshot(argv[3]);std::string line;
  while(std::getline(snapshot,line)){
   std::istringstream row(line);std::string key,value,slot;
@@ -36,17 +48,18 @@ int main(int argc,char**argv){
   if(a.outline){const unsigned rgb=std::stoul(a.outline_color,nullptr,16);styles[i].outline=IM_COL32(rgb>>16,(rgb>>8)&255,rgb&255,int(a.outline_opacity*255/100));styles[i].outline_width=a.outline_width;}
   if(!a.background.empty()){const unsigned rgb=std::stoul(a.background,nullptr,16);styles[i].fill=IM_COL32(rgb>>16,(rgb>>8)&255,rgb&255,255);}
  }
- auto frame=prepare(doc.nodes,styles,readings,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font);
+ auto frame=prepare(doc.nodes,styles,readings,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font,mixed);
  for(size_t i=0;i<doc.nodes.size();++i){const auto& id=doc.nodes[i].id;
-  if(id=="ram-light"&&frame.node_readings[i].font!=faces[1])return 5;
-  if(id=="ram-bold"&&frame.node_readings[i].font!=faces[4])return 5;
+  if(id=="ram-light"&&frame.node_readings[i].font!=(doc.nodes[i].font_family?mixed[doc.nodes[i].font_family][1]:faces[1]))return 5;
+  if(id=="ram-bold"&&frame.node_readings[i].font!=(doc.nodes[i].font_family?mixed[doc.nodes[i].font_family][4]:faces[4]))return 5;
   if(id=="cpu-label"&&frame.node_readings[i].font!=faces[4])return 5;
   if(id=="cpu-load"&&frame.node_readings[i].font!=faces[3])return 5;
+  if(id=="mixed-fps"&&frame.node_readings[i].font!=mixed[doc.nodes[i].font_family][2])return 5;
  }
  auto changed=readings;
  changed["cpu.clock"].value="2545 MHz";changed["gpu.clock"].value="2545 MHz";
  changed["ram.value"].value="46.2 GiB";changed["vram.value"].value="2.2 GiB";
- auto live=prepare(doc.nodes,styles,changed,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font);
+ auto live=prepare(doc.nodes,styles,changed,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font,mixed);
  // Values with the SAME count of digits must have stable geometry. When
  // a digit disappears, the explicit zero-padding design must shrink instead.
  for(size_t i=0;i<doc.nodes.size();++i){
@@ -56,7 +69,7 @@ int main(int argc,char**argv){
  auto compact=readings;
  compact["gpu.clock"].value="600 MHz";
  compact["ram.value"].value="5.4 GiB";
- auto shrunk=prepare(doc.nodes,styles,compact,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font);
+ auto shrunk=prepare(doc.nodes,styles,compact,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font,mixed);
  for(size_t i=0;i<doc.nodes.size();++i){
   if(doc.nodes[i].id=="gpu-clock"||doc.nodes[i].id=="ram-value"){
    if(!(shrunk.geometry.boxes[i].w+0.5f<frame.geometry.boxes[i].w))return 6;

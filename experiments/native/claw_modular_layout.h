@@ -42,6 +42,7 @@ struct Node {
     bool group=true,visible=true,free=false;
     float free_x=0,free_y=0;
     int font_weight=0; // 0 inherits the group/plugin; 1..4 are bundled faces.
+    int font_family=0; // 0 inherits plugin; 1..9 are bundled families.
     Axis axis=Axis::Row;
     Align align=Align::Center;
     SelfAlign self_align=SelfAlign::Auto;
@@ -95,7 +96,7 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
            (n.align!=Align::Start&&n.align!=Align::Center&&n.align!=Align::End)||
            (n.self_align!=SelfAlign::Auto&&n.self_align!=SelfAlign::Start&&n.self_align!=SelfAlign::Center&&n.self_align!=SelfAlign::End)||
            (n.free&&!n.group)||!range(n.free_x,0,2000)||!range(n.free_y,0,2000)||
-           (n.font_weight<0||n.font_weight>4)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
+           (n.font_weight<0||n.font_weight>4)||(n.font_family<0||n.font_family>9)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
            !range(n.min_width,0,240)||
            !range(n.gap,0,n.group?240.f:80.f)||!range(n.padding,0,80)||!range(n.scale,.5,3.0)||
            !range(n.width,!n.group&&((is_icon(n.token)||is_indicator(n.token))?8.f:is_graph(n.token)?0.f:n.token=="separator"?4.f:40.f),is_icon(n.token)?240.f:1000.f)||!range(n.height,(is_icon(n.token)||is_indicator(n.token))?8.f:n.token=="separator"?1.f:16.f,240)||(!n.group&&!n.children.empty())||
