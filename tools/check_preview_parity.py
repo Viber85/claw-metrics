@@ -161,7 +161,10 @@ def run(args):
             cases.append(dict(layout=doc,size=18,units=True,weight='regular',boxes=json.loads(target.with_suffix('.json').read_text())['boxes']))
             raster(target.with_suffix('.json'))
             # A single family with different real cuts on two instances of
-            # one reading plus Science Gothic's actual slant.
+            # one reading plus Science Gothic's actual slant. Keep the
+            # preceding browser case immutable; its native geometry is already captured.
+            doc=copy.deepcopy(doc)
+            twins=doc['root']['children'][2]
             twins['children'][0].update(fontFamily='victormono',fontStyle='normal')
             twins['children'][1].update(fontFamily='victormono',fontStyle='italic')
             doc['root']['children'][-1]['fontStyle']='italic'
