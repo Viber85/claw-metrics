@@ -6,6 +6,7 @@ export const groupStyleFields=[
  {key:'background',label:'Background color'},
  {key:'opacity',label:'Background opacity'},
  {key:'cornerRadius',label:'Corner radius'},
+ {key:'backgroundSkew',label:'Background skew'},
  {key:'outline',label:'Outline'},
  {key:'outlineColor',label:'Outline color'},
  {key:'outlineWidth',label:'Outline thickness'},
@@ -17,7 +18,7 @@ type StyleValues=Pick<Node,GroupStyleKey>;
 export type GroupStyleClipboard={sourceId:string;sourceName:string;values:StyleValues};
 export function copyGroupStyle(l:Layout,id:string):GroupStyleClipboard|null{
  const n=find(l.root,id);if(!n||n.kind!=='group'||id===l.root.id)return null;
- return {sourceId:id,sourceName:n.name,values:{background:n.background,opacity:n.opacity,cornerRadius:n.cornerRadius,outline:n.outline,outlineColor:n.outlineColor,outlineWidth:n.outlineWidth,outlineOpacity:n.outlineOpacity,fontWeight:n.fontWeight}};
+ return {sourceId:id,sourceName:n.name,values:{background:n.background,opacity:n.opacity,cornerRadius:n.cornerRadius,backgroundSkew:n.backgroundSkew,outline:n.outline,outlineColor:n.outlineColor,outlineWidth:n.outlineWidth,outlineOpacity:n.outlineOpacity,fontWeight:n.fontWeight}};
 }
 export function canPasteGroupStyle(l:Layout,id:string,clipboard:GroupStyleClipboard):boolean{
  const n=find(l.root,id);return !!n&&n.kind==='group'&&id!==l.root.id&&id!==clipboard.sourceId;
@@ -42,6 +43,7 @@ export function groupStyleValue(c:GroupStyleClipboard,key:GroupStyleKey):string{
   case 'background':return v?String(v).toUpperCase():'None';
   case 'opacity':return v+'%';
   case 'cornerRadius':return v===undefined?'Automatic':v+' px';
+  case 'backgroundSkew':return (v??0)+'°';
   case 'outline':return v?'On':'Off';
   case 'outlineColor':return v?String(v).toUpperCase():'Default';
   case 'outlineWidth':return (v??1)+' px';

@@ -20,7 +20,7 @@ void replace_last(std::string& data,const std::string& before,const std::string&
     data.replace(at,before.size(),after);
 }
 int main(int argc,char** argv){
-    assert(argc==3);
+    assert(argc==3||argc==4);
     const auto prior=read(argv[1]),bytes=read(argv[2]);
     assert(prior.find("CLAW_MODULAR_V9\n")==0&&bytes.find("CLAW_MODULAR_V10\n")==0);
     const auto v9=decode(prior),v10=decode(bytes);
@@ -33,6 +33,16 @@ int main(int argc,char** argv){
         auto malformed=bytes;replace_last(malformed,"24 2.5\n",bad);rejected(malformed);
     }
     auto downgrade=bytes;replace_last(downgrade,"CLAW_MODULAR_V10","CLAW_MODULAR_V9");rejected(downgrade);
-    auto unknown=bytes;replace_last(unknown,"CLAW_MODULAR_V10","CLAW_MODULAR_V11");rejected(unknown);
+    auto unknown=bytes;replace_last(unknown,"CLAW_MODULAR_V10","CLAW_MODULAR_V12");rejected(unknown);
+    if(argc==4){
+        const auto v11=read(argv[3]);const auto skew=decode(v11);
+        assert(v11.find("CLAW_MODULAR_V11\n")==0&&skew.nodes.size()==5);
+        assert(skew.appearance[1].background_skew==-20&&skew.nodes[1].group);
+        assert(skew.nodes[4].indicator.shape==IndicatorShape::RadialSegments&&skew.nodes[4].indicator.segment_count==24);
+        for(const char* bad:{"-21","21","nan","-inf"}){
+            auto malformed=v11;replace_last(malformed," -20 ",std::string(" ")+bad+" ");rejected(malformed);
+        }
+        auto downgrade=v11;replace_last(downgrade,"CLAW_MODULAR_V11","CLAW_MODULAR_V10");rejected(downgrade);
+    }
     std::cout<<"PASS V9 backwards-compatible, V10 mixed shape and segment fields, malformed values rejected\n";
 }

@@ -27,7 +27,7 @@ struct Text {
 };
 struct Style {
     ImU32 fill=0,outline=0,text=0;
-    float rounding=0,outline_width=1,separator_opacity=100;
+    float rounding=0,outline_width=1,separator_opacity=100,background_skew=0;
     ImU32 indicator_track=0;
     std::array<ImU32,2> indicator_threshold_colors{};
 };
@@ -110,7 +110,7 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
                      std::map<std::string,Text> readings, std::vector<float> graph,
                      size_t root,Size screen,Anchor anchor,float x,float y,float font,bool unit_superscript=false,const FontFaces& faces={}) {
     if(nodes.empty()||nodes.size()>96||root>=nodes.size()||styles.size()!=nodes.size()||graph.size()>30000)throw std::invalid_argument("Invalid drawing snapshot");
-    for(const auto& s:styles)if(!range(s.rounding,0,1000)||!range(s.outline_width,0,12)||!range(s.separator_opacity,0,100))throw std::invalid_argument("Invalid drawing style");
+    for(const auto& s:styles)if(!range(s.rounding,0,1000)||!range(s.outline_width,0,12)||!range(s.separator_opacity,0,100)||!range(s.background_skew,-20,20))throw std::invalid_argument("Invalid drawing style");
     for(float value:graph)if(!range(value,0,1000000))throw std::invalid_argument("Invalid graph sample");
     Frame frame;frame.nodes=std::move(nodes);frame.styles=std::move(styles);
     frame.readings=std::move(readings);frame.graph=std::move(graph);
@@ -317,6 +317,7 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
         const float scale=inherited*n.scale;
         const ImVec2 lo(box.x,box.y),hi(box.x+box.w,box.y+box.h);
         const float radius=std::min(style.rounding,std::min(box.w,box.h)*.5f);
+        const int background_first=draw->VtxBuffer.Size;
         if(style.fill>>24)draw->AddRectFilled(lo,hi,style.fill,radius);
         if((style.outline>>24)&&style.outline_width>0){
             if(2*style.outline_width>=std::min(box.w,box.h)){
@@ -324,6 +325,16 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
             }else{
             const float inset=style.outline_width/2;
             if(box.w>2*inset&&box.h>2*inset)draw->AddRect(ImVec2(lo.x+inset,lo.y+inset),ImVec2(hi.x-inset,hi.y-inset),style.outline,std::max(0.f,radius-inset),0,style.outline_width);
+            }
+        }
+        // Skew only the group fill and border vertices, before drawing any
+        // descendants. Identical center-origin shear to CSS skewX.
+        if(n.group&&style.background_skew!=0){
+            const float tangent=std::tan(style.background_skew*3.14159265358979323846f/180.f);
+            const float center_y=(lo.y+hi.y)*.5f;
+            for(int j=background_first;j<draw->VtxBuffer.Size;++j){
+                auto& pos=draw->VtxBuffer[j].pos;
+                pos.x+=tangent*(pos.y-center_y);
             }
         }
         if(n.group){for(auto child:n.children){

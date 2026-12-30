@@ -161,6 +161,7 @@ bool ClawTryModular() {
         if(!a.background.empty())styles[i].fill=packed(a.background,a.opacity);
         styles[i].text=packed(a.color,100);
         styles[i].separator_opacity=a.separator_opacity;
+        styles[i].background_skew=a.background_skew;
         if(claw_modular::is_indicator(active->nodes[i].token)){
             const auto& indicator=active->nodes[i].indicator;
             styles[i].indicator_track=packed(indicator.track_color,100);

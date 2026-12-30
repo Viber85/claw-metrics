@@ -15,6 +15,24 @@ class ModularSchemaTests(unittest.TestCase):
     def setUp(self):
         self.layout = json.loads((ROOT / 'experiments/modular/two-rows.json').read_text())
 
+    def test_group_background_skew_roundtrip_and_old_transport(self):
+        import claw_modular
+        group = self.layout['root']['children'][0]
+        before = schema.encode_native(self.layout)
+        for angle in (-20, 0, 20, 12.5):
+            group['backgroundSkew'] = angle
+            self.assertEqual(schema.validate_layout(self.layout)['root']['children'][0]['backgroundSkew'], angle)
+            data = schema.encode_native(self.layout)
+            self.assertEqual(data, claw_modular.encode_native(self.layout))
+            if angle:
+                self.assertTrue(data.startswith('CLAW_MODULAR_V11\n'))
+            else:
+                self.assertEqual(data, before)
+        for angle in (-21, 21, float('nan'), '10', True):
+            group['backgroundSkew'] = angle
+            with self.assertRaises(ValueError):
+                schema.validate_layout(self.layout)
+
     def test_devlab_presets_are_migrated_without_losing_fields(self):
         for name in ('two-rows', 'graph-focus'):
             original = json.loads((ROOT / ('experiments/modular/' + name + '.json')).read_text())

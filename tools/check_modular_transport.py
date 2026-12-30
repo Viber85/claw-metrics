@@ -55,3 +55,10 @@ with tempfile.TemporaryDirectory() as directory:
         layout['root']['children'].append(metric)
     v10=tmp/'v10.layout';v10.write_text(schema.encode_native(layout))
     subprocess.run([str(segment_probe),str(v9),str(v10)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+
+    # V11 must carry the new group field alongside both older and segmented indicators.
+    container=deepcopy(schema.load_layout((ROOT/'experiments/modular/two-rows.json').read_text())['root']['children'][0])
+    container.update(id='skew-group',backgroundSkew=-20,children=layout['root']['children'])
+    layout['root']['children']=[container]
+    v11=tmp/'v11.layout';v11.write_text(schema.encode_native(layout))
+    subprocess.run([str(segment_probe),str(v9),str(v10),str(v11)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

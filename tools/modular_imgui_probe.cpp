@@ -38,6 +38,7 @@ int main(int argc,char**argv){
   if(!appearance.background.empty())styles[i].fill=packed(appearance.background,appearance.opacity);
   styles[i].text=packed(appearance.color,100);
   styles[i].separator_opacity=appearance.separator_opacity;
+  styles[i].background_skew=appearance.background_skew;
   if(i)styles[i].rounding=appearance.corner_radius>=0?appearance.corner_radius:(appearance.outline?6:0);
   if(appearance.outline){styles[i].outline=packed(appearance.outline_color,appearance.outline_opacity);styles[i].outline_width=appearance.outline_width;styles[i].rounding=i?6:styles[i].rounding;}
  }
@@ -134,6 +135,33 @@ int main(int argc,char**argv){
  catch(const std::invalid_argument&){rejected=true;}
  assert(rejected);
  ImGui::NewFrame();
+ // Test the production paint path: only group background and border vertices change.
+ {
+  Node root;root.id="skew-root";root.children={1};
+  Node group;group.id="skew-group";group.children={2};group.overlay_padding_x=12;group.overlay_padding_y=8;
+  Node reading;reading.id="skew-fps";reading.group=false;reading.token="fps.value";
+  std::vector<Style> panel(3);panel[1].fill=IM_COL32(16,24,38,190);panel[1].outline=IM_COL32(40,160,220,220);panel[1].rounding=8;panel[1].outline_width=3;panel[2].text=IM_COL32(255,255,255,255);
+  auto render=[&](float angle){
+    panel[1].background_skew=angle;auto result=prepare({root,group,reading},panel,{{"fps.value",{"84",font}}},{},0,{float(width),float(height)},Anchor::TopLeft,40,40,24,false);
+    ImDrawList ink(ImGui::GetDrawListSharedData());ink._ResetForNewFrame();ink.PushClipRectFullScreen();paint(result,&ink);
+    std::vector<ImDrawVert> vertices(ink.VtxBuffer.begin(),ink.VtxBuffer.end());
+    return std::make_pair(result.geometry.boxes,vertices);
+  };
+  const auto baseline=render(0);
+  for(float angle:{-20.f,12.f,20.f}){
+    const auto sample=render(angle);const auto& a=baseline.first[1];const auto& b=sample.first[1];
+    assert(a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h);
+    assert(baseline.second.size()==sample.second.size());
+    const float center=a.y+a.h*.5f;int decorations=0,letters=0,changed=0;
+    for(size_t j=0;j<baseline.second.size();++j){
+      const auto& original=baseline.second[j];const auto& actual=sample.second[j];
+      assert(original.col==actual.col&&original.pos.y==actual.pos.y&&original.uv.x==actual.uv.x&&original.uv.y==actual.uv.y);
+      if((original.col&0xffffff)==0xffffff){assert(original.pos.x==actual.pos.x);++letters;}
+      else {const float expected=original.pos.x+std::tan(angle*3.14159265358979323846f/180.f)*(original.pos.y-center);assert(std::abs(actual.pos.x-expected)<.001f);++decorations;if(std::abs(original.pos.x-actual.pos.x)>.01f)++changed;}
+    }
+    assert(decorations&&letters&&changed);
+  }
+ }
  // Test independent gauge rendering using actual draw-list vertices.
  for(const auto shape:{IndicatorShape::Horizontal,IndicatorShape::Vertical,IndicatorShape::Ring,IndicatorShape::Semicircle,IndicatorShape::Segmented,IndicatorShape::RadialSegments}){
     Node root;root.id="indicator-probe-root";root.children={1};

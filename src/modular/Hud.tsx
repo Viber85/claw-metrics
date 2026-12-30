@@ -130,9 +130,17 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const left=padding.paddingLeft??padding.paddingX??0,right=padding.paddingRight??padding.paddingX??0;
   const top=padding.paddingTop??padding.paddingY??0,bottom=padding.paddingBottom??padding.paddingY??0;
   const base:React.CSSProperties={position:'relative',flexShrink:0,display:'flex',alignSelf:n.selfAlign==='start'?'flex-start':n.selfAlign==='end'?'flex-end':n.selfAlign==='center'?'center':undefined,alignItems:n.align==='start'?'flex-start':n.align==='end'?'flex-end':'center',gap:n.gap,padding:0,paddingLeft:left,paddingRight:right,paddingTop:top,paddingBottom:bottom,fontSize:`${n.scale/100}em`,borderRadius:root?s.rounding:n.kind==='group'?(n.cornerRadius??(n.outline?6:0)):6,fontWeight:n.kind==='metric'?fontWeight:undefined,...(root&&!n.free?backgroundStyle(s):{}),...(n.background?{background:rgba(n.background,n.opacity)}:{}),...(n.outline?{boxShadow:`inset 0 0 0 ${n.outlineWidth??1}px ${rgba(n.outlineColor||'#8fb8d9',n.outlineOpacity??100)}`} :{}),outline:editing&&selected===n.id?'2px solid #959fff':undefined,outlineOffset:0,...(freeChild?{gridArea:'1 / 1',marginLeft:n.freeX??0,marginTop:n.freeY??0,alignSelf:'start',justifySelf:'start'}:{})};
+  // Only the decorative layer is sheared. Layout boxes, child text, graphs
+  // and pointer/selection geometry remain exactly as at zero degrees.
+  const skew=!root&&n.kind==='group'?(n.backgroundSkew??0):0;
+  let skewLayer:React.ReactNode=null;
+  if(skew!==0){
+   skewLayer=<div aria-hidden="true" data-group-background="" style={{position:'absolute',inset:0,pointerEvents:'none',zIndex:-1,background:base.background,borderRadius:base.borderRadius,boxShadow:base.boxShadow,transform:'skewX('+skew+'deg)',transformOrigin:'center'}}/>;
+   delete base.background;delete base.boxShadow;base.isolation='isolate';
+  }
   const graphWidth=n.width===0?(freeChild?180:fitWidths[n.id]??180):n.width;
   const props:any={'data-node-id':n.id,...(isGraph(n.token)&&n.width===0?{'data-auto-width':'true','data-padding':left+right}:{}),onClick:(e:React.MouseEvent)=>{if(editing){e.stopPropagation();onSelect(n.id)}},style:base};
-  if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free))}{editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
+  if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{skewLayer}{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free))}{editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
   if(isIndicator(n.token)){
    const source=n.token.slice('indicator.'.length);
    const tint=n.color||'#'+(s.token_colors?.[source]||s.colors[source==='fps.value'?'fps_value':source==='battery.power'?'draw':'text']||s.colors.text);

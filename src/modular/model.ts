@@ -39,7 +39,7 @@ export function indicatorDimensions(shape:IndicatorShape):{width:number;height:n
 }
 type Padding={paddingX?:number;paddingY?:number;paddingLeft?:number;paddingRight?:number;paddingTop?:number;paddingBottom?:number};
 export const paddingSides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
-export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;separatorOpacity?:number;indicator?:IndicatorSettings;fontWeight?:FontWeight;children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;indicator?:IndicatorSettings;fontWeight?:FontWeight;children:Node[];token:string;width:number;height:number};
 export type Layout=Padding & {schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
 export const catalog:Record<string,string>={
@@ -178,6 +178,7 @@ export function validate(input:any):Layout{
   for(const key of ['outlineWidth','outlineOpacity'] as const)if(v[key]!==undefined)extras[key]=number(v[key],0,key==='outlineWidth'?12:100);
   if(v.outlineColor!==undefined)extras.outlineColor=color(v.outlineColor);
   if(depth>0&&(v.kind==='group'||v.token==='separator')&&v.cornerRadius!==undefined)extras.cornerRadius=number(v.cornerRadius,0,1000);
+  if(depth>0&&v.kind==='group'&&v.backgroundSkew!==undefined)extras.backgroundSkew=number(v.backgroundSkew,-20,20);
   if(v.kind==='metric'&&v.token==='separator'&&v.separatorOpacity!==undefined)extras.separatorOpacity=number(v.separatorOpacity,0,100);
   if(v.fontWeight!==undefined){if(!['light','regular','semibold','bold'].includes(v.fontWeight))throw new Error('Invalid font weight.');extras.fontWeight=v.fontWeight;}
   const indicator=v.kind==='metric'&&isIndicator(v.token);

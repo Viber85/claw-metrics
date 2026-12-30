@@ -114,7 +114,16 @@ def run(args):
                 for child,x,y in zip(group['children'],[6,50,120,255,340,5],[2,4,12,4,12,92]):
                     child.update(freeX=x,freeY=y)
             target=output/f'icons-{int(free)}'
-            cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=native()))
+            original=native()
+            cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=original))
+            for angle in (-20, 20):
+                doc=copy.deepcopy(doc)
+                doc['root']['children'][0]['children'][0]['backgroundSkew']=angle
+                target=output/f'skew-{int(free)}-{angle}'
+                actual=native()
+                assert actual==original,'Background skew must not change native layout geometry'
+                cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=actual))
+                if free and angle==20:raster(target.with_suffix('.json'))
         manifest=output/'cases.json';manifest.write_text(json.dumps(cases))
         print(f'PASS real ImGui: {len(cases)} padded CPU/GPU/RAM/VRAM cases, matching card widths, nested scale, 4 font weights and both unit modes.',flush=True)
         if not args.native_only:

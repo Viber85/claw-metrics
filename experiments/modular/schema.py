@@ -75,6 +75,8 @@ def validate_layout(value):
             if key in v:out[key]=number(v[key],0,limit)
         if 'outlineColor' in v:out['outlineColor']=color(v['outlineColor'])
         if depth>0 and (v['kind']=='group' or v['token']=='separator') and 'cornerRadius' in v:out['cornerRadius']=number(v['cornerRadius'],0,1000)
+        if depth>0 and v['kind']=='group' and 'backgroundSkew' in v:
+            out['backgroundSkew']=number(v['backgroundSkew'],-20,20)
         if v['kind']=='metric' and v['token']=='separator' and 'separatorOpacity' in v:
             out['separatorOpacity']=number(v['separatorOpacity'],0,100)
         if 'fontWeight' in v:
@@ -143,10 +145,11 @@ def encode_native(value):
         return format(value, '.17g')
     indicators = any(n['token'] in INDICATOR_TOKENS for n, _ in nodes)
     segmented = any(n['token'] in INDICATOR_TOKENS and n['indicator']['shape'] in SEGMENTED_SHAPES for n, _ in nodes)
-    free = indicators or any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
+    skewed = any(n.get('backgroundSkew', 0) != 0 for n, _ in nodes)
+    free = skewed or indicators or any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
     extended = free or any(key in layout for key in PADDING_SIDES) or any(
         any(key in node for key in (*PADDING_SIDES, 'minWidth')) for node, _ in nodes)
-    lines = ['CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    lines = ['CLAW_MODULAR_V11' if skewed else 'CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
     for index, (n, children) in enumerate(nodes):
         fields = [n['id'].encode().hex() or '-', n['token'], str(int(n['kind'] == 'group')),
                   str(int(n['visible'])), str(int(n['axis'] == 'column')),
@@ -167,6 +170,8 @@ def encode_native(value):
             fields.append(numeric(n.get('minWidth', 0)))
         if free:
             fields += [str(int(n.get('free',False))),numeric(n.get('freeX',0)),numeric(n.get('freeY',0))]
+        if skewed:
+            fields.append(numeric(n.get('backgroundSkew',0)))
         if n['token'] in INDICATOR_TOKENS:
             i = n['indicator']
             fields += [str(INDICATOR_SHAPES.index(i['shape'])), numeric(i['min']), numeric(i['max']), numeric(i['thickness']),

@@ -10,7 +10,7 @@
 namespace claw_modular {
 struct Appearance {
     std::string color,background; // Six-digit RGB, empty means inherited/transparent.
-    float opacity=100,corner_radius=-1,separator_opacity=100;
+    float opacity=100,corner_radius=-1,separator_opacity=100,background_skew=0;
     bool outline=false;
     float outline_width=1,outline_opacity=100;
     std::string outline_color="8FB8D9";
@@ -45,10 +45,10 @@ inline Document decode(const std::string& bytes){
     std::istringstream input(bytes);input.imbue(std::locale::classic());
     std::string magic;int anchor=0,count=0;Document doc;
     const std::string prefix="CLAW_MODULAR_V";
-    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||(magic!=prefix+"10"&&(magic.size()!=prefix.size()+1||magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'))||
+    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||(magic!=prefix+"11"&&magic!=prefix+"10"&&(magic.size()!=prefix.size()+1||magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'))||
        anchor<0||anchor>7||count<1||count>96)
         throw std::invalid_argument("Invalid transport header");
-    const int version=magic==prefix+"10"?10:magic.back()-'0';
+    const int version=magic==prefix+"11"?11:magic==prefix+"10"?10:magic.back()-'0';
     doc.anchor=static_cast<Anchor>(anchor);doc.nodes.resize(count);doc.appearance.resize(count);
     if(version>=3&&!(input>>doc.nodes[0].overlay_padding_x>>doc.nodes[0].overlay_padding_y))
         throw std::invalid_argument("Invalid overlay padding");
@@ -91,6 +91,8 @@ inline Document decode(const std::string& bytes){
                 throw std::invalid_argument("Invalid free placement");
             n.free=free!=0;
         }
+        if(version>=11&&(!(input>>style.background_skew)||!range(style.background_skew,-20,20)||((i==0||!n.group)&&style.background_skew!=0)))
+            throw std::invalid_argument("Invalid group background skew");
         if(is_indicator(n.token)){
             auto& gauge=n.indicator;int shape=0,rounded=0,count=0;
             if(n.group||version<9||!(input>>shape>>gauge.low>>gauge.high>>gauge.thickness>>rounded>>gauge.fill_opacity>>gauge.track_opacity>>gauge.track_color>>count)||
