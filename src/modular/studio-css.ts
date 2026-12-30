@@ -133,6 +133,7 @@ export const studioCSS=`
 .cm-studio .cm-compact-row:is(:hover,:focus-visible,.gpfocus){background:var(--raised)!important}
 .cm-compact-label{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.2}
 .cm-compact-value{min-width:0;max-width:48%;color:var(--muted);display:flex;align-items:center;gap:4px;justify-content:flex-end;line-height:1.2;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.cm-compact-value [data-font-specimen]{font-size:15px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .cm-compact-value svg{width:14px!important;height:14px!important}
 .cm-compact-check{width:24px;height:24px;border:1px solid var(--muted);display:grid;place-items:center;border-radius:4px;flex:none}
 .cm-compact-check[data-checked=true]{background:var(--accent);border-color:var(--accent);color:var(--ink)}

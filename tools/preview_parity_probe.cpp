@@ -21,11 +21,12 @@ int main(int argc,char**argv){
  if(argc==9){
   const std::string folder=argv[8];const char* family[]={"","barlow","anybody","georama","archivo","tomorrow","victormono","quantico","baijamjuree","sciencegothic"};
   const char* weight[]={"","light","regular","semibold","bold"};
-  for(const auto& n:doc.nodes)if(n.font_family&&!mixed[n.font_family][1]){
-   const int f=n.font_family;
+  for(const auto& n:doc.nodes)if(n.font_family){
+   const int f=n.font_family, variant=f+(f!=1&&n.font_style==2?9:0);
+   if(mixed[variant][1])continue;
    for(int w=1;w<=4;++w){
-    const auto file=f==1?folder+"/../BarlowSemiCondensed-"+names[w-1]+".ttf":folder+"/"+family[f]+"-normal-"+weight[w]+".ttf";
-    mixed[f][w]=io.Fonts->AddFontFromFileTTF(file.c_str(),size);if(!mixed[f][w])return 7;
+    const auto file=f==1?folder+"/../BarlowSemiCondensed-"+names[w-1]+".ttf":folder+"/"+family[f]+(variant>9?"-italic-":"-normal-")+weight[w]+".ttf";
+    mixed[variant][w]=io.Fonts->AddFontFromFileTTF(file.c_str(),size);if(!mixed[variant][w])return 7;
    }
   }
  }
@@ -50,11 +51,11 @@ int main(int argc,char**argv){
  }
  auto frame=prepare(doc.nodes,styles,readings,{},0,{1280,800},doc.anchor,doc.x,doc.y,size,std::string(argv[6])=="1",faces,selected_font,mixed);
  for(size_t i=0;i<doc.nodes.size();++i){const auto& id=doc.nodes[i].id;
-  if(id=="ram-light"&&frame.node_readings[i].font!=(doc.nodes[i].font_family?mixed[doc.nodes[i].font_family][1]:faces[1]))return 5;
-  if(id=="ram-bold"&&frame.node_readings[i].font!=(doc.nodes[i].font_family?mixed[doc.nodes[i].font_family][4]:faces[4]))return 5;
+  if(id=="ram-light"&&frame.node_readings[i].font!=(doc.nodes[i].font_family?mixed[doc.nodes[i].font_family+(doc.nodes[i].font_style==2?9:0)][1]:faces[1]))return 5;
+  if(id=="ram-bold"&&frame.node_readings[i].font!=(doc.nodes[i].font_family?mixed[doc.nodes[i].font_family+(doc.nodes[i].font_style==2?9:0)][4]:faces[4]))return 5;
   if(id=="cpu-label"&&frame.node_readings[i].font!=faces[4])return 5;
   if(id=="cpu-load"&&frame.node_readings[i].font!=faces[3])return 5;
-  if(id=="mixed-fps"&&frame.node_readings[i].font!=mixed[doc.nodes[i].font_family][2])return 5;
+  if(id=="mixed-fps"&&frame.node_readings[i].font!=mixed[doc.nodes[i].font_family+(doc.nodes[i].font_style==2?9:0)][2])return 5;
  }
  auto changed=readings;
  changed["cpu.clock"].value="2545 MHz";changed["gpu.clock"].value="2545 MHz";

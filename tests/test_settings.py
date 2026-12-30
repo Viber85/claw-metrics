@@ -24,9 +24,16 @@ class Settings(unittest.TestCase):
         with patch.object(main,'selected_font_paths',side_effect=bundled):
             config=main.mango_config(settings,native_spacing=True)
             line=next(x for x in config.splitlines() if x.startswith('claw_metric_font_files='))
-            self.assertIn('26|/fonts/tomorrow-True-light.ttf',line)
-            self.assertIn('29|/fonts/tomorrow-True-bold.ttf',line)
+            self.assertIn('71|/fonts/tomorrow-True-light.ttf',line)
+            self.assertIn('74|/fonts/tomorrow-True-bold.ttf',line)
             self.assertNotIn('victormono',line)
+            metrics[0]['fontStyle']='normal'
+            metrics[2]['fontStyle']='italic'
+            config=main.mango_config(settings,native_spacing=True)
+            line=next(x for x in config.splitlines() if x.startswith('claw_metric_font_files='))
+            self.assertIn('26|/fonts/tomorrow-False-light.ttf',line)
+            self.assertIn('81|/fonts/quantico-True-light.ttf',line)
+            self.assertNotIn('tomorrow-True',line)
             self.assertNotIn('claw_metric_font_files=',main.mango_config({**settings,'sans':False},native_spacing=True))
             self.assertNotIn('claw_metric_font_files=',main.mango_config(settings,native_spacing=False))
 

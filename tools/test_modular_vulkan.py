@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory() as directory:
         def mixed(node):
             if node['kind']=='metric' and node['token']=='fps.value': node['fontFamily']='quantico'
             if node['kind']=='metric' and node['token']=='cpu.load': node['fontFamily']='victormono'
+            if node['kind']=='metric' and node['token']=='fps.ms': node.update(fontFamily='victormono',fontStyle='italic')
+            if node['kind']=='metric' and node['token']=='gpu.load': node.update(fontFamily='victormono',fontStyle='normal')
             for child in node['children']:mixed(child)
         mixed(docs['graph-focus']['root'])
 
@@ -116,6 +118,9 @@ with tempfile.TemporaryDirectory() as directory:
         for token,family,index in [('fps.value','quantico',7),('cpu.load','victormono',6)]:
             for style in ('normal','italic'):
                 assert re.search(r'CLAW_METRIC_FACE token='+re.escape(token)+r' family='+str(index)+r' face=.*'+family+'-'+style,log),('Independent live native face missing',token,style)
+    if (ROOT/'assets/fonts/selected/manifest.json').is_file():
+        assert re.search(r'CLAW_METRIC_FACE token=fps.ms family=6 face=.*victormono-italic',log)
+        assert re.search(r'CLAW_METRIC_FACE token=gpu.load family=6 face=.*victormono-normal',log)
     assert {int(m[0]) for m in matches}==expected_counts,matches
     for count,key,fps,vertices,outside,frame in matches:
         assert float(fps)>0 and int(vertices)>100 and outside=='0',matches

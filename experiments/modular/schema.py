@@ -87,6 +87,10 @@ def validate_layout(value):
             if v['kind'] != 'metric' or icon or indicator or v['token'] in ('graph','graph.framegen','separator') or v['fontFamily'] not in FONT_FAMILIES:
                 raise ValueError('Invalid metric font family')
             out['fontFamily'] = v['fontFamily']
+        if 'fontStyle' in v:
+            if v['kind'] != 'metric' or icon or indicator or v['token'] in ('graph','graph.framegen','separator') or v['fontStyle'] not in ('normal','italic'):
+                raise ValueError('Invalid metric font style')
+            out['fontStyle'] = v['fontStyle']
         if indicator:
             i = v.get('indicator')
             if not isinstance(i, dict) or i.get('shape') not in INDICATOR_SHAPES or type(i.get('rounded')) is not bool or not isinstance(i.get('thresholds'), list) or len(i['thresholds']) > 2:
@@ -150,12 +154,13 @@ def encode_native(value):
         return format(value, '.17g')
     indicators = any(n['token'] in INDICATOR_TOKENS for n, _ in nodes)
     segmented = any(n['token'] in INDICATOR_TOKENS and n['indicator']['shape'] in SEGMENTED_SHAPES for n, _ in nodes)
-    mixed = any('fontFamily' in n for n, _ in nodes)
+    mixed_style = any('fontStyle' in n for n, _ in nodes)
+    mixed = mixed_style or any('fontFamily' in n for n, _ in nodes)
     skewed = mixed or any(n.get('backgroundSkew', 0) != 0 for n, _ in nodes)
     free = skewed or indicators or any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
     extended = free or any(key in layout for key in PADDING_SIDES) or any(
         any(key in node for key in (*PADDING_SIDES, 'minWidth')) for node, _ in nodes)
-    lines = ['CLAW_MODULAR_V12' if mixed else 'CLAW_MODULAR_V11' if skewed else 'CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    lines = ['CLAW_MODULAR_V13' if mixed_style else 'CLAW_MODULAR_V12' if mixed else 'CLAW_MODULAR_V11' if skewed else 'CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
     for index, (n, children) in enumerate(nodes):
         fields = [n['id'].encode().hex() or '-', n['token'], str(int(n['kind'] == 'group')),
                   str(int(n['visible'])), str(int(n['axis'] == 'column')),
@@ -180,6 +185,8 @@ def encode_native(value):
             fields.append(numeric(n.get('backgroundSkew',0)))
         if mixed:
             fields.append(str(FONT_FAMILIES.index(n['fontFamily']) + 1 if 'fontFamily' in n else 0))
+        if mixed_style:
+            fields.append(str(('', 'normal', 'italic').index(n.get('fontStyle',''))))
         if n['token'] in INDICATOR_TOKENS:
             i = n['indicator']
             fields += [str(INDICATOR_SHAPES.index(i['shape'])), numeric(i['min']), numeric(i['max']), numeric(i['thickness']),

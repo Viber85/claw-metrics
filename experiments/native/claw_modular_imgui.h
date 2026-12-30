@@ -32,7 +32,7 @@ struct Style {
     std::array<ImU32,2> indicator_threshold_colors{};
 };
 using FontFaces=std::array<ImFont*,5>; // 0 is automatic.
-using FamilyFaces=std::array<FontFaces,10>; // index 0 inherits global.
+using FamilyFaces=std::array<FontFaces,19>; // index 0 inherits global.
 struct Frame {
     std::vector<Node> nodes;
     std::vector<Style> styles;
@@ -109,7 +109,7 @@ inline Size reading_size(const Text& text,const std::string& token,float size,bo
 }
 inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
                      std::map<std::string,Text> readings, std::vector<float> graph,
-                     size_t root,Size screen,Anchor anchor,float x,float y,float font,bool unit_superscript=false,const FontFaces& faces={},bool reserve_widest_digit=false,const FamilyFaces& families={},int base_weight=2) {
+                     size_t root,Size screen,Anchor anchor,float x,float y,float font,bool unit_superscript=false,const FontFaces& faces={},bool reserve_widest_digit=false,const FamilyFaces& families={},int base_weight=2,int base_family=1,bool base_italic=false) {
     if(nodes.empty()||nodes.size()>96||root>=nodes.size()||styles.size()!=nodes.size()||graph.size()>30000)throw std::invalid_argument("Invalid drawing snapshot");
     for(const auto& s:styles)if(!range(s.rounding,0,1000)||!range(s.outline_width,0,12)||!range(s.separator_opacity,0,100)||!range(s.background_skew,-20,20))throw std::invalid_argument("Invalid drawing style");
     for(float value:graph)if(!range(value,0,1000000))throw std::invalid_argument("Invalid graph sample");
@@ -135,7 +135,12 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
                         w=base_weight;
                         for(int k=1;k<=4;++k)if(faces[k]&&original==faces[k]){w=k;break;}
                     }
-                    if(n.font_family>0&&n.font_family<10&&w>0&&w<=4&&families[n.font_family][w])return families[n.font_family][w];
+                    if(n.font_family||n.font_style){
+                        const int f=n.font_family?n.font_family:base_family;
+                        const bool italic=f!=1&&(n.font_style?n.font_style==2:base_italic);
+                        const int variant=f+(italic?9:0);
+                        if(variant>0&&variant<19&&w>0&&w<=4&&families[variant][w])return families[variant][w];
+                    }
                     return weight&&faces[weight]?faces[weight]:original;
                 };
                 text.font=face(text.font);
@@ -161,7 +166,7 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
             auto zeroes=eights;
             for(char& digit:zeroes)if(digit=='8')digit='0';
             auto widest=eights;
-            const bool reserve=reserve_widest_digit||frame.nodes[index].font_family>1;
+            const bool reserve=reserve_widest_digit||frame.nodes[index].font_family>1||(frame.nodes[index].font_style&&base_family>1);
             if(reserve){
                 char chosen='0';
                 for(char digit='1';digit<='9';++digit)

@@ -681,7 +681,7 @@ export function Studio(p: StudioProps) {
           <>
             <CompactToggle label="Use bundled font" checked={s.sans} onChange={(sans) => look({ sans })} />
             <CompactSelect label="Font family" value={fontFamily(s.font_family)} disabled={!s.sans}
-              options={fontPreviewChoices()} onChange={(value)=>look({font_family:fontFamily(value),font_italic:value==='barlow'?false:s.font_italic})}/>
+              options={fontPreviewChoices(false,!!s.font_italic)} onChange={(value)=>look({font_family:fontFamily(value),font_italic:value==='barlow'?false:s.font_italic})}/>
             <CompactToggle label={fontItalicLabel(fontFamily(s.font_family))} checked={!!s.font_italic}
               disabled={!s.sans||fontFamily(s.font_family)==='barlow'} onChange={(font_italic)=>look({font_italic})}/>
             {s.font_family==='quantico'&&<small>Quantico has Regular and Bold. Light and SemiBold use the available cuts.</small>}

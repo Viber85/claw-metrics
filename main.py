@@ -1260,19 +1260,21 @@ def mango_config(settings, native_spacing=False, show_framegen=False):
         families = set()
         def scan_fonts(node):
             if not node["visible"]: return
-            if node.get("fontFamily"): families.add(node["fontFamily"])
+            if node.get("fontFamily") or node.get("fontStyle"):
+                family = node.get("fontFamily",d["font_family"])
+                italic = family != "barlow" and (node["fontStyle"] == "italic" if "fontStyle" in node else d["font_italic"])
+                families.add((family,italic))
             for child in node["children"]: scan_fonts(child)
         scan_fonts(d["modular_layout"]["root"])
         entries = []
-        for family in FONT_FAMILIES:
-            if family not in families: continue
+        for family,italic in sorted(families):
             paths = (dict((w, sans_font(w)) for w in FONT_WEIGHTS[1:]) if family == "barlow"
-                     else selected_font_paths(family, d["font_italic"]))
+                     else selected_font_paths(family, italic))
             if paths:
                 for index,w in enumerate(FONT_WEIGHTS[1:], 1):
                     path = paths[w]
                     if any(c in path for c in ("|", "\r", "\n")): continue
-                    entries.extend((str((FONT_FAMILIES.index(family)+1)*5+index),path))
+                    entries.extend((str((FONT_FAMILIES.index(family)+1+(9 if italic else 0))*5+index),path))
         if entries:
             lines.append("claw_metric_font_files=" + "|".join(entries))
     if d["sans"]:

@@ -160,6 +160,16 @@ def run(args):
             subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),'18','1','mixed',str(selected_dir)],check=True)
             cases.append(dict(layout=doc,size=18,units=True,weight='regular',boxes=json.loads(target.with_suffix('.json').read_text())['boxes']))
             raster(target.with_suffix('.json'))
+            # A single family with different real cuts on two instances of
+            # one reading plus Science Gothic's actual slant.
+            twins['children'][0].update(fontFamily='victormono',fontStyle='normal')
+            twins['children'][1].update(fontFamily='victormono',fontStyle='italic')
+            doc['root']['children'][-1]['fontStyle']='italic'
+            transport.write_text(schema.encode_native(doc))
+            target=output/'mixed-orientations'
+            subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),'18','1','mixed',str(selected_dir)],check=True)
+            cases.append(dict(layout=doc,size=18,units=True,weight='regular',boxes=json.loads(target.with_suffix('.json').read_text())['boxes']))
+            raster(target.with_suffix('.json'))
         else:
             print('Selected font pack absent; legacy parity only.',flush=True)
         manifest=output/'cases.json';manifest.write_text(json.dumps(cases))

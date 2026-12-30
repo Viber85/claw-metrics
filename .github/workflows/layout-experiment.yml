@@ -1,4 +1,4 @@
-name: Build Claw Metrics v0.4.15 ZIP
+name: Build Claw Metrics v0.4.16 ZIP
 on:
   push:
     branches: [test/editor-046]
@@ -9,7 +9,7 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.15-fullscreen-editor
+  group: claw-metrics-v0.4.16-fullscreen-editor
   cancel-in-progress: true
 
 jobs:
@@ -66,7 +66,7 @@ jobs:
       - name: Audit the redesigned Overlay Studio
         run: |
           scratch="$(mktemp -d)"
-          cp src/modular/Studio.tsx src/modular/CompactControls.tsx src/modular/ResizeEditor.tsx "$scratch/"
+          cp src/modular/Studio.tsx src/modular/CompactControls.tsx src/modular/ResizeEditor.tsx src/modular/font-preview.tsx "$scratch/"
           python3 -c 'from pathlib import Path; print(Path("src/modular/studio-css.ts").read_text().split(chr(96), 2)[1])' > "$scratch/studio.css"
           npx -y unslop-mcp@2.1.2 audit "$scratch" --fail-under 95
       - name: Test frontend style persistence and responsive slider contract
@@ -413,7 +413,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.15.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.16.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -443,39 +443,42 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.15', package['version']
+              assert package['version'] == '0.4.16', package['version']
           assert archive.stat().st_size < 30 * 1024 * 1024, 'ZIP exceeds legacy updater discovery limit'
           # Run the actual v0.4.13 discovery logic against the built file metadata,
           # not merely a synthetic hardcoded success.
           import subprocess, hashlib
           legacy_updates={}
           exec(subprocess.check_output(['git','show','f446527daeb3897480205917b13e479a48fb29c7:updates.py'],text=True),legacy_updates)
-          tag='v0.4.15'
+          tag='v0.4.16'
           digest=hashlib.sha256(archive.read_bytes()).hexdigest()
           metadata={'tag_name':tag,'draft':False,'assets':[{'name':archive.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{archive.name}','digest':'sha256:'+digest,'size':archive.stat().st_size}]}
-          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.15'
+          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.16'
           previous_updates={}
           exec(subprocess.check_output(['git','show','0586562f4fb8697364e41d6b904976dcde44e4fc:updates.py'],text=True),previous_updates)
-          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.15'
+          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.16'
+          current_updates={}
+          exec(subprocess.check_output(['git','show','c29d4398014e940399b730230157a55966febb7e:updates.py'],text=True),current_updates)
+          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.16'
           print(archive,archive.stat().st_size,'legacy updater accepts actual ZIP size and SHA-256')
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.15
-          path: ClawMetrics-v0.4.15.zip
+          name: ClawMetrics-v0.4.16
+          path: ClawMetrics-v0.4.16.zip
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Font menus render each family using its real bundled face. Edit > Style lets each text metric select a different font family or inherit the overlay default, with existing independent weights. Both Advanced and Native renderers preserve per-element selections in layouts, presets and imports. Older designs retain their global font. The package is checked with both the pre-0.4.14 and 0.4.14 update discovery logic.
+          Font menu specimens are enlarged to 24px, showing the actual regular, italic or slant face. Each text metric can select its own Font style (Normal, Italic/Slant or Use global style) independently of family and weight. Barlow remains normal-only. Both renderers support mixed real cuts and older layouts retain their global style. The package is checked against the previous updater discovery logic.
           EOF
-          gh release create v0.4.15 ClawMetrics-v0.4.15.zip \
+          gh release create v0.4.16 ClawMetrics-v0.4.16.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.15 – Metric font families and font previews" \
+            --title "Claw Metrics v0.4.16 – Larger font previews and individual italic" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.15.zip ClawMetrics-v0.2.4-test.145.zip
-          gh release create v0.2.4-test.145 ClawMetrics-v0.2.4-test.145.zip \
+          cp ClawMetrics-v0.4.16.zip ClawMetrics-v0.2.4-test.146.zip
+          gh release create v0.2.4-test.146 ClawMetrics-v0.2.4-test.146.zip \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.15 – Update from older test builds" \
+            --title "Claw Metrics v0.4.16 – Update from older test builds" \
             --notes-file release-notes.txt

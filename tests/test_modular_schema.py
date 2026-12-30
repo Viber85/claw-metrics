@@ -36,6 +36,25 @@ class ModularSchemaTests(unittest.TestCase):
         group['fontFamily']='tomorrow'
         with self.assertRaises(ValueError): schema.validate_layout(self.layout)
 
+    def test_metric_style_v13_independent_and_legacy(self):
+        import claw_modular
+        group=self.layout['root']['children'][0]
+        metric=group['children'][0]
+        old=schema.encode_native(self.layout)
+        for style in ('normal','italic'):
+            metric['fontStyle']=style
+            self.assertEqual(schema.validate_layout(self.layout)['root']['children'][0]['children'][0]['fontStyle'],style)
+            encoded=schema.encode_native(self.layout)
+            self.assertTrue(encoded.startswith('CLAW_MODULAR_V13\n'))
+            self.assertEqual(encoded,claw_modular.encode_native(self.layout))
+        for bad in (None,1,'',{},'oblique'):
+            metric['fontStyle']=bad
+            with self.assertRaises(ValueError):schema.validate_layout(self.layout)
+        del metric['fontStyle']
+        self.assertEqual(old,schema.encode_native(self.layout))
+        group['fontStyle']='italic'
+        with self.assertRaises(ValueError):schema.validate_layout(self.layout)
+
     def test_group_background_skew_roundtrip_and_old_transport(self):
         import claw_modular
         group = self.layout['root']['children'][0]
