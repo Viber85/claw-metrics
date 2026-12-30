@@ -1,19 +1,21 @@
-name: Build Claw Metrics v0.4.19 ZIP
+name: Build Claw Metrics v0.4.20 ZIP
 on:
   push:
-    branches: [test/editor-046]
+    branches: [test/preflight-0420, test/editor-046]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.19-fullscreen-editor
+  group: claw-metrics-v0.4.20-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   layout-experiment:
+    if: github.ref == 'refs/heads/test/preflight-0420'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +74,7 @@ jobs:
       - name: Test frontend style persistence and responsive slider contract
         run: |
           node tests/style_presets.test.mjs
+          node tests/qam_saved_previews.test.cjs "$(command -v google-chrome)"
           node tests/slider_field.test.mjs
           node tests/settings_save.test.mjs
           node tests/restart_confirmation.test.cjs
@@ -168,39 +171,52 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, subprocess
-          base = 'f446527daeb3897480205917b13e479a48fb29c7'
+          base = 'f8953b23434a415a03c31fd353fc30b6e68edef5'
           recipe = '.github/workflows/layout-experiment.yml'
           def section(text):
-              return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0]
+              return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0].replace(" && steps.native-key.outputs.reuse != 'true'",'')
           try:
-              source_same = subprocess.run(['git','diff','--quiet',base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps',':(exclude)experiments/modular/schema.py']).returncode == 0
+              source_same = subprocess.run(['git','diff','--quiet',base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps',':(exclude)experiments/modular/schema.py',':(exclude)tools/check_preview_parity.py',':(exclude)tools/check_preview_parity.mjs']).returncode == 0
               recipe_same = section(subprocess.check_output(['git','show',base+':'+recipe],text=True)) == section(pathlib.Path(recipe).read_text())
               reuse = source_same and recipe_same
           except (subprocess.CalledProcessError,IndexError):
               reuse = False
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               print('reuse='+str(reuse).lower(),file=f)
-              print('key='+('claw-native-multilib-Linux--4750f2240428323f52e0f5a8f150c09eb89ea660a1944cd9a2bd8292dda07a90' if reuse else os.environ['FRESH_KEY']),file=f)
+              print('key='+os.environ['FRESH_KEY'],file=f)
           PY
       - name: Restore identical native builds
         id: native-cache
+        if: steps.native-key.outputs.reuse != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
             native64
             native32
           key: ${{ steps.native-key.outputs.key }}
-      - name: Verify identical native cache against published v0.4.13 binaries
-        if: steps.native-cache.outputs.cache-hit == 'true' && steps.native-key.outputs.reuse == 'true'
+      - name: Reuse verified native libraries from published v0.4.19
+        if: steps.native-key.outputs.reuse == 'true'
         run: |
+          curl -fsSL --retry 3 'https://github.com/Viber85/claw-metrics/releases/download/v0.4.19/ClawMetrics-v0.4.19.zip' -o previous.zip
+          echo '3d4ac91660564532a02f89a555ae9916c98724db35560d29593a0108c36c18e7  previous.zip' | sha256sum -c
+          python3 - <<'PY_NATIVE'
+          from pathlib import Path
+          import zipfile
+          with zipfile.ZipFile('previous.zip') as z:
+              for p in ('native32/libMangoHud.so','native64/libMangoHud.so','native64/libMangoHud_opengl.so','native64/libMangoHud_shim.so'):
+                  dest = Path(p)
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(z.read('ClawMetrics/'+p))
+          PY_NATIVE
           sha256sum -c <<'CHECKSUMS'
-          8345d90503ad8ea08f4de33d05fe3a3df70131074cbf81b185d6ab7bebcb0d51  native32/libMangoHud.so
-          16720fea282e4f34591e8de127d5c8224dfb978d9edd66cb0b06a68345b5a781  native64/libMangoHud.so
-          73437ef3c123a4b31fdd5cdc1f3a724bc7ff24b86f97e3b340991134966390b8  native64/libMangoHud_opengl.so
+          482fad8c672e8251cf6705c66bef7a4fdc235a6c1ef6f15a5b7b82776ab21809  native32/libMangoHud.so
+          1407d9ae88c2d3a68be8f6d31c6753fa84f22cb315bff1aae215ee9808dfa412  native64/libMangoHud.so
+          dda26de14ccdf1b6e06df3e18a90c5f23fea513478d26c40e191f7a0f14efa67  native64/libMangoHud_opengl.so
           0a12d7dcc6791516e4c2ecaf65c09466748d1d2910edccd429af9d1f183b7742  native64/libMangoHud_shim.so
           CHECKSUMS
+          rm previous.zip
       - name: Build isolated MangoHud 0.8.1 (x86_64 Vulkan and OpenGL)
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.native-key.outputs.reuse != 'true'
         run: |
           git clone --depth 1 --recurse-submodules --branch v0.8.1 \
             https://github.com/flightlessmango/MangoHud.git native-source
@@ -338,7 +354,7 @@ jobs:
           readelf -h ../native64/libMangoHud.so | grep -q 'Machine:.*X86-64'
           test -s ../native64/libMangoHud.so
       - name: Build the same Vulkan renderer for 32-bit games
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.native-key.outputs.reuse != 'true'
         run: |
           cd native-source
           meson setup build32 --cross-file ../.github/native-i686.ini --prefix=/usr --buildtype=release \
@@ -352,7 +368,7 @@ jobs:
           readelf -h ../native32/libMangoHud.so | grep -q 'Machine:.*Intel 80386'
           ldd ../native32/libMangoHud.so
       - name: Save verified native builds for test retries
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.native-key.outputs.reuse != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -416,7 +432,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.19.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.20.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -446,51 +462,89 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.19', package['version']
+              assert package['version'] == '0.4.20', package['version']
           assert archive.stat().st_size < 30 * 1024 * 1024, 'ZIP exceeds legacy updater discovery limit'
           # Run the actual v0.4.13 discovery logic against the built file metadata,
           # not merely a synthetic hardcoded success.
           import subprocess, hashlib
           legacy_updates={}
           exec(subprocess.check_output(['git','show','f446527daeb3897480205917b13e479a48fb29c7:updates.py'],text=True),legacy_updates)
-          tag='v0.4.19'
+          tag='v0.4.20'
           digest=hashlib.sha256(archive.read_bytes()).hexdigest()
           metadata={'tag_name':tag,'draft':False,'assets':[{'name':archive.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{archive.name}','digest':'sha256:'+digest,'size':archive.stat().st_size}]}
-          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.19'
+          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.20'
           previous_updates={}
           exec(subprocess.check_output(['git','show','0586562f4fb8697364e41d6b904976dcde44e4fc:updates.py'],text=True),previous_updates)
-          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.19'
+          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.20'
           current_updates={}
           exec(subprocess.check_output(['git','show','c29d4398014e940399b730230157a55966febb7e:updates.py'],text=True),current_updates)
-          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.19'
+          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.20'
           latest_updates={}
           exec(subprocess.check_output(['git','show','57a34eb1432d579a1fe2f7d84c6ac6ef69d5b7b7:updates.py'],text=True),latest_updates)
-          assert latest_updates['latest_compatible_release']([metadata])['version']=='0.4.19'
+          assert latest_updates['latest_compatible_release']([metadata])['version']=='0.4.20'
           last_updates={}
           exec(subprocess.check_output(['git','show','69e2a81b2f09a1eef3ce09848e2e6e17f85c7183:updates.py'],text=True),last_updates)
-          assert last_updates['latest_compatible_release']([metadata])['version']=='0.4.19'
+          assert last_updates['latest_compatible_release']([metadata])['version']=='0.4.20'
           latest_018_updates={}
           exec(subprocess.check_output(['git','show','486a15fa0241922ca1710ec56a551ae0c3dda631:updates.py'],text=True),latest_018_updates)
-          assert latest_018_updates['latest_compatible_release']([metadata])['version']=='0.4.19'
+          assert latest_018_updates['latest_compatible_release']([metadata])['version']=='0.4.20'
+          latest_019_updates={}
+          exec(subprocess.check_output(['git','show','f8953b23434a415a03c31fd353fc30b6e68edef5:updates.py'],text=True),latest_019_updates)
+          assert latest_019_updates['latest_compatible_release']([metadata])['version']=='0.4.20'
           print(archive,archive.stat().st_size,'legacy updater accepts actual ZIP size and SHA-256')
           PY
+      - name: Record tested candidate identity and digest
+        run: |
+          sha256sum ClawMetrics-v0.4.20.zip > ClawMetrics-v0.4.20.sha256
+          printf '%s\n' "$GITHUB_SHA" > candidate-sha.txt
+          printf '%s\n' "$GITHUB_RUN_ID" > candidate-run.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.19
-          path: ClawMetrics-v0.4.19.zip
+          name: ClawMetrics-v0.4.20
+          path: |
+            ClawMetrics-v0.4.20.zip
+            ClawMetrics-v0.4.20.sha256
+            candidate-sha.txt
+            candidate-run.txt
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/test/editor-046'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download the exact successful tested candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          candidate=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/layout-experiment.yml/runs" -f branch=test/preflight-0420 -f head_sha="$GITHUB_SHA" -f status=success -f event=push | jq -r --arg sha "$GITHUB_SHA" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success" and .head_branch == "test/preflight-0420" and .event == "push")) | first | .id // empty')
+          test -n "$candidate"
+          gh run download "$candidate" --repo "$GITHUB_REPOSITORY" --name ClawMetrics-v0.4.20
+          test "$(cat candidate-sha.txt)" = "$GITHUB_SHA"
+          test "$(cat candidate-run.txt)" = "$candidate"
+          sha256sum -c ClawMetrics-v0.4.20.sha256
+          python3 - <<'PY'
+          import json, pathlib, zipfile
+          archive=pathlib.Path('ClawMetrics-v0.4.20.zip')
+          assert 0 < archive.stat().st_size < 30*1024*1024
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.20'
+          PY
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Saved overlays have individual previews. Variable readings reserve space to prevent three-digit FPS and 100% load overlap. The connected-power symbol is a new outline plug. Metric icons support rotation and mirroring, and graphical indicators support configurable color gradients. Both renderers retain compatibility with existing layouts. The package is checked against previous updater discovery logic.
+          Nine new editable overlay templates: Apex, Ivory, Ghost Rail, Caliber, Spectrum, Whisper, Racing Stripe, Wave and Orbits. The QAM My overlays list displays saved-design sample previews. The editor previews every built-in template before selection. Existing overlays and the prior three templates are retained. The ZIP is promoted only from a fully successful test run for the same commit.
           EOF
-          gh release create v0.4.19 ClawMetrics-v0.4.19.zip \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.19 – Saved overlay previews, stable readings and indicator styling" \
+          gh release create v0.4.20 ClawMetrics-v0.4.20.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Claw Metrics v0.4.20 – New templates and overlay previews" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.19.zip ClawMetrics-v0.2.4-test.149.zip
-          gh release create v0.2.4-test.149 ClawMetrics-v0.2.4-test.149.zip \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.19 – Update from older test builds" \
+          cp ClawMetrics-v0.4.20.zip ClawMetrics-v0.2.4-test.150.zip
+          gh release create v0.2.4-test.150 ClawMetrics-v0.2.4-test.150.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Claw Metrics v0.4.20 – Update from older test builds" \
             --notes-file release-notes.txt

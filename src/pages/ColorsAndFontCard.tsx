@@ -1,6 +1,6 @@
 import {FiFolder} from "react-icons/fi";
 import {BackgroundEditor} from "./BackgroundEditor";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ButtonItem,
   DialogButton,
@@ -13,7 +13,9 @@ import {
 import { FaPalette, FaChevronRight, FaPlay, FaPen } from "react-icons/fa";
 
 import * as Core from "../controller";
-import {styleSlotIds} from "../style-presets";
+import {styleSlotIds,styleLayoutFrom,styleMetricUpdatesFrom,independentColors} from "../style-presets";
+import {SavedOverlayPreview} from "../modular/SavedOverlayPreview";
+import {preset,validate} from "../modular/model";
 import {fontPreviewChoices} from "../modular/font-preview";
 import {fontFamily,fontItalicLabel,fontWeightNames} from "../modular/font-options";
 
@@ -171,6 +173,25 @@ export function MyOverlays({vm}:{vm:Core.ClawController}){
     <SavedList vm={vm}/>
  </AccordionCard>
 }
+/** Project each saved slot using the very same settings that Load would apply.
+ * This is sample-only: the current overlay, RPCs and the stored slot are untouched.
+ */
+function SavedSlotPreview({settings,slot}:{settings:Core.Settings;slot:string}){
+ const preview=useMemo(()=>{
+   try{
+     const saved=settings.style_presets[slot];
+     if(!saved)return null;
+     const data:Core.Settings={...settings,...styleLayoutFrom(saved),...styleMetricUpdatesFrom(saved,settings),
+       colors:independentColors(saved.colors,Core.defaultColors),font_weight:saved.font_weight,
+       fps_bold:saved.fps_bold,token_weights:{...saved.token_weights},token_colors:{...saved.token_colors}};
+     const layout=validate(data.modular_enabled&&data.modular_layout?data.modular_layout:preset(data.hud_orientation,data));
+     return {data,layout};
+   }catch{return null}
+ },[settings,slot]);
+ return <div className="claw-preset-preview" aria-hidden="true">
+   {preview?<SavedOverlayPreview layout={preview.layout} settings={preview.data} maxHeight={128}/>:<div className="cm-saved-preview"><small>Preview unavailable</small></div>}
+ </div>;
+}
 function SavedList({vm}:{vm:Core.ClawController}){
  const {settings,loadedPreset,styleTitle,presetDirty,ready,loadPreset,renameStyle,confirmAction,deletePreset}=vm;
   const [expandedStyle,setExpandedStyle]=useState<string|null>(settings.active_style);
@@ -180,6 +201,7 @@ function SavedList({vm}:{vm:Core.ClawController}){
             {loadedPreset?`Active: ${styleTitle(settings.active_style!)}${presetDirty?" · modified":""}`:"Active: none"}
           </div>
           <Focusable flow-children="column" className="claw-preset-list">
+            {savedSlots.length>0&&<small className="claw-preset-preview-note">Previews use sample readings.</small>}
             {savedSlots.map(slot=>{
               const active=settings.active_style===slot;
               const expanded=expandedStyle===slot;
@@ -189,6 +211,7 @@ function SavedList({vm}:{vm:Core.ClawController}){
                   <span className="claw-preset-heading-status">{active?(presetDirty?"Loaded · modified":"Loaded"):"Saved"}</span>
                   <span aria-hidden="true">{expanded?'⌄':'›'}</span>
                 </DialogButton>
+                <SavedSlotPreview settings={settings} slot={slot}/>
                 {expanded&&<>
                 <Focusable flow-children="row" className="claw-preset-actions">
                   <DialogButton className="claw-control-button" disabled={!ready} aria-pressed={active}

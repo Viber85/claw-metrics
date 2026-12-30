@@ -18,7 +18,7 @@ import {
   FiMinus,
   FiLayers, FiEdit2, FiSliders, FiMoreHorizontal, FiGrid, FiCrosshair, FiLock, FiCopy, FiClipboard, FiX,
 } from 'react-icons/fi';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   GamepadButton,
   DialogButton,
@@ -429,6 +429,9 @@ export function Studio(p: StudioProps) {
     fitMode(true);
   };
   const slots = styleSlotIds.filter((id) => p.styleStore.presets[id]);
+  // The gallery is a read-only draft of each factory design. Keep its IDs
+  // stable while browsing, but create fresh nodes when a template is chosen.
+  const templateCards=useMemo(()=>panel==='new'?builtInTemplates.map(template=>({template,preview:template.create()})):[],[panel]);
   const savedOverlay = (id: string) => {
     const saved = p.styleStore.presets[id] as Partial<Settings>;
     const data = { ...s, ...saved, ...styleMetricUpdatesFrom(saved, s) };
@@ -911,7 +914,11 @@ export function Studio(p: StudioProps) {
                       <DialogButton onClick={() => load({ ...layout, anchor:'top-left',x:0,y:0, root: group('Overlay', [],{free:true}) },undefined,undefined,true)}>
                         Blank overlay
                       </DialogButton>
-                      {builtInTemplates.map(template=><DialogButton key={template.id} onClick={()=>{const {layout,appearance}=template.create();load(layout,appearance,undefined,true)}}>{template.name}</DialogButton>)}
+                      <small>Previews use sample readings.</small>
+                      {templateCards.map(({template,preview})=><div className="cm-saved-card" data-template-id={template.id} key={template.id}>
+                        <DialogButton className="cm-saved-card-select" aria-label={template.name} onClick={()=>{const {layout,appearance}=template.create();load(layout,appearance,undefined,true)}}><span>{template.name}</span></DialogButton>
+                        <SavedOverlayPreview layout={preview.layout} settings={{...s,...preview.appearance}}/>
+                      </div>)}
 
                     </>
                   ) : panel === 'library' ? (

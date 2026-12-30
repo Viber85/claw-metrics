@@ -167,10 +167,18 @@ function Content(){
         }
         .claw-preset-heading {
           display: flex !important; align-items: center; gap: 6px;
-          width: 100% !important; min-width: 0 !important; min-height: 38px !important;
+          width: 100% !important; min-width: 0 !important; min-height: 44px !important;
           margin: 0 !important; padding: 5px 8px !important;
           text-align: left; background: transparent !important; border: 0 !important;
         }
+        /* Sample-only thumbnails stay visible on every slot, even collapsed.
+           The heading remains the only focus target until its actions open. */
+        .claw-preset-preview{width:100%;min-width:0;box-sizing:border-box;padding:0 4px 4px;pointer-events:none}
+        .claw-preset-preview-note{display:block;color:var(--muted);font-size:11px;line-height:1.35;padding:0 4px}
+        .claw-preset-preview .cm-saved-preview{height:64px;width:100%;box-sizing:border-box;background:var(--bg,#111319);border:1px solid var(--line,#354252);border-radius:4px;overflow:hidden;position:relative;display:grid;place-items:center;pointer-events:none}
+        .claw-preset-preview .cm-saved-preview-stage{width:1280px;height:800px;position:absolute;left:0;top:0;transform-origin:top left;pointer-events:none}
+        .claw-preset-preview .modular-hud{width:max-content;white-space:nowrap}
+        .claw-preset-preview .cm-saved-preview small{color:var(--muted);font-size:11px}
         .claw-preset-heading-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
         .claw-preset-heading-status { flex: none; color: #aab4c1; font-size: 10px; }
         .claw-preset-add { width: 100% !important; min-width: 0 !important; min-height: 35px !important; margin: 0 !important; padding: 5px 8px !important; font-size: 12px !important; }
@@ -182,7 +190,7 @@ function Content(){
           width: 100% !important; max-width: 100% !important;
           min-width: 0 !important; margin: 0 !important;
           padding: 5px 3px !important; box-sizing: border-box;
-          font-size: 11px !important; min-height: 32px !important;
+          font-size: 11px !important; min-height: 44px !important;
           white-space: normal !important; overflow-wrap: anywhere;
         }
         .claw-preset-actions .claw-preset-label {

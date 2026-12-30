@@ -15,6 +15,10 @@ import {builtInTemplates} from './src/modular/templates';
 import {group,metric} from './src/modular/model';
 const doc=compactLayout();
 const wide=builtInTemplates[0].create(),tall=builtInTemplates[1].create();
+window.templateFixtures=builtInTemplates.map(template=>{
+ const {appearance}=template.create();
+ return {id:template.id,name:template.name,font:appearance.font_family,italic:appearance.font_italic,size:appearance.fontsize};
+});
 const negative={...doc,anchor:'bottom-right',x:200,y:80,root:group('Negative origin',[
  metric('fps.value',{freeX:-95,freeY:-30,scale:200}),metric('graph',{freeX:80,freeY:8,width:300,height:24})
 ],{free:true,background:'#252B2F'})};
@@ -136,7 +140,37 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         await click('Apply layout');
         if(window.applied.doc.root.name!=='Signal Strip'||window.applied.appearance.font_family!=='tomorrow')throw Error('Preview card loads the wrong slot');
         if(JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Loading thumbnail mutated saved slot');
-        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews';
+        const appliedBeforeGallery=window.applied,activeTitle=q('.cm-title').textContent;
+        const activeGeometry=q('.cm-preview .hud-group-node').outerHTML;
+        await click('New');await document.fonts.ready;await settle();await settle();
+        const templateCards=[...document.querySelectorAll('[data-template-id]')];
+        if(templateCards.length!==window.templateFixtures.length)throw Error('Missing built-in preview cards');
+        if(!q('.cm-fields').textContent.includes('Previews use sample readings'))throw Error('Missing template sample-data disclosure');
+        if(![...document.querySelectorAll('.cm-fields button')].some(b=>b.textContent.trim()==='Blank overlay'))throw Error('Blank overlay unavailable');
+        for(const [i,card] of templateCards.entries()){
+          const t=window.templateFixtures[i];
+          if(card.dataset.templateId!==t.id||card.querySelector('button').getAttribute('aria-label')!==t.name)throw Error('Wrong template preview '+t.id);
+          const frame=card.querySelector('.cm-saved-preview'),stage=card.querySelector('.cm-saved-preview-stage');
+          if(!frame||!stage||stage.style.visibility!=='visible'||!stage.querySelector('.hud-metric'))throw Error('Missing rendered template '+t.name);
+          const host=stage.querySelector('.modular-hud');
+          const expectedFont=t.font==='barlow'?'ClawPreviewBarlow':'ClawFont-'+t.font+'-'+(t.italic?'italic':'normal');
+          if(host.style.fontFamily!==expectedFont||host.style.fontSize!==t.size+'px')throw Error('Template uses wrong font: '+t.name+' '+host.style.fontFamily);
+          const bounds=frame.getBoundingClientRect();
+          for(const node of stage.querySelectorAll('.hud-node[data-node-id]')){
+            const r=node.getBoundingClientRect();
+            if(r.left<bounds.left+1||r.top<bounds.top+1||r.right>bounds.right-1||r.bottom>bounds.bottom-1)
+              throw Error('Template preview '+t.name+' clips '+node.textContent);
+          }
+          if(card.querySelectorAll('button').length!==1||card.querySelector('button').getBoundingClientRect().height<44)throw Error('Template card focus/touch target invalid');
+        }
+        const last=templateCards.at(-1),scroll=q('.cm-scroll');
+        last.querySelector('button').focus();await settle();
+        if(scroll.scrollHeight>scroll.clientHeight&&scroll.scrollTop===0)throw Error('Cannot reach bottom of template gallery');
+        if(window.applied!==appliedBeforeGallery||q('.cm-title').textContent!==activeTitle||q('.cm-preview .hud-group-node').outerHTML!==activeGeometry||JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Browsing templates mutated the active draft or a saved slot');
+        await click(window.templateFixtures.at(-1).name);
+        await click('Apply layout');
+        if(window.applied.doc.root.name!==window.templateFixtures.at(-1).name||window.applied.appearance.font_family!==window.templateFixtures.at(-1).font)throw Error('Template card selected incorrect design or appearance');
+        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews; '+templateCards.length+' fitted template previews';
       }catch(e){document.body.dataset.result='FAIL '+e.message}
     };
     fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}});</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
@@ -144,7 +178,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     try{
       const browser=process.argv[2];
       for(const size of ['1280,800','1142,714']){
-        const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+size,'--virtual-time-budget=20000','--user-data-dir='+path.join(dir,'profile-'+size),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:10000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+        const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+size,'--virtual-time-budget=20000','--user-data-dir='+path.join(dir,'profile-'+size),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:40000000,timeout:60000,stdio:['ignore','pipe','pipe']});
         const result=dom.match(/data-result="([^"]+)"/)?.[1];
         assert.ok(result?.startsWith('PASS'),size+': '+(result||'Browser geometry test did not finish'));
         console.log(size+': '+result);
@@ -237,7 +271,14 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Save new style');
     await click('B Back');
     await click('New');
-    for(const name of ['Signal Strip','Precision Column','Pulse','Blank overlay'])assert.ok(find(name),'Missing template '+name);
+    for(const name of [...window.templateFixtures.map(t=>t.name),'Blank overlay'])assert.ok(find(name),'Missing template '+name);
+    assert.equal(window.document.querySelectorAll('[data-template-id]').length,window.templateFixtures.length);
+    assert.ok(q('.cm-fields').textContent.includes('Previews use sample readings'));
+    for(const card of window.document.querySelectorAll('[data-template-id]')){
+      assert.ok(card.querySelector('.cm-saved-preview .hud-metric'),'Template uses real HUD markup');
+      assert.equal(card.querySelectorAll('button').length,1);
+    }
+    assert.equal(window.applied,undefined,'Browsing templates does not apply the draft');
     for(const name of ['Horizontal','Vertical','Two rows','Graph focus','Compact vertical'])assert.ok(!find(name),'Obsolete template '+name);
     await click('Signal Strip');
     assert.equal(q('.cm-title').textContent,'Signal Strip');

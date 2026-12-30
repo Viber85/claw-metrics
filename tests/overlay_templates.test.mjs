@@ -11,8 +11,8 @@ const load=(name,require=()=>({}))=>{
 const iconData=load('src/modular/icon-data.ts',name=>name==='./metric-icons.json'?{default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))}:{});
 const model=load('src/modular/model.ts',name=>name==='./icon-data'?iconData:{});
 const {builtInTemplates}=load('src/modular/templates.ts',name=>name==='./model'?model:name==='../controller'?{defaultBackground:{mode:'solid',outline_enabled:false}}:{});
-assert.deepEqual(Array.from(builtInTemplates,t=>t.name),['Signal Strip','Precision Column','Pulse']);
-for(const template of builtInTemplates){
+assert.deepEqual(Array.from(builtInTemplates,t=>t.name),['Signal Strip','Precision Column','Pulse','Apex','Ivory','Ghost Rail','Caliber','Spectrum','Whisper','Racing Stripe','Wave','Orbits']);
+for(const template of builtInTemplates.slice(0,3)){
  const {layout,appearance}=template.create();
  assert.equal(layout.root.name,template.name);
  assert.equal(layout.autoScale,true);assert.equal(layout.referenceWidth,1280);assert.equal(layout.referenceHeight,800);
@@ -42,3 +42,34 @@ for(const template of builtInTemplates){
  assert.equal(model.validate(next).root.name,template.name);
 }
 console.log('PASS three editable 1280 × 800 built-ins, actual telemetry, single-row structure, independent IDs, fonts and indicators');
+
+const selected={
+ Apex:['fps.value','fps.average','fps.low1','fps.ms','graph','cpu.load','gpu.load','battery.value'],
+ Ivory:['fps.value','fps.ms','cpu.load','gpu.load','ram.value','battery.value','battery.power'],
+ 'Ghost Rail':['fps.value','fps.ms','graph','cpu.load','cpu.temp','gpu.load','gpu.temp','battery.value','battery.power'],
+ Caliber:['fps.value','indicator.fps.value','fps.ms','indicator.cpu.load','indicator.gpu.load','battery.time'],
+ Spectrum:['fps.value','graph','indicator.cpu.load','indicator.gpu.load','indicator.battery.value','battery.time'],
+ Whisper:['fps.value','fps.label','battery.value','battery.label','indicator.battery.value'],
+ 'Racing Stripe':['fps.value','fps.average','fps.low1','cpu.load','gpu.load','battery.value'],
+ Wave:['fps.value','graph','fps.ms','gpu.load','gpu.temp','cpu.load','battery.value'],
+ Orbits:['fps.value','indicator.cpu.load','indicator.gpu.load','indicator.battery.value','icon.cpu','icon.gpu','icon.battery']
+};
+for(const template of builtInTemplates.slice(3)){
+ const {layout,appearance}=template.create(),nodes=model.flatten(layout.root),metrics=nodes.filter(n=>n.kind==='metric');
+ assert.equal(layout.root.name,template.name);assert.equal(layout.autoScale,true);assert.equal(layout.referenceWidth,1280);assert.equal(layout.referenceHeight,800);
+ assert(nodes.length<=96);assert.equal(new Set(nodes.map(n=>n.id)).size,nodes.length);
+ assert(nodes.every(n=>n.visible));assert(nodes.some(n=>n.kind==='metric'&&n.token==='fps.value'));
+ for(const token of selected[template.name])assert(metrics.some(n=>n.token===token),template.name+' missing '+token);
+ assert(!metrics.some(n=>['graph.framegen','fps.game','fps.generated','fps.output'].includes(n.token)),template.name+' contains frame generation');
+ assert.equal(appearance.sans,true);assert.equal(appearance.fontsize,18);
+ assert(metrics.every(n=>Object.hasOwn(model.catalog,n.token)));
+ assert(metrics.filter(n=>n.indicator?.gradient).every(n=>n.indicator.gradient.colors.length>=2));
+ if(['Apex','Racing Stripe'].includes(template.name))assert(nodes.some(n=>n.backgroundSkew!==undefined&&n.backgroundSkew<0));
+ if(['Caliber','Spectrum','Orbits'].includes(template.name))assert(metrics.some(n=>['ring','radial-segments'].includes(n.indicator?.shape)));
+ if(template.name==='Ghost Rail')assert(!layout.root.background&&!layout.root.outline);
+ if(['Ghost Rail','Caliber'].includes(template.name))assert.equal(layout.root.axis,'column');
+ if(template.name==='Whisper')assert(!metrics.some(n=>n.token.startsWith('icon.')));
+ assert.equal(model.validate(JSON.parse(JSON.stringify(layout))).root.name,template.name);
+ assert(!model.flatten(template.create().layout.root).some(n=>nodes.some(m=>m.id===n.id)));
+}
+console.log('PASS nine selected live editable designs, no fake FG/pixels, gradients, skew, rings, geometry and independent IDs');

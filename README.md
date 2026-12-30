@@ -1,3 +1,15 @@
+## v0.4.20 — Nine new editable overlay templates
+
+Apex (without generated-frame metrics), Ivory, Ghost Rail, Caliber, Spectrum,
+Whisper, Racing Stripe, Wave and Orbits join the existing templates. Each uses
+real readings, editable groups, bundled fonts, icons and graphical indicators.
+The editor shows a preview of every template before opening it. Saved overlays
+also show individual sample previews in the main Decky quick-access menu.
+Existing saved designs and the three previous templates are retained.
+
+The release publishes the exact ZIP from a fully successful candidate test run.
+Older updaters may show test.150.
+
 ## v0.4.19 — Saved overlay previews and styling
 
 **My overlays** shows individual previews with sample readings, without applying

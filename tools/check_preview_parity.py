@@ -243,24 +243,28 @@ const b=await build({entryPoints:['src/modular/templates.ts'],bundle:true,format
 const {builtInTemplates}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 console.log(JSON.stringify(builtInTemplates.map(t=>({name:t.name,id:t.id,...t.create()}))));"""
             templates=json.loads(subprocess.check_output(['node','--input-type=module','-e',template_js],text=True,cwd=ROOT))
-            assert [t['name'] for t in templates]==['Signal Strip','Precision Column','Pulse']
+            assert [t['name'] for t in templates]==['Signal Strip','Precision Column','Pulse','Apex','Ivory','Ghost Rail','Caliber','Spectrum','Whisper','Racing Stripe','Wave','Orbits']
             # The battery label was not present in the prior parity cases.
-            snapshot.write_text(snapshot.read_text()+'battery.label\tBATT\tBATT\n')
+            template_snapshot=snapshot.read_text()+'battery.label\tBATT\tBATT\n'+'fps.average\tAVG 81\tAVG 8888.8\n'+'fps.low1\t1% LOW 62\t1% LOW 8888.8\n'
             for template in templates:
                 doc=template['layout'];appearance=template['appearance']
+                custom=appearance.get('custom_labels',{})
+                # Use the same template-defined real metric labels as the browser.
+                snapshot.write_text(''.join(f'{key}\t{custom.get(key.split(".")[0],value) if key.endswith(".label") else value}\t{slot}\n'
+                    for key,value,slot in (line.split('\t') for line in template_snapshot.splitlines())))
                 transport.write_text(schema.encode_native(doc))
                 target=output/('template-'+template['id'])
                 subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),str(appearance['fontsize']),'0','mixed',str(selected_dir)],check=True,env={**os.environ,'CLAW_PROBE_GRAPH_STYLE':'2' if appearance['graph_style']=='bars' else '0'})
                 boxes=json.loads(target.with_suffix('.json').read_text())['boxes']
                 root=doc['root'];root_box=boxes[root['id']]
                 assert root_box[0]>=0 and root_box[1]>=0 and root_box[0]+root_box[2]<=1280 and root_box[1]+root_box[3]<=800,(template['name'],root_box)
-                if template['id']!='precision-column':
-                    assert root['axis']=='row' and root_box[3]<65,(template['name'],root_box)
+                if template['id'] not in ('precision-column','ghost-rail','caliber'):
+                    assert root['axis']=='row' and root_box[3]<(150 if template['id'] in ('apex','ivory','spectrum') else 65),(template['name'],root_box)
                     def all_rows(n):return n['kind']=='metric' or n['axis']=='row' and all(all_rows(c) for c in n['children'])
-                    assert all_rows(root),'Horizontal template must have no stacked secondary rows'
+                    if template['id'] in ('signal-strip','pulse'): assert all_rows(root),'Original horizontal template must have no stacked secondary rows'
                 else:
                     assert root['axis']=='column' and root_box[2]<270,(template['name'],root_box)
-                cases.append(dict(layout=doc,size=appearance['fontsize'],units=False,weight=appearance['font_weight'],family=appearance['font_family'],italic=appearance['font_italic'],boxes=boxes))
+                cases.append(dict(layout=doc,size=appearance['fontsize'],units=False,weight=appearance['font_weight'],family=appearance['font_family'],italic=appearance['font_italic'],labels=custom,boxes=boxes))
                 raster(target.with_suffix('.json'))
                 # Compare the real native scaled geometry and actual browser
                 # transform at different aspect ratios. Keep the saved author
@@ -278,7 +282,7 @@ console.log(JSON.stringify(builtInTemplates.map(t=>({name:t.name,id:t.id,...t.cr
                     if enabled:
                         scaled_root=scaled_boxes[root['id']]
                         assert scaled_root[0]+scaled_root[2]<=w and scaled_root[1]+scaled_root[3]<=h
-                    cases.append(dict(layout=scaled_doc,size=appearance['fontsize'],units=False,weight=appearance['font_weight'],family=appearance['font_family'],italic=appearance['font_italic'],boxes=scaled_boxes,viewport=dict(width=w,height=h)))
+                    cases.append(dict(layout=scaled_doc,size=appearance['fontsize'],units=False,weight=appearance['font_weight'],family=appearance['font_family'],italic=appearance['font_italic'],labels=custom,boxes=scaled_boxes,viewport=dict(width=w,height=h)))
         else:
             print('Selected font pack absent; legacy parity only.',flush=True)
         manifest=output/'cases.json';manifest.write_text(json.dumps(cases))

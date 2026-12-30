@@ -48,7 +48,7 @@ function html(node){
 }
 const selectedCSS=[...new Set(cases.filter(c=>c.family&&c.family!=='barlow').map(c=>selectedFonts.extraFontCSS[c.family][c.italic?'italic':'normal']))].join('\n');
 const rendered=cases.map((item,index)=>{
- const settings={enabled:true,sans:true,fontsize:item.size,font_weight:item.weight,font_family:item.family||'barlow',font_italic:!!item.italic,unit_superscript:item.units,colors:{text:'FFFFFF'},background:{mode:'solid',color:'#446688',stops:[]},opacity:100,rounding:10};
+ const settings={enabled:true,sans:true,fontsize:item.size,font_weight:item.weight,font_family:item.family||'barlow',font_italic:!!item.italic,unit_superscript:item.units,custom_labels:item.labels||{},colors:{text:'FFFFFF'},background:{mode:'solid',color:'#446688',stops:[]},opacity:100,rounding:10};
  const hud=html(ModularHud({layout:item.layout,settings,data:initialData,selected:'',onSelect:()=>{},editing:false}));
  if(item.viewport){const logical=logicalResolution(item.layout,item.viewport);return `<section class="parity-case" id="case-${index}" style="width:${item.viewport.width}px;height:${item.viewport.height}px"><div style="position:absolute;top:0;left:0;width:${logical.width}px;height:${logical.height}px;transform:scale(${logical.scale});transform-origin:top left;">${hud}</div></section>`;}
  return `<section class="parity-case" id="case-${index}">${hud}</section>`;

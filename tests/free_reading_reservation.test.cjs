@@ -23,6 +23,13 @@ window.show=(layout,appearance,data)=>flushSync(()=>root.render(<><style>{previe
    const bounds=id=>document.querySelector('[data-node-id="'+id+'"]').getBoundingClientRect();
    const close=(a,b)=>Math.abs(a-b)<.08;
    const overlap=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>.2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.2;
+   const intended=(template,parent,a,b)=>{
+     if(a.name==='Panel extent (transparent)'||b.name==='Panel extent (transparent)')return true;
+     if(['Caliber','Spectrum','Orbits'].includes(template)&&[a,b].some(n=>['ring','radial-segments'].includes(n.indicator?.shape)))return true;
+     if(['Apex','Racing Stripe'].includes(template)&&parent.name===template&&a.kind==='group'&&b.kind==='group')return true;
+     if(template==='Ghost Rail'&&parent.name===template&&[a,b].some(n=>['Upper rail','Lower rail','Frame-rate accent'].includes(n.name)))return true;
+     return false;
+   };
    let checked=0;
    for(const template of window.templates){
      const {layout,appearance}=template.create();
@@ -41,7 +48,7 @@ window.show=(layout,appearance,data)=>flushSync(()=>root.render(<><style>{previe
         const b=bounds(n.id),a=initial[n.id];
         if(!close(a.x,b.x)||!close(a.y,b.y)||!close(a.width,b.width)||!close(a.height,b.height))throw Error(template.name+' moved '+n.name+' '+JSON.stringify([a.x,a.y,a.width,a.height,b.x,b.y,b.width,b.height]));
         if(n.kind==='group')for(let i=0;i<n.children.length;i++)for(let j=i+1;j<n.children.length;j++){
-         const a=n.children[i],b=n.children[j];if(overlap(bounds(a.id),bounds(b.id)))throw Error(template.name+' overlapping siblings '+a.name+' & '+b.name);
+         const a=n.children[i],b=n.children[j];if(overlap(bounds(a.id),bounds(b.id))&&!intended(template.name,n,a,b))throw Error(template.name+' overlapping siblings '+a.name+' & '+b.name);
         }
        }
        if(!close(fpsInk().height,lowInk.height))throw Error(template.name+' stretched FPS glyph height');
@@ -55,6 +62,7 @@ window.show=(layout,appearance,data)=>flushSync(()=>root.render(<><style>{previe
    const after={...before,a:{width:30,height:10}};
    const next=window.adaptiveFreeX(children,before,after);
    if(next.b!==8||next.c!==32)throw Error('Existing intentionally overlapping or distant sibling moved');
+   if(checked!==48)throw Error('Missing built-in template geometry transitions: '+checked);
    document.body.dataset.result='PASS '+checked+' actual template transitions, stable free geometry and saved/reload';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
