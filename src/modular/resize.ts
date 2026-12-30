@@ -144,7 +144,7 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    }
   }
   const visual=Math.min(x,y);
-  if(source.indicator&&!nearly(visual,1))n.indicator={...source.indicator,thickness:scaled(source.indicator.thickness,visual,1,120)};
+  if(source.indicator&&!nearly(visual,1))n.indicator={...source.indicator,thickness:scaled(source.indicator.thickness,visual,1,120),...(source.indicator.segmentGap!==undefined?{segmentGap:scaled(source.indicator.segmentGap,visual,0,24)}:{})};
   if(source.cornerRadius!==undefined&&!nearly(visual,1))n.cornerRadius=scaled(source.cornerRadius,visual,0,1000);
   if(source.outlineWidth!==undefined&&!nearly(visual,1))n.outlineWidth=scaled(source.outlineWidth,visual,0,12);
  };

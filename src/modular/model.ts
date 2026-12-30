@@ -25,15 +25,17 @@ export const indicatorSources:Record<string,{label:string;unit:string;max:number
 };
 export const indicatorCatalog:Record<string,string>=Object.fromEntries(Object.entries(indicatorSources).map(([token,source])=>[token,source.label+' indicator']));
 export const isIndicator=(token:string)=>Object.prototype.hasOwnProperty.call(indicatorSources,token);
-export const indicatorShapes=['horizontal','vertical','ring','semicircle'] as const;
+export const indicatorShapes=['horizontal','vertical','ring','semicircle','segmented','radial-segments'] as const;
 export type IndicatorShape=typeof indicatorShapes[number];
-export type IndicatorSettings={shape:IndicatorShape;min:number;max:number;thickness:number;rounded:boolean;fillOpacity:number;trackOpacity:number;trackColor:string;thresholds:{value:number;color:string}[]};
+export const isSegmentedIndicator=(shape:IndicatorShape)=>shape==='segmented'||shape==='radial-segments';
+export const DEFAULT_SEGMENT_COUNT=16, DEFAULT_SEGMENT_GAP=2;
+export type IndicatorSettings={shape:IndicatorShape;segmentCount?:number;segmentGap?:number;min:number;max:number;thickness:number;rounded:boolean;fillOpacity:number;trackOpacity:number;trackColor:string;thresholds:{value:number;color:string}[]};
 export function indicatorSettings(token:string):IndicatorSettings {
  const source=indicatorSources[token];
  return {shape:'horizontal',min:source?.min??0,max:source?.max??100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[]};
 }
 export function indicatorDimensions(shape:IndicatorShape):{width:number;height:number}{
- return shape==='horizontal'?{width:96,height:16}:shape==='vertical'?{width:16,height:64}:shape==='ring'?{width:56,height:56}:{width:64,height:40};
+ return shape==='segmented'?{width:128,height:16}:shape==='radial-segments'?{width:72,height:72}:shape==='horizontal'?{width:96,height:16}:shape==='vertical'?{width:16,height:64}:shape==='ring'?{width:56,height:56}:{width:64,height:40};
 }
 type Padding={paddingX?:number;paddingY?:number;paddingLeft?:number;paddingRight?:number;paddingTop?:number;paddingBottom?:number};
 export const paddingSides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
@@ -187,6 +189,11 @@ export function validate(input:any):Layout{
    const thresholds=i.thresholds.map((t:any)=>{if(!t||!color(t.color))throw new Error('Invalid threshold color.');return {value:number(t.value,min,max),color:t.color}});
    if(thresholds.some((t:any,index:number)=>index>0&&t.value<=thresholds[index-1].value))throw new Error('Thresholds must increase.');
    extras.indicator={shape:i.shape,min,max,thickness:number(i.thickness,1,120),rounded:i.rounded,fillOpacity:number(i.fillOpacity,0,100),trackOpacity:number(i.trackOpacity,0,100),trackColor,thresholds};
+   if(isSegmentedIndicator(i.shape)){
+    const segmentCount=number(i.segmentCount===undefined?DEFAULT_SEGMENT_COUNT:i.segmentCount,2,32);
+    if(!Number.isInteger(segmentCount))throw new Error('Segment count must be an integer.');
+    extras.indicator.segmentCount=segmentCount;extras.indicator.segmentGap=number(i.segmentGap===undefined?DEFAULT_SEGMENT_GAP:i.segmentGap,0,24);
+   }
   }
   const icon=v.kind==='metric'&&isIcon(v.token);const widthMin=v.kind==='metric'?(icon||indicator?8:isGraph(v.token)?0:v.token==='separator'?4:40):40;
   return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,icon||indicator?8:v.token==='separator'?1:16,240),children:v.children.map((c:any)=>visit(c,depth+1))};

@@ -50,10 +50,22 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Apply layout');
    const node=get(window.applied.root,'indicator.cpu.load');
    check(node?.indicator?.shape==='ring'&&node.indicator.thickness===10&&node.indicator.max===72&&node.indicator.thresholds[0]?.value===20,'Indicator settings not persisted '+JSON.stringify(node?.indicator));
+   await click('Size & position');await change('Indicator style','Segmented bar');
+   check(gauge()?.querySelectorAll('[data-indicator-segment]').length===16,'Segmented bar not painted');
+   await click('Style');await adjust('Segments',12);await adjust('Segment gap (px)',3);
+   check(gauge()?.querySelectorAll('[data-indicator-segment]').length===12,'Count did not update');
+   check(gauge()?.querySelectorAll('[data-indicator-fill]').length===Math.round(Number(gauge().dataset.indicatorFraction)*12),'Lit count incorrect');
+   await click('Apply layout');
+   let segmented=get(window.applied.root,'indicator.cpu.load');
+   check(segmented.indicator.shape==='segmented'&&segmented.indicator.segmentCount===12&&segmented.indicator.segmentGap===3,'Segment settings not persisted');
+   await click('Size & position');await change('Indicator style','Radial segments');
+   check(gauge()?.getAttribute('width')==='72'&&gauge()?.querySelectorAll('[data-indicator-segment] path:not([data-indicator-fill])').length===12,'Radial segment paths missing');
+   await click('Apply layout');segmented=get(window.applied.root,'indicator.cpu.load');
+   check(segmented.indicator.shape==='radial-segments'&&segmented.indicator.segmentCount===12&&segmented.indicator.segmentGap===3,'Radial settings not retained');
    await click('More');await click('Duplicate reading');
    check(document.querySelectorAll('[data-metric-indicator="indicator.cpu.load"]').length===2,'Indicator duplicate failed');
    await click('Undo');check(document.querySelectorAll('[data-metric-indicator="indicator.cpu.load"]').length===1,'Undo duplicate failed');
-   document.body.dataset.result='PASS Add indicator, ring geometry, live thresholds, data bounds, Apply, Duplicate, Undo';
+   document.body.dataset.result='PASS Add indicator, all segment shapes/count/gap, live thresholds, data bounds, Apply, Duplicate, Undo';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-indicators-'));const html=path.join(dir,'editor.html');

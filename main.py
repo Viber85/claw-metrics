@@ -1150,11 +1150,11 @@ def mango_config(settings, native_spacing=False, show_framegen=False):
         if vertical_width:
             lines.append("width=" + str(vertical_width))
     if native_spacing:
-        # Visible diagnostic: FPS* confirms this experimental config was read.
+        # Use the normal label; retain intentional custom labels.
         # An ordinary FPS label means the game is still using the stock profile.
         # This marker is temporary and only affects the experimental profile.
         lines.extend([
-            "fps_text=" + d["custom_labels"].get("fps", "FPS*" if is_horizontal else "FPS"),
+            "fps_text=" + d["custom_labels"].get("fps", "FPS"),
             "cpu_text=" + d["custom_labels"].get("cpu", "CPU"),
             "gpu_text=" + d["custom_labels"].get("gpu", "GPU"),
             "claw_ram_label=" + d["custom_labels"].get("ram", "RAM"),

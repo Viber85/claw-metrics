@@ -101,13 +101,17 @@ def run(args):
             gauge=node('gpu-ring',token='indicator.gpu.load')
             gauge.update(width=56,height=56,paddingLeft=4,paddingRight=2,paddingTop=6,indicator=dict(shape='ring',min=0,max=100,thickness=7,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[{'value':60,'color':'#FFBA00'}]))
             group['children'].insert(1,gauge)
+            for i,shape in enumerate(('segmented','radial-segments')):
+                segment=node('segment-'+shape,token='indicator.cpu.load')
+                segment.update(width=128 if i==0 else 72,height=16 if i==0 else 72,paddingLeft=4,paddingRight=2,paddingTop=6,indicator={**gauge['indicator'],'shape':shape,'segmentCount':16,'segmentGap':2,'rounded':i==0})
+                group['children'].insert(2+i,segment)
             doc['root']['scale']=125
             if free:
                 doc['root']['free']=True
                 for child,x,y in zip(doc['root']['children'],[20,120,530],[30,280,450]):
                     child.update(freeX=x,freeY=y)
                 group['free']=True
-                for child,x,y in zip(group['children'],[6,50,132,5],[2,4,12,76]):
+                for child,x,y in zip(group['children'],[6,50,120,255,340,5],[2,4,12,4,12,92]):
                     child.update(freeX=x,freeY=y)
             target=output/f'icons-{int(free)}'
             cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=native()))

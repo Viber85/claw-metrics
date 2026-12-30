@@ -1,4 +1,4 @@
-"""Layout V9 indicator data is validated identically by plugin and DevLab."""
+"""Layout V9/V10 indicator data is validated identically by plugin and DevLab."""
 import copy
 import importlib.util
 import json
@@ -22,14 +22,35 @@ class MetricIndicatorTests(unittest.TestCase):
             for shape in claw_modular.INDICATOR_SHAPES:
                 self.metric['token']=token
                 self.metric['indicator']['shape']=shape
+                segmented=shape in claw_modular.SEGMENTED_SHAPES
+                if segmented:self.metric['indicator'].update(segmentCount=18,segmentGap=3.5)
+                else:
+                    self.metric['indicator'].pop('segmentCount',None)
+                    self.metric['indicator'].pop('segmentGap',None)
                 doc=claw_modular.validate_layout(self.document)
                 self.assertEqual(claw_modular.load_layout(json.dumps(doc)),doc)
                 self.assertEqual(doc['root']['children'][0]['indicator'],self.metric['indicator'])
-                self.assertTrue(claw_modular.encode_native(doc).startswith('CLAW_MODULAR_V9\n'))
+                self.assertTrue(claw_modular.encode_native(doc).startswith('CLAW_MODULAR_V10\n' if segmented else 'CLAW_MODULAR_V9\n'))
         spec=importlib.util.spec_from_file_location('devschema',Path('experiments/modular/schema.py'))
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
         self.assertEqual(mod.validate_layout(self.document),claw_modular.validate_layout(self.document))
         self.assertEqual(mod.encode_native(self.document),claw_modular.encode_native(self.document))
+
+    def test_segment_defaults_and_bounds(self):
+        for shape in claw_modular.SEGMENTED_SHAPES:
+            self.metric['indicator']['shape']=shape
+            actual=claw_modular.validate_layout(self.document)['root']['children'][0]['indicator']
+            self.assertEqual((actual['segmentCount'],actual['segmentGap']),(16,2))
+            for key, value in [('segmentCount',1),('segmentCount',33),('segmentCount',10.5),('segmentCount',True),('segmentCount',None),('segmentGap',-1),('segmentGap',25),('segmentGap',None),('segmentGap',float('nan'))]:
+                with self.subTest(shape=shape,key=key,value=value):
+                    bad=copy.deepcopy(self.document);bad['root']['children'][0]['indicator'][key]=value
+                    with self.assertRaises(ValueError):claw_modular.validate_layout(bad)
+            # Mixed V10 document: old indicators keep their exact V9 fields.
+            older=copy.deepcopy(self.metric);older['id']='old';older['indicator']['shape']='ring'
+            mixed=copy.deepcopy(self.document);mixed['root']['children'].append(older)
+            output=claw_modular.validate_layout(mixed)
+            self.assertNotIn('segmentCount',output['root']['children'][1]['indicator'])
+            self.assertTrue(claw_modular.encode_native(output).startswith('CLAW_MODULAR_V10\n'))
 
     def test_bad_values_are_rejected(self):
         for key,value in [('shape','unknown'),('min',100),('max',0),('max',float('inf')),('rounded',1),

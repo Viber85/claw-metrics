@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {readFileSync} from 'node:fs';
 const b=await build({stdin:{contents:"export * from './src/modular/model';export * from './src/modular/MetricIndicator';export * from './src/modular/resize';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false,jsx:'automatic'});
-const {metric,group,validate,find,isIndicator,indicatorCatalog,indicatorSources,indicatorSettings,indicatorShapes,indicatorDimensions,indicatorVisual,indicatorValue,resizeElement,duplicateElement}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const {metric,group,validate,find,isIndicator,indicatorCatalog,indicatorSources,indicatorSettings,indicatorShapes,indicatorDimensions,indicatorVisual,indicatorValue,segmentGeometry,resizeElement,duplicateElement}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 assert.equal(Object.keys(indicatorCatalog).length,18);
 assert.equal(Object.keys(indicatorSources).length,Object.keys(indicatorCatalog).length);
 let nodes=Object.keys(indicatorCatalog).map(t=>metric(t));assert.ok(nodes.every(n=>n.width===96&&n.height===16&&isIndicator(n.token)));
@@ -35,4 +35,22 @@ const dup=duplicateElement(doc,id);assert.deepEqual(dup.layout.root.children[1].
 for(const config of [{...node.indicator,min:100},{...node.indicator,shape:'bad'},{...node.indicator,trackColor:''},{...node.indicator,thresholds:[{value:91,color:'#FFFFFF'},{value:90,color:'#000000'}]}])
  assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...node,indicator:config}]}}));
 assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...node,width:7}]}}));
-console.log('PASS 18 vector indicator sources, 4 shapes, clamped values, thresholds, missing data, Fahrenheit, independent resize and validation');
+for(const shape of ['segmented','radial-segments']){
+ const n={...node,...indicatorDimensions(shape),indicator:{...node.indicator,shape,segmentCount:16,segmentGap:2,rounded:false}};
+ const doc2={...doc,root:{...doc.root,children:[n]}};
+ assert.deepEqual(validate(doc2).root.children[0].indicator,n.indicator);
+ for(const [fraction,lit] of [[null,0],[0,0],[.01,0],[.46,7],[.625,10],[.75,12],[1,16]])assert.equal(segmentGeometry(n,fraction).lit,lit);
+ for(const count of [2,16,32])for(const gap of [0,2,24])for(const width of [8,72,1000])for(const height of [8,72,240])for(const rounded of [false,true]){
+   const g=segmentGeometry({...n,width,height,indicator:{...n.indicator,segmentCount:count,segmentGap:gap,thickness:120,rounded}},.75);
+   assert.ok(g.width>0&&g.r>0&&g.thickness>0&&g.angularGap<g.angle);
+   assert.ok(Math.abs(g.width*count+g.gap*(count-1)-width)<1e-8);
+   assert.ok(g.thickness+2*g.r<=Math.min(width,height)+1e-8);
+ }
+ const scaled=resizeElement(doc2,n.id,{x:2,y:2});
+ assert.equal(find(scaled.root,n.id).indicator.segmentCount,16);
+ assert.equal(find(scaled.root,n.id).indicator.segmentGap,4);
+ for(const config of [{segmentCount:1},{segmentCount:33},{segmentCount:3.5},{segmentGap:-1},{segmentGap:25},{segmentCount:null},{segmentGap:null}]){
+  assert.throws(()=>validate({...doc2,root:{...doc2.root,children:[{...n,indicator:{...n.indicator,...config}}]}}));
+ }
+}
+console.log('PASS 18 vector indicator sources, 6 shapes, clamped values, thresholds, missing data, Fahrenheit, independent resize and validation');

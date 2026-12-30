@@ -57,6 +57,9 @@ with tempfile.TemporaryDirectory() as directory:
     free['root']['children'].append(icon)
     indicator=copy.deepcopy(metric);indicator.update(id='free-fps-indicator',token='indicator.fps.value',name='FPS indicator',width=120,height=16,color='#00FFFF',freeX=5,freeY=365,indicator=dict(shape='horizontal',min=0,max=100,thickness=8,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[]))
     free['root']['children'].append(indicator)
+    segmented=copy.deepcopy(indicator);segmented.update(id='live-segmented-fps',freeX=150,indicator={**indicator['indicator'],'shape':'segmented','segmentCount':12,'segmentGap':3})
+    radial=copy.deepcopy(indicator);radial.update(id='live-radial-fps',freeX=300,width=64,height=64,indicator={**indicator['indicator'],'shape':'radial-segments','segmentCount':16,'segmentGap':2,'rounded':False})
+    free['root']['children'] += [segmented,radial]
     def count(n):return 1+sum(count(c) for c in n['children'])
     expected_counts={count(x['root']) for x in [*docs.values(),stress,free]}
     stress['x']=0
@@ -107,6 +110,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert any(k=='stress-root' and int(v)>65535 for _,k,_,v,_,_ in matches),('Large-mesh path not exercised',matches)
     assert re.search(r'CLAW_METRIC_ICON token=icon.cpu color=ffffff00 vertices=[1-9]\d+ rgb_ok=1',log),'Native icon was not painted with its own color'
     assert re.search(r'CLAW_METRIC_INDICATOR token=indicator.fps.value valid=1 fraction=[0-9.]+ color=ffffff00 vertices=[1-9]\d+',log),'Native live indicator was not painted with real FPS'
+    for shape in (4,5):
+        assert re.search(r'CLAW_METRIC_INDICATOR token=indicator.fps.value valid=1 fraction=[0-9.]+ color=ffffff00 vertices=[1-9]\d+ shape='+str(shape),log),f'Native segmented indicator {shape} not painted with real FPS'
     assert any(k=='free-test-root' for _,k,_,_,_,_ in matches),('V8 Free Layout did not render',matches)
     assert matches[-1][1]==second,('Did not re-enable modular rendering',matches)
     positions=re.findall(r'CLAW_MODULAR .*? width=([\d.]+) height=([\d.]+) screen=([\d.]+)x([\d.]+).*? anchor=([67]) x=([\d.-]+) y=([\d.-]+)',log)

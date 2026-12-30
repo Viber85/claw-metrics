@@ -865,7 +865,7 @@ This experimental version changes **only the custom renderer**. It retains one s
 - `Razmak unutar CPU/GPU (px)` (0–16 px, default 4 px) controls that gap.
 - `CPU/GPU vrijednosti u jednom redu` toggles the custom layout on/off for comparison.
 - `Podebljani FPS broj` makes the **numeric FPS** slightly bolder by drawing an additional subpixel stroke. **Font size does not change.** This is faux-bold, not a separate bold font.
-- The current FPS* label is the temporary experimental-config diagnostic.
+- The old experimental FPS* diagnostic was removed in v0.4.11. The default label is FPS; custom labels remain supported.
 - The four previous spacing controls remain. Stock MangoHud and Panel de Control are left unchanged.
 
 ## Test steps
@@ -907,7 +907,7 @@ The v0.2.4-test.1 layer was generated with implicit-layer enable/disable fields 
 **How to test**: install the test.2 ZIP through Decky, restart Decky, enable the game-specific experimental launch option from the QAM *Activation* section, and fully restart a **64-bit Vulkan game**. Do not append the old `mangohud %command%` command. Keep SteamOS performance overlay off. Set graph width to 80, then 180 (or change gap) and restart the game between tests. If a value changes visually, the experimental renderer is working.
 
 Two diagnostics:
-- `FPS*` in the overlay proves the game read **our experimental config**. It does NOT by itself prove the modified library was loaded.
+- Older builds used `FPS*` as an experimental-config diagnostic. Starting with v0.4.11 the normal default is `FPS`; use the runtime diagnostics to verify the modified library.
 - With the game running, open QAM and press **Provjeri koristi li igra eksperimentalni renderer**. Only `AKTIVNO` means the modified `native64/libMangoHud.so` was found in the process map.
 
 If it shows `NIJE AKTIVNO`, this might be due to the game using a 32-bit Vulkan runtime, a sandboxed path, or another layer taking precedence. If the game refuses to start, replace the launch option with the original v0.2.3 command. The stable MangoHud and Panel de Control are not changed.

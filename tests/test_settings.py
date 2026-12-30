@@ -117,7 +117,11 @@ class Settings(unittest.TestCase):
         off = main.mango_config(main.normalize({'inline_metrics': False, 'fps_bold': False}), native_spacing=True)
         self.assertIn('claw_inline_metrics=0\n', off)
         self.assertIn('claw_fps_bold=0\n', off)
-        self.assertIn('fps_text=FPS*\n', patched)
+        self.assertIn('fps_text=FPS\n', patched)
+        for orientation in ('horizontal', 'vertical'):
+            for custom, expected in (('', 'FPS'), ('FPS', 'FPS'), ('FPS*', 'FPS*')):
+                config = main.mango_config(main.normalize({'hud_orientation':orientation,'custom_labels':{'fps':custom}}), native_spacing=True)
+                self.assertIn(f'fps_text={expected}\n', config)
 
     def test_classic_separator_config_and_saved_styles(self):
         settings = {"hud_orientation": "vertical", "separator_orientation": "horizontal",

@@ -12,7 +12,8 @@ INDICATOR_TOKENS = {'indicator.' + source for source in (
     'gpu.junction', 'vram.temp', 'cpu.clock', 'gpu.clock', 'vram.clock',
     'cpu.power', 'gpu.power', 'tdp.reading', 'battery.power', 'ram.value',
     'vram.value', 'battery.value')}
-INDICATOR_SHAPES = ('horizontal', 'vertical', 'ring', 'semicircle')
+INDICATOR_SHAPES = ('horizontal', 'vertical', 'ring', 'semicircle', 'segmented', 'radial-segments')
+SEGMENTED_SHAPES = INDICATOR_SHAPES[4:]
 TOKENS.update(INDICATOR_TOKENS)
 ICON_TOKENS = {token for token in TOKENS if token.startswith('icon.')}
 PADDING_SIDES = ('paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom')
@@ -100,6 +101,11 @@ def validate_layout(value):
             out['indicator'] = {'shape': i['shape'], 'min': low, 'max': high, 'rounded': i['rounded'],
                 'thickness':number(i.get('thickness'),1,120), 'fillOpacity':number(i.get('fillOpacity'),0,100),
                 'trackOpacity':number(i.get('trackOpacity'),0,100), 'trackColor':track, 'thresholds':thresholds}
+            if i['shape'] in SEGMENTED_SHAPES:
+                count = number(i.get('segmentCount', 16), 2, 32)
+                if count != int(count):
+                    raise ValueError('Segment count must be an integer')
+                out['indicator'].update(segmentCount=int(count), segmentGap=number(i.get('segmentGap', 2), 0, 24))
         out['color'] = color(v.get('color'))
         out['background'] = color(v.get('background'))
         out['children'] = [visit(c, depth + 1) for c in v['children']]
@@ -136,10 +142,11 @@ def encode_native(value):
     def numeric(value):
         return format(value, '.17g')
     indicators = any(n['token'] in INDICATOR_TOKENS for n, _ in nodes)
+    segmented = any(n['token'] in INDICATOR_TOKENS and n['indicator']['shape'] in SEGMENTED_SHAPES for n, _ in nodes)
     free = indicators or any(n.get('free') or 'freeX' in n or 'freeY' in n for n, _ in nodes)
     extended = free or any(key in layout for key in PADDING_SIDES) or any(
         any(key in node for key in (*PADDING_SIDES, 'minWidth')) for node, _ in nodes)
-    lines = ['CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
+    lines = ['CLAW_MODULAR_V10' if segmented else 'CLAW_MODULAR_V9' if indicators else 'CLAW_MODULAR_V8' if free else 'CLAW_MODULAR_V7' if extended else 'CLAW_MODULAR_V6', ' '.join((str(ANCHORS.index(layout['anchor'])), numeric(layout['x']), numeric(layout['y']), str(len(nodes)))), ' '.join(numeric(layout.get(key,0)) for key in ('paddingX','paddingY'))]
     for index, (n, children) in enumerate(nodes):
         fields = [n['id'].encode().hex() or '-', n['token'], str(int(n['kind'] == 'group')),
                   str(int(n['visible'])), str(int(n['axis'] == 'column')),
@@ -166,6 +173,8 @@ def encode_native(value):
                        str(int(i['rounded'])), numeric(i['fillOpacity']), numeric(i['trackOpacity']), i['trackColor'][1:], str(len(i['thresholds']))]
             for t in i['thresholds']:
                 fields += [numeric(t['value']), t['color'][1:]]
+            if i['shape'] in SEGMENTED_SHAPES:
+                fields += [str(i['segmentCount']), numeric(i['segmentGap'])]
         fields += [str(child) for child in children]
         lines.append(' '.join(fields))
     encoded = '\n'.join(lines) + '\n'

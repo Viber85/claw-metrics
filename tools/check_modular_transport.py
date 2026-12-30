@@ -38,3 +38,20 @@ with tempfile.TemporaryDirectory() as directory:
         doc['root']['children'][0].update(selfAlign='end',paddingX=9,paddingY=5,outline=True,outlineColor='#FFAA22',outlineWidth=4,outlineOpacity=35,cornerRadius=1000,fontWeight='semibold')
         encoded=tmp/(name+'.layout');encoded.write_text(schema.encode_native(doc))
         subprocess.run([str(binary),str(encoded)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+
+    # Keep the older V9 reader working and exercise the exact new V10 records.
+    segment_probe=tmp/'segment-transport'
+    subprocess.run(['g++','-std=c++14','-Wall','-Wextra','-Werror','-O1','-pthread',
+                    '-fsanitize=address,undefined','-fno-omit-frame-pointer',
+                    '-I',str(ROOT/'experiments/native'),str(ROOT/'tools/segment_transport_probe.cpp'),'-o',str(segment_probe)],check=True)
+    layout=schema.load_layout((ROOT/'experiments/modular/two-rows.json').read_text())
+    base=deepcopy(layout['root']['children'][0]['children'][0])
+    base.update(id='ring-old',kind='metric',children=[],token='indicator.cpu.load',width=72,height=72,
+                indicator=dict(shape='ring',min=0,max=100,thickness=8,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[]))
+    layout['root']['children']=[base]
+    v9=tmp/'v9.layout';v9.write_text(schema.encode_native(layout))
+    for shape,count,gap in [('segmented',12,3),('radial-segments',24,2.5)]:
+        metric=deepcopy(base);metric.update(id=shape,indicator={**base['indicator'],'shape':shape,'segmentCount':count,'segmentGap':gap})
+        layout['root']['children'].append(metric)
+    v10=tmp/'v10.layout';v10.write_text(schema.encode_native(layout))
+    subprocess.run([str(segment_probe),str(v9),str(v10)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

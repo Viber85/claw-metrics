@@ -16,11 +16,14 @@ enum class Align { Start, Center, End };
 enum class SelfAlign { Auto, Start, Center, End };
 // Append new anchors: existing transport IDs 0..5 must remain stable.
 enum class Anchor { TopLeft, TopCenter, TopRight, BottomLeft, BottomCenter, BottomRight, CenterLeft, CenterRight };
-enum class IndicatorShape { Horizontal, Vertical, Ring, Semicircle };
+enum class IndicatorShape { Horizontal, Vertical, Ring, Semicircle, Segmented, RadialSegments };
+inline bool is_segmented(IndicatorShape shape){return shape==IndicatorShape::Segmented||shape==IndicatorShape::RadialSegments;}
 struct Indicator {
     IndicatorShape shape=IndicatorShape::Horizontal;
     double low=0,high=100;
     float thickness=8;
+    int segment_count=16;
+    float segment_gap=2;
     bool rounded=true;
     float fill_opacity=100,track_opacity=80;
     std::string track_color="50545C";
@@ -65,8 +68,9 @@ inline float vertical_insets(const Node& node) { return inset_top(node)+inset_bo
 inline bool finite(float x) { return std::isfinite(x); }
 inline bool range(float x,float lo,float hi) { return finite(x)&&x>=lo&&x<=hi; }
 inline bool valid_indicator(const Indicator& i){
-    if(int(i.shape)<0||int(i.shape)>3||!range(i.low,-1000000,1000000)||!range(i.high,-1000000,1000000)||i.high<=i.low||
+    if(int(i.shape)<0||int(i.shape)>5||!range(i.low,-1000000,1000000)||!range(i.high,-1000000,1000000)||i.high<=i.low||
        !range(i.thickness,1,120)||!range(i.fill_opacity,0,100)||!range(i.track_opacity,0,100)||i.thresholds.size()>2)return false;
+    if(is_segmented(i.shape)&&(i.segment_count<2||i.segment_count>32||!range(i.segment_gap,0,24)))return false;
     auto rgb=[](const std::string& c){return c.size()==6&&c.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos;};
     if(!rgb(i.track_color))return false;
     double prior=i.low-1;

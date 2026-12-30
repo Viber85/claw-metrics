@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {indicatorSources,indicatorSettings,type Node} from './model';
+import {indicatorSources,indicatorSettings,DEFAULT_SEGMENT_COUNT,DEFAULT_SEGMENT_GAP,type Node} from './model';
 
 // Matching native code in claw_modular_imgui.h uses the same units, range,
 // geometry and exact source reading. Never use preview values while live.
@@ -32,11 +32,25 @@ export function indicatorVisual(node:Node,reading:unknown,baseColor:string){
  let color=baseColor;
  if(value!==null)for(const threshold of settings.thresholds)if(value>=threshold.value)color=threshold.color;
  const w=node.width,h=node.height,shape=settings.shape;
- const t=Math.max(1,Math.min(settings.thickness,shape==='horizontal'?h:shape==='vertical'?w:Math.min(w,h)*.8));
+ const t=Math.max(1,Math.min(settings.thickness,shape==='horizontal'||shape==='segmented'?h:shape==='vertical'?w:Math.min(w,h)*.8));
  const radius=shape==='ring'?(Math.min(w,h)-t)/2:Math.min((w-t)/2,h-t);
  const cx=w/2,cy=shape==='semicircle'?(h+radius)/2:h/2;
  const start=shape==='ring'?-Math.PI/2:Math.PI,span=shape==='ring'?2*Math.PI:Math.PI;
  return {settings,value,fraction,color,w,h,shape,t,radius,cx,cy,start,span};
+}
+// Segments map the reading to the nearest whole segment. Keep exact telemetry in the separate value element.
+export function segmentGeometry(node:Node,fraction:number|null){
+ const config=node.indicator??indicatorSettings(node.token),w=node.width,h=node.height;
+ const count=config.segmentCount??DEFAULT_SEGMENT_COUNT,requestedGap=config.segmentGap??DEFAULT_SEGMENT_GAP;
+ const lit=Math.min(count,Math.max(0,Math.floor((fraction??0)*count+.5)));
+ const pitch=w/count,gap=Math.min(requestedGap,pitch*.8),width=(w-gap*(count-1))/count;
+ const d=Math.min(w,h),angle=2*Math.PI/count;
+ const capLimit=d*Math.sin(angle/2)/(2+Math.sin(angle/2));
+ const thickness=Math.min(config.thickness,d*.8,config.rounded?capLimit:Infinity);
+ const r=(d-thickness)/2;
+ const cap=config.rounded?2*Math.asin(Math.min(1,thickness/(2*r))):0;
+ const angularGap=Math.min(angle*.95,Math.min(requestedGap/r,angle*.8)+cap);
+ return {count,lit,gap,width,angle,angularGap,thickness,r};
 }
 export function MetricIndicator({node,reading,color}:{node:Node;reading:unknown;color:string}){
  const {settings,value,fraction,color:fill,w,h,shape,t,radius,cx,cy,start,span}=indicatorVisual(node,reading,color);
@@ -53,7 +67,21 @@ export function MetricIndicator({node,reading,color}:{node:Node;reading:unknown;
  return <svg data-metric-indicator={node.token} data-indicator-value={value===null?'unavailable':value} data-indicator-fraction={fraction??'unavailable'}
  width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img"
  aria-label={indicatorSources[node.token]?.label+': '+(value===null?'No data':value+' '+indicatorSources[node.token]?.unit)} style={{display:'block',overflow:'hidden'}}>
- {shape==='horizontal'||shape==='vertical'?(()=>{
+ {shape==='segmented'||shape==='radial-segments'?(()=>{
+ const seg=segmentGeometry(node,fraction);
+ return Array.from({length:seg.count},(_,i)=>{
+  const active=i<seg.lit;
+  if(shape==='segmented'){
+   const x=i*(seg.width+seg.gap),y=(h-t)/2,rx=radiusFor(seg.width,t);
+   return <g key={i} data-indicator-segment={i}><rect x={x} y={y} width={seg.width} height={t} rx={rx} fill={track} fillOpacity={trackAlpha}/>{active&&<rect data-indicator-fill x={x} y={y} width={seg.width} height={t} rx={rx} fill={fill} fillOpacity={alpha}/>}</g>;
+  }
+  const a=-Math.PI/2+i*seg.angle+seg.angularGap/2,b=a+seg.angle-seg.angularGap;
+  const point=(angle:number)=>[w/2+seg.r*Math.cos(angle),h/2+seg.r*Math.sin(angle)];
+  const d=`M${point(a)} A${seg.r} ${seg.r} 0 0 1 ${point(b)}`;
+  const cap=settings.rounded?'round':'butt';
+  return <g key={i} data-indicator-segment={i}><path d={d} fill="none" stroke={track} strokeOpacity={trackAlpha} strokeWidth={seg.thickness} strokeLinecap={cap}/>{active&&<path data-indicator-fill d={d} fill="none" stroke={fill} strokeOpacity={alpha} strokeWidth={seg.thickness} strokeLinecap={cap}/>}</g>;
+ });
+ })():shape==='horizontal'||shape==='vertical'?(()=>{
  const horizontal=shape==='horizontal',x=horizontal?0:(w-t)/2,y=horizontal?(h-t)/2:0,tw=horizontal?w:t,th=horizontal?t:h;
  const fw=horizontal?tw*f:tw,fh=horizontal?th:th*f;
  return <><rect x={x} y={y} width={tw} height={th} rx={radiusFor(tw,th)} fill={track} fillOpacity={trackAlpha}/>{f>0&&<rect data-indicator-fill x={x} y={horizontal?y:h-fh} width={fw} height={fh} rx={radiusFor(fw,fh)} fill={fill} fillOpacity={alpha}/>}</>;

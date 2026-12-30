@@ -135,10 +135,10 @@ int main(int argc,char**argv){
  assert(rejected);
  ImGui::NewFrame();
  // Test independent gauge rendering using actual draw-list vertices.
- for(const auto shape:{IndicatorShape::Horizontal,IndicatorShape::Vertical,IndicatorShape::Ring,IndicatorShape::Semicircle}){
+ for(const auto shape:{IndicatorShape::Horizontal,IndicatorShape::Vertical,IndicatorShape::Ring,IndicatorShape::Semicircle,IndicatorShape::Segmented,IndicatorShape::RadialSegments}){
     Node root;root.id="indicator-probe-root";root.children={1};
     Node gauge;gauge.id="indicator-probe";gauge.group=false;gauge.token="indicator.gpu.load";gauge.width=96;gauge.height=48;gauge.indicator.shape=shape;
-    gauge.indicator.thickness=8;gauge.indicator.track_color="303237";gauge.indicator.track_opacity=100;
+    gauge.indicator.segment_count=12;gauge.indicator.segment_gap=3;gauge.indicator.thickness=8;gauge.indicator.track_color="303237";gauge.indicator.track_opacity=100;
     gauge.indicator.thresholds={{70,"00FF00"},{90,"FF0000"}};
     std::vector<Style> indicator_styles(2);indicator_styles[1].text=IM_COL32(0,255,255,255);
     auto render_indicator=[&](const std::string& value){
@@ -161,6 +161,10 @@ int main(int argc,char**argv){
     assert(zero[0]==0&&zero[1]==0&&zero[2]==0);
     assert(green[0]>0&&green[1]==0&&green[2]==0);
     assert(red[0]==0&&red[1]>0&&red[2]==0);
+    if(is_segmented(shape)){
+        const auto quarter=render_indicator("25%"),half=render_indicator("50%"),full=render_indicator("100%");
+        assert(quarter[2]>0&&half[2]>quarter[2]&&full[1]>red[1]);
+    }
  }
  double measured=0;
  assert(indicator_value("cpu.temp","122°F",measured)&&std::abs(measured-50)<.001);

@@ -238,7 +238,8 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
     const auto source=indicator_source(n.token);
     const auto found=readings.find(source);
     double value=0;const bool valid=found!=readings.end()&&indicator_value(source,found->second.value,value);
-    const float fraction=valid?float(std::max(0.,std::min(1.,(value-config.low)/(config.high-config.low)))):0.f;
+    const double ratio=valid?std::max(0.,std::min(1.,(value-config.low)/(config.high-config.low))):0.;
+    const float fraction=float(ratio);
     const auto base=style.text?style.text:found!=readings.end()?found->second.color:IM_COL32(240,242,245,255);
     auto fill=base;
     if(valid)for(size_t i=0;i<config.thresholds.size();++i)if(value>=config.thresholds[i].first)fill=style.indicator_threshold_colors[i]?style.indicator_threshold_colors[i]:indicator_rgb(config.thresholds[i].second);
@@ -246,7 +247,7 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
     const auto track=indicator_alpha(style.indicator_track?style.indicator_track:indicator_rgb(config.track_color),config.track_opacity);
     const float w=box.w,h=box.h;
     const bool horizontal=config.shape==IndicatorShape::Horizontal,vertical=config.shape==IndicatorShape::Vertical,ring=config.shape==IndicatorShape::Ring;
-    const float t=std::max(1.f,std::min(config.thickness,horizontal?h:vertical?w:std::min(w,h)*.8f));
+    const float t=std::max(1.f,std::min(config.thickness,(horizontal||config.shape==IndicatorShape::Segmented)?h:vertical?w:std::min(w,h)*.8f));
     auto p=[&](float x,float y){return ImVec2(origin.x+x,origin.y+y);};
     auto rect=[&](float x,float y,float rw,float rh,ImU32 ink){
         if(rw<=0||rh<=0||!(ink>>24))return;
@@ -254,7 +255,28 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
     };
     const int first=draw->VtxBuffer.Size;
     draw->PushClipRect(origin,p(w,h),true);
-    if(horizontal||vertical){
+    if(is_segmented(config.shape)){
+        const int count=config.segment_count,lit=int(std::floor(ratio*count+.5));
+        if(config.shape==IndicatorShape::Segmented){
+            const float gap=std::min(config.segment_gap,w/count*.8f),sw=(w-gap*(count-1))/count;
+            for(int i=0;i<count;++i){const float x=i*(sw+gap);rect(x,(h-t)/2,sw,t,track);if(i<lit)rect(x,(h-t)/2,sw,t,fill);}
+        }else{
+            constexpr double pi=3.14159265358979323846;
+            const double d=std::min(w,h),angle=2*pi/count,sine=std::sin(angle/2);
+            const double thickness=std::min(double(config.thickness),std::min(d*.8,config.rounded?d*sine/(2+sine):d*.8));
+            const double radius=(d-thickness)/2,cap=config.rounded?2*std::asin(std::min(1.,thickness/(2*radius))):0.;
+            const double gap=std::min(angle*.95,std::min(config.segment_gap/radius,angle*.8)+cap);
+            auto segment=[&](int i,ImU32 ink){
+                if(!(ink>>24))return;
+                const double a=-pi/2+i*angle+gap/2,b=a+angle-gap;
+                const int points=std::max(2,int(std::ceil((b-a)*96/(2*pi))));
+                for(int j=0;j<=points;++j){const double z=a+(b-a)*j/points;draw->PathLineTo(p(float(w/2+radius*std::cos(z)),float(h/2+radius*std::sin(z))));}
+                draw->PathStroke(ink,ImDrawFlags_None,float(thickness));
+                if(config.rounded)for(double z:{a,b})draw->AddCircleFilled(p(float(w/2+radius*std::cos(z)),float(h/2+radius*std::sin(z))),float(thickness/2),ink,12);
+            };
+            for(int i=0;i<count;++i){segment(i,track);if(i<lit)segment(i,fill);}
+        }
+    }else if(horizontal||vertical){
         const float x=horizontal?0:(w-t)/2,y=horizontal?(h-t)/2:0,tw=horizontal?w:t,th=horizontal?t:h;
         rect(x,y,tw,th,track);
         if(fraction>0){const float fw=horizontal?tw*fraction:tw,fh=horizontal?th:th*fraction;rect(x,horizontal?y:h-fh,fw,fh,fill);}
@@ -284,7 +306,7 @@ inline void paint_indicator(ImDrawList* draw,const Node& n,const Style& style,co
     }
     draw->PopClipRect();
     if(std::getenv("CLAW_METRICS_VERIFY")&&ImGui::GetFrameCount()%60==0)
-        std::fprintf(stderr,"CLAW_METRIC_INDICATOR token=%s valid=%d fraction=%.3f color=%08x vertices=%d\n",n.token.c_str(),int(valid),fraction,fill,draw->VtxBuffer.Size-first);
+        std::fprintf(stderr,"CLAW_METRIC_INDICATOR token=%s valid=%d fraction=%.3f color=%08x vertices=%d shape=%d\n",n.token.c_str(),int(valid),fraction,fill,draw->VtxBuffer.Size-first,int(config.shape));
 }
 inline void paint(const Frame& frame,ImDrawList* draw) {
     if(!draw)throw std::invalid_argument("Missing draw list");

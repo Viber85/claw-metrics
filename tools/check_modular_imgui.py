@@ -23,7 +23,7 @@ TEXT = {'fps.label':'FPS', 'fps.value':'84', 'fps.ms':'11.9 ms', 'cpu.label':'CP
         'gpu.label':'GPU', 'gpu.load':'72%', 'gpu.temp':'52°C', 'gpu.clock':'1750 MHz',
         'gpu.power':'12.4 W', 'ram.label':'RAM', 'ram.value':'12.6 GiB',
         'vram.label':'VRAM', 'vram.value':'7.4 GiB', 'tdp.value':'TDP 28 W',
-        'battery.power':'DRAW 27 W', 'battery.time':'02:15', 'time.value':'22:15'}
+        'battery.value':'75%', 'battery.power':'DRAW 27 W', 'battery.time':'02:15', 'time.value':'22:15'}
 
 
 def fixture(document):
@@ -125,9 +125,10 @@ def run(args):
                 metric.update(id='indicator-fixture-fps',token='fps.value',name='FPS',width=180,height=44,scale=100)
                 document.update(anchor='top-left',x=10,y=10,paddingX=10,paddingY=10)
                 document['root'].update(axis='row',align='center',gap=12,children=[metric])
-                for i,(shape,token,w,h) in enumerate([('horizontal','indicator.cpu.load',110,16),('vertical','indicator.gpu.load',16,64),('ring','indicator.ram.value',64,64),('semicircle','indicator.vram.value',88,44),('horizontal','indicator.vram.temp',110,16)]):
+                for i,(shape,token,w,h) in enumerate([('horizontal','indicator.cpu.load',110,16),('vertical','indicator.gpu.load',16,64),('ring','indicator.ram.value',64,64),('semicircle','indicator.vram.value',88,44),('horizontal','indicator.vram.temp',110,16),('segmented','indicator.cpu.load',128,16),('radial-segments','indicator.battery.value',72,72)]):
                     n=deepcopy(metric)
                     n.update(id='fixture-indicator-'+str(i),token=token,width=w,height=h,color='#00FFFF',indicator=dict(shape=shape,min=0,max=32 if token=='indicator.ram.value' else 16 if token=='indicator.vram.value' else 100,thickness=8,rounded=True,fillOpacity=100,trackOpacity=80,trackColor='#50545C',thresholds=[{'value':16 if token=='indicator.ram.value' else 8 if token=='indicator.vram.value' else 60,'color':'#FFAA00'}]))
+                    if shape in ('segmented','radial-segments'):n['indicator'].update(segmentCount=16,segmentGap=2,rounded=shape=='segmented')
                     document['root']['children'].append(n)
                 document=schema.validate_layout(document)
             if name=='fps-tight':

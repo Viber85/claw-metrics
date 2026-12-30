@@ -45,11 +45,10 @@ inline Document decode(const std::string& bytes){
     std::istringstream input(bytes);input.imbue(std::locale::classic());
     std::string magic;int anchor=0,count=0;Document doc;
     const std::string prefix="CLAW_MODULAR_V";
-    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||magic.size()!=prefix.size()+1||
-       magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'||
+    if(!(input>>magic>>anchor>>doc.x>>doc.y>>count)||(magic!=prefix+"10"&&(magic.size()!=prefix.size()+1||magic.compare(0,prefix.size(),prefix)!=0||magic.back()<'1'||magic.back()>'9'))||
        anchor<0||anchor>7||count<1||count>96)
         throw std::invalid_argument("Invalid transport header");
-    const int version=magic.back()-'0';
+    const int version=magic==prefix+"10"?10:magic.back()-'0';
     doc.anchor=static_cast<Anchor>(anchor);doc.nodes.resize(count);doc.appearance.resize(count);
     if(version>=3&&!(input>>doc.nodes[0].overlay_padding_x>>doc.nodes[0].overlay_padding_y))
         throw std::invalid_argument("Invalid overlay padding");
@@ -95,9 +94,15 @@ inline Document decode(const std::string& bytes){
         if(is_indicator(n.token)){
             auto& gauge=n.indicator;int shape=0,rounded=0,count=0;
             if(n.group||version<9||!(input>>shape>>gauge.low>>gauge.high>>gauge.thickness>>rounded>>gauge.fill_opacity>>gauge.track_opacity>>gauge.track_color>>count)||
-               shape<0||shape>3||rounded<0||rounded>1||count<0||count>2)throw std::invalid_argument("Invalid indicator record");
+               shape<0||shape>(version>=10?5:3)||rounded<0||rounded>1||count<0||count>2)throw std::invalid_argument("Invalid indicator record");
             gauge.shape=static_cast<IndicatorShape>(shape);gauge.rounded=rounded!=0;
             for(int j=0;j<count;++j){double value;std::string color;if(!(input>>value>>color))throw std::invalid_argument("Invalid indicator threshold");gauge.thresholds.emplace_back(value,std::move(color));}
+            if(is_segmented(gauge.shape)){
+                std::string segments;
+                if(!(input>>segments>>gauge.segment_gap)||segments.empty()||segments.size()>2||segments.find_first_not_of("0123456789")!=std::string::npos)
+                    throw std::invalid_argument("Invalid segmented indicator record");
+                gauge.segment_count=0;for(char digit:segments)gauge.segment_count=gauge.segment_count*10+(digit-'0');
+            }
             if(!valid_indicator(gauge))throw std::invalid_argument("Invalid indicator settings");
         }
         if(version<6&&n.token=="separator")n.axis=Axis::Row;
