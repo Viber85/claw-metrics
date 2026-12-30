@@ -175,6 +175,17 @@ console.log(JSON.stringify(resizeElement(doc,doc.root.id,{x:2,y:2})));"""
             assert boxes[key][2:]==[1,1],(key,boxes[key])
         cases.append(dict(layout=copy.deepcopy(doc),size=size,units=units,weight=weight.lower(),boxes=boxes))
         raster(target.with_suffix('.json'))
+        # Barlow was previously the only family using unquantized outline
+        # metrics. Check its actual atlas envelope at every supported weight
+        # and representative global sizes, with a large per-metric scale.
+        for size in (12,18,28):
+            for weight in ('Light','Regular','SemiBold','Bold'):
+                fps=node('barlow-fps',token='fps.value')
+                fps.update(scale=200)
+                units=True
+                doc=dict(schema='claw-modular-layout',version=1,anchor='top-left',x=16,y=16,root=node('barlow-overlay',[fps]))
+                target=output/f'barlow-fps-{size}-{weight.lower()}'
+                cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=native()))
         # Test all eight selected families and both actual orientations, using
         # the same static bytes that the game loads and the browser WOFF2 derives from.
         selected_dir=pathlib.Path(args.font_dir)/'selected'
