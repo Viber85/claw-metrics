@@ -48,9 +48,15 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
       const settle=()=>new Promise(r=>setTimeout(r,80));
       const q=s=>document.querySelector(s);
       const click=async text=>{
-        const el=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
-        if(!el||el.disabled)throw Error('Missing button: '+text);
-        el.click();await settle();
+        // Layout conversion and fitting trigger asynchronous React commits.
+        // Wait for the intended enabled control, not a single 80ms timer.
+        let el;
+        for(let attempt=0;attempt<20;attempt++){
+          el=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
+          if(el&&!el.disabled){el.click();await settle();return}
+          await settle();
+        }
+        throw Error('Control unavailable: '+text+' ('+(el?'disabled':'missing')+')');
       };
       try{
         for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
@@ -98,7 +104,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     try{
       const browser=process.argv[2];
       for(const size of ['1280,800','1142,714']){
-        const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+size,'--virtual-time-budget=12000','--user-data-dir='+path.join(dir,'profile-'+size),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:10000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+        const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+size,'--virtual-time-budget=20000','--user-data-dir='+path.join(dir,'profile-'+size),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:10000000,timeout:60000,stdio:['ignore','pipe','pipe']});
         const result=dom.match(/data-result="([^"]+)"/)?.[1];
         assert.ok(result?.startsWith('PASS'),size+': '+(result||'Browser geometry test did not finish'));
         console.log(size+': '+result);
