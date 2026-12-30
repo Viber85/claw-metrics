@@ -1,3 +1,4 @@
+import type {Layout,Node} from './model';
 // Fixed practical numeric envelopes are used in free layouts only. Structured
 // layouts can adapt their flow naturally and keep the tight legacy typography.
 export const freeReadingSamples:Record<string,string>={
@@ -46,4 +47,45 @@ export function adaptiveFreeX(children:readonly Child[],baseline:Record<string,F
   out[n.id]=next;
  }
  return out;
+}
+
+/** Measure the existing browser layout and calculate only non-destructive sibling shifts. */
+export function measureAdaptiveFree(el:HTMLElement,layout:Layout):Record<string,number>{
+    const ruler=el.querySelector<HTMLElement>('[data-reserve-ruler]');
+    const inheritedZoom=(ruler?.getBoundingClientRect().width??100)/100;
+    if(!inheritedZoom)return {};
+    const baseline:Record<string,FreeSize>={},now:Record<string,FreeSize>={};
+    const sizes=(selector:string,attribute:string,out:Record<string,FreeSize>)=>{
+     for(const node of Array.from(el.querySelectorAll<HTMLElement>(selector))){
+      const id=node.getAttribute(attribute);if(!id)continue;
+      const rect=node.getBoundingClientRect();out[id]={width:rect.width/inheritedZoom,height:rect.height/inheritedZoom};
+     }
+    };
+    sizes('[data-baseline-id]','data-baseline-id',baseline);sizes('[data-node-id]','data-node-id',now);
+    if(!baseline[layout.root.id]||!now[layout.root.id])return {};
+    const adjusted:Record<string,number>={};
+    // Rebuild group extents from measured leaf boxes bottom-up, so all
+    // nested corrections propagate to adjacent groups in one layout pass.
+    function resolve(n:Node):FreeSize{
+      if(!n.visible)return {width:0,height:0};
+      if(n.kind==='metric')return now[n.id]??{width:0,height:0};
+      const visible=n.children.filter(c=>c.visible);
+      for(const child of visible)now[child.id]=resolve(child);
+      let w=0,h=0;
+      if(n.free){
+       const own=adaptiveFreeX(visible,baseline,now);
+       for(const child of visible){const r=now[child.id],x=own[child.id]??child.freeX??0,y=child.freeY??0;
+        if(Math.abs(x-(child.freeX??0))>.01)adjusted[child.id]=x;
+        w=Math.max(w,x+r.width);h=Math.max(h,y+r.height);
+       }
+      }else if(n.axis==='row'){
+       w=visible.reduce((sum,c)=>sum+now[c.id].width,0)+Math.max(0,visible.length-1)*n.gap;h=Math.max(0,...visible.map(c=>now[c.id].height));
+      }else{
+       h=visible.reduce((sum,c)=>sum+now[c.id].height,0)+Math.max(0,visible.length-1)*n.gap;w=Math.max(0,...visible.map(c=>now[c.id].width));
+      }
+      const p=n.id===layout.root.id?layout:n;
+      return {width:w+(p.paddingLeft??p.paddingX??0)+(p.paddingRight??p.paddingX??0),height:h+(p.paddingTop??p.paddingY??0)+(p.paddingBottom??p.paddingY??0)};
+    }
+    resolve(layout.root);
+    return adjusted;
 }

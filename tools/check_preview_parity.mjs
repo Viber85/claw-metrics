@@ -14,8 +14,9 @@ const metrics=load('src/modular/fps-font-metrics.ts');
 const selectedFonts=load('src/modular/selected-font-assets.generated.ts');
 const iconData=load('src/modular/icon-data.ts',name=>{if(name==='./metric-icons.json')return {default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))};throw Error(name)});
 const model=load('src/modular/model.ts',name=>{if(name==='./icon-data')return iconData;throw Error(name)});
+const stable=load('src/modular/stable-readings.ts');
 const {logicalResolution}=load('src/modular/resolution.ts',name=>{if(name==='./model')return model;throw Error(name)});
-const iconComponent=load('src/modular/MetricIcon.tsx',name=>{if(name==='./icon-data')return iconData;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};throw Error(name)});
+const iconComponent=load('src/modular/MetricIcon.tsx',name=>{if(name==='./icon-data')return iconData;if(name==='./plug-icon.json')return {default:JSON.parse(readFileSync('src/modular/plug-icon.json','utf8'))};if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};throw Error(name)});
 const indicatorComponent=load('src/modular/MetricIndicator.tsx',name=>{if(name==='./model')return model;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};throw Error(name)});
 const {previewFontCSS}=load('src/modular/preview-fonts.ts');
 const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
@@ -24,6 +25,7 @@ const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./model')return model;
  if(name==='./icon-data')return iconData;
  if(name==='./MetricIcon')return iconComponent;
+ if(name==='./stable-readings')return stable;
  if(name==='./MetricIndicator')return indicatorComponent;
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
  if(name==='react')return {useLayoutEffect:()=>{},useRef:()=>({current:null}),useState:init=>[typeof init==='function'?init():init,()=>{}]};
@@ -51,7 +53,7 @@ const rendered=cases.map((item,index)=>{
  if(item.viewport){const logical=logicalResolution(item.layout,item.viewport);return `<section class="parity-case" id="case-${index}" style="width:${item.viewport.width}px;height:${item.viewport.height}px"><div style="position:absolute;top:0;left:0;width:${logical.width}px;height:${logical.height}px;transform:scale(${logical.scale});transform-origin:top left;">${hud}</div></section>`;}
  return `<section class="parity-case" id="case-${index}">${hud}</section>`;
 }).join('');
-const script=`(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);const cases=${JSON.stringify(cases)};const failures=[];let maxError=0;for(let i=0;i<cases.length;i++){const host=document.getElementById('case-'+i),origin=host.getBoundingClientRect();for(const node of host.querySelectorAll('[data-node-id]')){const r=node.getBoundingClientRect(),expected=cases[i].boxes[node.dataset.nodeId],actual=[r.x-origin.x,r.y-origin.y,r.width,r.height];for(let axis=0;axis<4;axis++){const error=Math.abs(actual[axis]-expected[axis]);maxError=Math.max(maxError,error);if(error>.6)failures.push({case:i,id:node.dataset.nodeId,axis,expected:expected[axis],actual:actual[axis]});}}const checkRadius=n=>{if(n.cornerRadius!==undefined){const element=host.querySelector('[data-node-id=\"'+n.id+'\"]'),radius=parseFloat(getComputedStyle(element).borderTopLeftRadius);if(radius!==n.cornerRadius)failures.push({case:i,id:n.id,axis:'radius',expected:n.cornerRadius,actual:radius});}n.children.forEach(checkRadius)};checkRadius(cases[i].layout.root);}document.body.dataset.parity=btoa(JSON.stringify({maxError,failures}));})();`;
+const script=`(async()=>{const adaptiveFreeX=${stable.adaptiveFreeX.toString()};const measureAdaptiveFree=${stable.measureAdaptiveFree.toString()};await document.fonts.ready;await new Promise(requestAnimationFrame);const cases=${JSON.stringify(cases)};const failures=[];let maxError=0;for(let i=0;i<cases.length;i++){const host=document.getElementById('case-'+i),origin=host.getBoundingClientRect();const hud=host.querySelector('.modular-hud');if(hud.querySelector('[data-reserve-ruler]')){const adjusted=measureAdaptiveFree(hud,cases[i].layout);for(const node of hud.querySelectorAll('[data-node-id]')){const x=adjusted[node.dataset.nodeId];if(x!==undefined)node.style.marginLeft=x+'px';}}for(const node of host.querySelectorAll('[data-node-id]')){const r=node.getBoundingClientRect(),expected=cases[i].boxes[node.dataset.nodeId],actual=[r.x-origin.x,r.y-origin.y,r.width,r.height];for(let axis=0;axis<4;axis++){const error=Math.abs(actual[axis]-expected[axis]);maxError=Math.max(maxError,error);if(error>.6)failures.push({case:i,id:node.dataset.nodeId,axis,expected:expected[axis],actual:actual[axis]});}}const checkRadius=n=>{if(n.cornerRadius!==undefined){const element=host.querySelector('[data-node-id=\"'+n.id+'\"]'),radius=parseFloat(getComputedStyle(element).borderTopLeftRadius);if(radius!==n.cornerRadius)failures.push({case:i,id:n.id,axis:'radius',expected:n.cornerRadius,actual:radius});}n.children.forEach(checkRadius)};checkRadius(cases[i].layout.root);}document.body.dataset.parity=btoa(JSON.stringify({maxError,failures}));})();`;
 writeFileSync(output,`<!doctype html><meta charset="utf-8"><style>${previewFontCSS}${selectedCSS}*{box-sizing:border-box}body{margin:0}.parity-case{position:relative;width:1280px;height:800px}.hud-node{white-space:nowrap;min-width:0}</style>${rendered}<script>${script}</script>`);
 if(browser==='--emit'){console.log(output);process.exit(0)}
 // Headless Chrome occasionally exits --dump-dom before embedded WOFF2 faces
