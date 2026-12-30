@@ -99,6 +99,20 @@ def validate_layout(value):
                 if (field == 'iconRotation' and (type(val) is not int or val not in (0,90,180,270))) or (field != 'iconRotation' and type(val) is not bool):
                     raise ValueError('Invalid icon orientation')
                 out[field] = val
+        # Presentation is persisted in the JSON document for Advanced. The existing
+        # native transport deliberately ignores it and continues using global graph style.
+        if 'graphPresentation' in v:
+            g = v['graphPresentation']
+            if (v['kind'] != 'metric' or v['token'] not in ('graph','graph.framegen') or not isinstance(g,dict)
+                    or g.get('style') not in ('inherit','area','line','bars','dual','smooth','dual_layer')
+                    or type(g.get('history')) is not int or g['history'] not in (30,60,120)
+                    or g.get('smoothing') not in ('off','low','medium','high') or g.get('axis') not in ('auto','fixed')
+                    or type(g.get('target')) is not bool or type(g.get('targetFps')) is not int
+                    or g['targetFps'] not in (30,40,45,50,60,72,80,90,120,144,165,240)):
+                raise ValueError('Invalid graph presentation')
+            out['graphPresentation'] = {'style':g['style'],'thickness':number(g.get('thickness'),.5,3),
+                'history':g['history'],'smoothing':g['smoothing'],'axis':g['axis'],'maxMs':number(g.get('maxMs'),5,1000),
+                'target':g['target'],'targetFps':g['targetFps']}
         if indicator:
             i = v.get('indicator')
             if not isinstance(i, dict) or i.get('shape') not in INDICATOR_SHAPES or type(i.get('rounded')) is not bool or not isinstance(i.get('thresholds'), list) or len(i['thresholds']) > 2:

@@ -31,7 +31,7 @@ window.rpc=async(name,...args)=>{
  if(name==='get_settings')return structuredClone(settings);
  if(name==='get_info')return {config_readable:true,layout_spacing_supported:true};
  if(name==='get_modular_info')return {home:'/home'};
- if(name==='get_installed_version')return {version:'0.4.20'};
+ if(name==='get_installed_version')return {version:'0.4.21'};
  if(name==='get_restart_offer')return {pending:false};
  return {ok:true};
 };
@@ -92,7 +92,7 @@ createRoot(document.getElementById('root')).render(p.content);
    check(!q('.claw-preset-actions',cards()[0])&&q('.claw-preset-actions',cards()[1]),'Existing one-open action accordion changed');
    check(all('.cm-saved-preview',section()).length===4,'Collapsed cards lost previews');
    await click(q('.claw-preset-heading',cards()[1]));
-   check(window.calls.slice(originalRpc).every(([name])=>name==='set_tdp_game_context'||name==='get_restart_offer'),'Expanding/collapsing previews requested telemetry or changed state');
+   check(window.calls.slice(originalRpc).every(([name])=>name==='set_tdp_game_context'||name==='report_current_framegen_game'||name==='get_restart_offer'),'Expanding/collapsing previews requested telemetry or changed state');
    document.getElementById('root').style.width='256px';await wait();await checkGeometry();
    await click(q('.claw-preset-heading',cards()[1]));
    await click(q('.claw-preset-actions button',cards()[1]));

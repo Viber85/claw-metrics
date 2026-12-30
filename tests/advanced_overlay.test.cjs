@@ -4,8 +4,8 @@ const assert=require('node:assert/strict'),{build}=require('esbuild'),{JSDOM}=re
 import {createRoot} from 'react-dom/client';
 import {AdvancedOverlay} from './src/modular/AdvancedOverlay';
 import {defaults} from './src/controller';
-import {group,metric} from './src/modular/model';
-window.settings={...defaults,font_family:'sciencegothic',font_italic:true,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph'),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load'),metric('indicator.fps.ms',{width:128,height:16,indicator:{shape:'segmented',min:0,max:50,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[],segmentCount:12,segmentGap:3}}),metric('indicator.gpu.temp',{width:72,height:72,indicator:{shape:'radial-segments',min:0,max:100,thickness:8,rounded:false,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:60,color:'#FFAA00'}],segmentCount:16,segmentGap:2}})])}};
+import {group,metric,graphRecommended} from './src/modular/model';
+window.settings={...defaults,font_family:'sciencegothic',font_italic:true,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph',{graphPresentation:{...graphRecommended(),axis:'fixed',maxMs:17,target:true}}),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load'),metric('indicator.fps.ms',{width:128,height:16,indicator:{shape:'segmented',min:0,max:50,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[],segmentCount:12,segmentGap:3}}),metric('indicator.gpu.temp',{width:72,height:72,indicator:{shape:'radial-segments',min:0,max:100,thickness:8,rounded:false,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:60,color:'#FFAA00'}],segmentCount:16,segmentGap:2}})])}};
 window.active=true;window.calls=[];window.requests=[];
 window.SteamUIStore={WindowStore:{GamepadUIMainWindowInstance:{m_locationPathname:'/apprunning',BrowserWindow:window,CompositionStateStore:{
  AddMinimumCompositionStateRequest:(...x)=>window.requests.push(['add',...x]),
@@ -44,7 +44,8 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       const bar=host.querySelector('[data-metric-indicator="indicator.fps.ms"]'),radial=host.querySelector('[data-metric-indicator="indicator.gpu.temp"]');
       if(!bar||bar.querySelectorAll('[data-indicator-segment]').length!==12||bar.querySelectorAll('[data-indicator-fill]').length!==4)throw Error('Live segmented bar did not use real frametime');
       if(!radial||radial.querySelectorAll('[data-indicator-segment]').length!==16||radial.querySelectorAll('[data-indicator-fill]').length!==10||radial.querySelector('[data-indicator-fill]').getAttribute('stroke')!=='#FFAA00')throw Error('Live radial indicator incorrect');
-      if(!host.querySelector('[aria-label="Live frametime graph"]'))throw Error('Live SVG graph missing');
+      const liveGraph=host.querySelector('[aria-label="Live frametime graph"]');
+      if(!liveGraph||liveGraph.getAttribute('data-graph-range-ms')!=='17'||liveGraph.querySelector('[data-graph-line]').getAttribute('stroke-width')!=='1'||!liveGraph.querySelector('[data-graph-overflow="true"][data-graph-raw-peak-ms="19"]')||+liveGraph.querySelector('[data-graph-target-ms]').getAttribute('data-graph-target-ms')!==1000/60)throw Error('Live Advanced graph controls ignored real telemetry');
       // Explicit authored template resolution and toggle apply through real
       // live React snapshot, and host resize is observed independently.
       const sourceLayout=window.settings.modular_layout;
@@ -98,7 +99,10 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
   assert.ok(host);assert.equal(host.style.pointerEvents,'none');
   assert.equal(host.querySelector('[data-fps-ink]').getAttribute('aria-label'),'59 FPS');
   assert.match(host.textContent,/62/);assert.match(host.textContent,/--/);
-  assert.ok(host.querySelector('[aria-label="Live frametime graph"]'));assert.equal(host.querySelector('[data-metric-icon="icon.cpu"]').getAttribute('stroke'),'#ABCDEF');
+  const liveGraph=host.querySelector('[aria-label="Live frametime graph"]');
+  assert.ok(liveGraph);assert.equal(liveGraph.getAttribute('data-graph-range-ms'),'17');
+  assert.equal(liveGraph.querySelector('[data-graph-line]').getAttribute('stroke-width'),'1');assert.ok(liveGraph.querySelector('[data-graph-overflow="true"][data-graph-raw-peak-ms="19"]'));
+  assert.equal(host.querySelector('[data-metric-icon="icon.cpu"]').getAttribute('stroke'),'#ABCDEF');
   const gauge=host.querySelector('[data-metric-indicator="indicator.fps.value"]'),unavailable=host.querySelector('[data-metric-indicator="indicator.gpu.load"]');
   assert.equal(gauge.getAttribute('data-indicator-fraction'),'0.59');
   assert.equal(gauge.querySelector('[data-indicator-fill]').getAttribute('stroke'),'#00FF00');

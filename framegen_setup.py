@@ -16,7 +16,15 @@ import tempfile
 
 DLL = 'amd_fidelityfx_framegeneration_dx12.dll'
 BACKUP = 'amd_fidelityfx_framegeneration_dx12.claw-original.dll'
+COMBINED = 'amd_fidelityfx_dx12.dll'
+COMBINED_BACKUP = 'amd_fidelityfx_dx12.claw-original.dll'
+UPSCALER = 'amd_fidelityfx_upscaler_dx12.dll'
+SUPPORTED_DLLS = {DLL, COMBINED}
+DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
+BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    '1a6db744c15fc10ca0ece88da8f89948da848ff494e24ced8b7f1558d1dfd20f',
+    'c6008bf23388711555a954a2a3e33088abe891977218123e474a375e770953cc',
     'b1d6ec2615f336c6074beb4ef71afa5f2c43c1d735eb0b9d02793ec9bf7f0570',
     '53484b853f60d95fa13655759e16427625cfbbc26ffb1a49ad3395647442f49d',
     '89b16b63a934f657fbd8dc8470331a6bd745a1e5f7cfad7d63edc591a948b1f5',
@@ -145,11 +153,12 @@ def clean_name(name):
     return ' '.join(''.join(c if c.isprintable() else ' ' for c in name).split())[:80]
 
 
-def discover_games(home):
+def discover_games(home, app_filter=None):
     roots = list(steam_roots(home))
     games = set()
     for apps in set(steam_library_apps(roots)):
-        for manifest in apps.glob('appmanifest_*.acf'):
+        manifests = [apps / f'appmanifest_{app_filter}.acf'] if app_filter else apps.glob('appmanifest_*.acf')
+        for manifest in manifests:
             appid = manifest.stem.removeprefix('appmanifest_')
             if not game_id(appid):
                 continue
@@ -174,7 +183,7 @@ def discover_games(home):
                         continue
                     appid = str(record.get('appid', ''))
                     name, exe = record.get('appname'), record.get('exe')
-                    if not game_id(appid) or not isinstance(name, str):
+                    if not game_id(appid) or (app_filter and appid != app_filter) or not isinstance(name, str):
                         continue
                     location = Path(exe.strip('"')) if isinstance(exe, str) else None
                     if not location or not location.is_absolute() or location.suffix.lower() != '.exe':
@@ -185,18 +194,57 @@ def discover_games(home):
     return sorted(games, key=lambda game: (game.name.casefold(), game.source, int(game.appid), str(game.path)))
 
 
-def find_dll_folder(path, automatic, home):
-    if path.name in (DLL, BACKUP):
+def backup_name(name):
+    return name[:-4] + '.claw-original.dll'
+
+
+def folder_modules(folder, files=None):
+    """Recognize the two DX12 API families, not unrelated AMD effects."""
+    if files is None:
+        files = [entry.name for entry in folder.iterdir()]
+    names = {}
+    for name in files:
+        key = name.casefold()
+        if key not in DETECTABLE_DLLS and key not in BACKUP_TARGETS:
+            continue
+        if key in names:
+            raise ValueError('Ambiguous AMD DLL capitalization. Check the game files.')
+        names[key] = name
+    out = []
+    for key in DETECTABLE_DLLS:
+        backup_key = backup_name(key)
+        name = names.get(key)
+        if name is None and backup_key in names:
+            name = names[backup_key][:-len('.claw-original.dll')] + '.dll'
+        if name is not None:
+            out.append(folder / name)
+    return out
+
+
+def choose_module(paths, loaded=False):
+    modules = sorted(set(paths))
+    framegen = [path for path in modules if path.name.casefold() in SUPPORTED_DLLS]
+    # The split upscaler commonly resides beside the split FG DLL. It is not
+    # another Frame Generation target and never receives our adapter.
+    if len(framegen) == 1:
+        return framegen[0]
+    if len(framegen) > 1:
+        raise ValueError('Multiple AMD FSR Frame Gen DLLs ' + ('are loaded.' if loaded else 'found.')
+                         + ' Check again after closing other instances and enabling the intended FSR mode.')
+    return modules[0] if len(modules) == 1 else None
+
+
+def find_dll(path, automatic, home):
+    if path.name.casefold() in DETECTABLE_DLLS | BACKUP_TARGETS.keys():
         if path.is_symlink() or not path.is_file():
             raise ValueError('Select a regular AMD Frame Gen DLL.')
-        return path.parent.resolve(strict=True)
+        name = path.name if path.name.casefold() in DETECTABLE_DLLS else (
+            path.name[:-len('.claw-original.dll')] + '.dll')
+        return path.parent.resolve(strict=True) / name
     path = path.resolve(strict=True)
     if path.is_file():
         if path.suffix.lower() != '.exe':
             raise ValueError('Select the game EXE or its AMD Frame Gen DLL.')
-        # Bootstrap EXEs can live above the game binaries.
-        if (path.parent / DLL).is_file() or (path.parent / BACKUP).is_file():
-            return path.parent
         path = path.parent
     # Never search an entire home directory or mount from a wrapper shortcut.
     if not path.is_dir() or (automatic and (path == path.parent or home.is_relative_to(path))):
@@ -210,13 +258,15 @@ def find_dll_folder(path, automatic, home):
             subdirs.clear()
         else:
             subdirs[:] = [sub for sub in subdirs if not sub.startswith('.')]
-        if DLL in files or BACKUP in files:
-            found.add(folder)
-    if len(found) == 1:
-        return found.pop()
-    if found:
-        raise ValueError('Multiple AMD Frame Gen DLLs found. Turn on FSR Frame Generation in the game and check again.')
-    raise ValueError('No compatible AMD DX12 Frame Gen DLL found.')
+        found.update(folder_modules(folder, files))
+    result = choose_module(found)
+    if result:
+        return result
+    raise ValueError('No AMD FidelityFX DX12 DLL found.')
+
+
+def find_dll_folder(path, automatic, home):
+    return find_dll(path, automatic, home).parent
 
 
 def launch_ids(appid):
@@ -247,10 +297,10 @@ def process_matches(process, ids):
     return False
 
 
-def running_fsr_folder(appid, proc=Path('/proc')):
-    """Find the live module for the Steam app, including launcher shortcuts."""
+def running_fsr_module(appid, proc=Path('/proc')):
+    """Find a same-user live module, including launcher shortcuts."""
     ids = {key.encode() for key in launch_ids(appid)}
-    folders = set()
+    modules = set()
     for process in steam_processes(proc):
         if not process_matches(process, ids):
             continue
@@ -259,16 +309,20 @@ def running_fsr_folder(appid, proc=Path('/proc')):
                 mappings = file.read(4 * 1024 * 1024).splitlines()
             for line in mappings:
                 fields = line.split(maxsplit=5)
-                if len(fields) != 6 or not fields[5].endswith('/' + DLL):
+                if len(fields) != 6:
                     continue
                 path = Path(fields[5])
-                if path.is_absolute() and path.is_file() and not path.is_symlink():
-                    folders.add(path.parent.resolve(strict=True))
+                if (path.name.casefold() in DETECTABLE_DLLS and path.is_absolute()
+                        and path.is_file() and not path.is_symlink()):
+                    modules.add(path.parent.resolve(strict=True) / path.name)
         except (OSError, RuntimeError):
             continue
-    if len(folders) > 1:
-        raise ValueError('Multiple FSR Frame Gen DLLs are loaded. Close other instances and check again.')
-    return next(iter(folders), None)
+    return choose_module(modules, loaded=True)
+
+
+def running_fsr_folder(appid, proc=Path('/proc')):
+    module = running_fsr_module(appid, proc)
+    return module.parent if module else None
 
 
 class GameRunning(ValueError):
@@ -287,6 +341,18 @@ def game_running(folder, appid, proc=Path('/proc')):
             if any(name == filename[:15] for filename in names):
                 return True
         except OSError:
+            pass
+        try:
+            with (process / 'maps').open(encoding='utf-8', errors='surrogateescape') as file:
+                for line in file.read(4 * 1024 * 1024).splitlines():
+                    fields = line.split(maxsplit=5)
+                    if len(fields) != 6:
+                        continue
+                    mapped = Path(fields[5].removesuffix(' (deleted)'))
+                    if (mapped.name.casefold() in DETECTABLE_DLLS | BACKUP_TARGETS.keys()
+                            and mapped.is_absolute() and mapped.parent.resolve() == folder):
+                        return True
+        except (OSError, RuntimeError):
             continue
     return False
 
@@ -305,8 +371,21 @@ def dll_digest(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
+def looks_like_proxy(path):
+    data = path.read_bytes()
+    return (b'C\0L\0A\0W\0_\0F\0R\0A\0M\0E\0G\0E\0N\0_\0F\0I\0L\0E\0' in data
+            and '.claw-original.dll'.encode('utf-16le') in data)
+
+
 def verify_fsr_exports(path):
-    """Admit x64 DX12 DLLs exposing the API wrapped by the adapter."""
+    """Return all named exports and ordinal bindings of a regular PE64 DLL.
+
+    AMD's public 1.1.3 combined DX12 library and split SDK use five generic
+    API entry points. Names alone are insufficient to replace a DLL safely:
+    reject additional exports, unnamed ordinals or ambiguous bindings.
+    """
+    if not dll_digest(path):
+        raise ValueError('The AMD DX12 DLL is missing.')
     data = path.read_bytes()
     try:
         def unpack(fmt, offset):
@@ -333,21 +412,28 @@ def verify_fsr_exports(path):
         export_rva, export_size = unpack('II', optional + 112)
         if not export_rva or export_size < 40:
             raise ValueError
-        count, = unpack('I', locate(export_rva, 40) + 24)
-        if not len(REQUIRED_EXPORTS) <= count <= 4096:
+        directory = locate(export_rva, 40)
+        base, functions, count, function_rva, names_rva, ordinal_rva = unpack('IIIIII', directory + 16)
+        if not (functions == count == len(REQUIRED_EXPORTS)):
             raise ValueError
-        names_rva, = unpack('I', locate(export_rva, 40) + 32)
         names = unpack(f'{count}I', locate(names_rva, count * 4))
-        found = set()
-        for rva in names:
+        ordinals = unpack(f'{count}H', locate(ordinal_rva, count * 2))
+        addresses = unpack(f'{functions}I', locate(function_rva, functions * 4))
+        if (sorted(ordinals) != list(range(functions)) or base + functions > 65536
+                or any(not rva for rva in addresses)):
+            raise ValueError
+        found = {}
+        for rva, ordinal in zip(names, ordinals):
             offset = locate(rva, 1)
             end = data.find(b'\0', offset, offset + 80)
-            if end >= 0:
-                found.add(data[offset:end])
-        if not REQUIRED_EXPORTS <= found:
+            if end < 0:
+                raise ValueError
+            found[data[offset:end]] = base + ordinal
+        if set(found) != REQUIRED_EXPORTS:
             raise ValueError
+        return found
     except (struct.error, ValueError) as error:
-        raise ValueError('The DLL does not expose the supported AMD DX12 Frame Generation API.') from error
+        raise ValueError('The DLL does not expose exactly the supported AMD DX12 Frame Generation API.') from error
 
 
 def stage_dll(source, destination):
@@ -364,8 +450,17 @@ def stage_dll(source, destination):
         raise
 
 
-def game_bridge(folder, adapter, action, appid):
-    target, backup = folder / DLL, folder / BACKUP
+def game_bridge(folder, adapter, action, appid, module=DLL):
+    if module.casefold() not in SUPPORTED_DLLS or Path(module).name != module:
+        raise ValueError('Select a supported AMD Frame Gen DLL.')
+    target = folder / module
+    backup = folder / backup_name(module)
+    # A backup can retain mixed case from a previous installation.
+    for entry in folder.iterdir():
+        if entry.name.casefold() == backup.name.casefold():
+            if backup != entry and backup.exists():
+                raise ValueError('Ambiguous AMD backup capitalization.')
+            backup = entry
     with directory_lock(folder):
         if action != 'status' and game_running(folder, appid):
             raise GameRunning('Close the game to finish Frame Gen setup.')
@@ -375,12 +470,25 @@ def game_bridge(folder, adapter, action, appid):
         proxies = PREVIOUS_PROXIES | {adapter_hash}
         active_hash, backup_hash = dll_digest(target), dll_digest(backup)
         active_proxy = active_hash in proxies
+        for path, digest in ((target, active_hash), (backup, backup_hash)):
+            if digest and digest not in proxies and looks_like_proxy(path):
+                raise ValueError('Unrecognized Claw adapter detected. Repair the game files; no files were changed.')
         if active_proxy and (not backup_hash or backup_hash in proxies):
             raise ValueError('The original AMD DLL is missing. Repair or reinstall the game files.')
         if action in ('status', 'enable'):
             original = backup if active_proxy or not active_hash else target
             if (active_hash and not active_proxy) or (backup_hash and backup_hash not in proxies):
-                verify_fsr_exports(original)
+                try:
+                    original_exports = verify_fsr_exports(original)
+                    adapter_exports = verify_fsr_exports(adapter)
+                    if original_exports != adapter_exports:
+                        raise ValueError('Detected AMD FSR API uses incompatible export ordinals; no files were changed.')
+                except ValueError:
+                    # Older releases could accept a less strictly verified
+                    # original. Do not trap an installed adapter in place.
+                    if action == 'status' and (active_proxy or (not active_hash and backup_hash not in proxies)):
+                        return 'restore_only'
+                    raise
         if action == 'enable' and active_hash != adapter_hash:
             if not active_hash and (not backup_hash or backup_hash in proxies):
                 raise ValueError('The AMD Frame Gen DLL is missing. Repair or reinstall the game files.')
@@ -426,27 +534,70 @@ def main():
     parser.add_argument('adapter', type=Path)
     parser.add_argument('--appid')
     parser.add_argument('--path', type=Path)
+    parser.add_argument('--module')
     args = parser.parse_args()
     try:
         if not game_id(args.appid):
             raise ValueError('Launch a game from Steam or a Non-Steam shortcut first.')
-        folder = None
+        module = None
+        loaded = False
         if args.action == 'check':
-            folder = running_fsr_folder(args.appid)
-            if folder is None and args.path is None:
-                locations = {game.path for game in discover_games(args.home) if game.appid == args.appid}
-                if len(locations) != 1 or None in locations:
-                    raise ValueError('No FSR DX12 Frame Gen DLL found. Turn on FSR Frame Generation in the game and check again.')
-                folder = find_dll_folder(locations.pop(), True, args.home)
-        if folder is None:
+            module = running_fsr_module(args.appid)
+            loaded = module is not None
+            # The upscaler can be loaded before the user turns FG on. If an
+            # FG-capable DLL is installed, report that (not yet loaded).
+            if module is None or module.name.casefold() == UPSCALER:
+                try:
+                    if args.path:
+                        location = args.path.resolve(strict=True)
+                        if location != args.path:
+                            raise ValueError('The game folder changed. Check the current game again.')
+                        installed = choose_module(folder_modules(location))
+                    else:
+                        locations = {game.path for game in discover_games(args.home, args.appid)}
+                        if len(locations) != 1 or None in locations:
+                            raise ValueError('No FSR DX12 Frame Gen DLL found. Turn on FSR Frame Generation in the game and check again.')
+                        installed = find_dll(locations.pop(), True, args.home)
+                    if installed and (module is None or installed.name.casefold() in SUPPORTED_DLLS):
+                        module, loaded = installed, False
+                except (OSError, ValueError, RuntimeError):
+                    if module is None:
+                        raise
+        if module is None:
             if args.path is None or not args.path.is_absolute():
                 raise ValueError('Check the current game first.')
             folder = args.path.resolve(strict=True)
             if folder != args.path:
                 raise ValueError('The game folder changed. Check the current game again.')
-        action = 'status' if args.action == 'check' else args.action
-        state = game_bridge(folder, args.adapter, action, args.appid)
-        result = {'state': state, 'folder': str(folder)}
+            if args.module:
+                if Path(args.module).name != args.module or args.module.casefold() not in SUPPORTED_DLLS:
+                    raise ValueError('Check the current game first.')
+                module = folder / args.module
+            else:
+                module = choose_module(folder_modules(folder))
+                if module is None:
+                    raise ValueError('No AMD FidelityFX DX12 DLL found.')
+        family = ('combined' if module.name.casefold() == COMBINED else
+                  'upscaler' if module.name.casefold() == UPSCALER else 'split')
+        if family == 'upscaler':
+            if args.action != 'check':
+                raise ValueError('The AMD upscaler DLL must not be modified.')
+            result = {'state': 'unsupported', 'family': family, 'loaded': loaded,
+                      'message': 'FSR upscaler DLL detected. It is not the Frame Generation API.'}
+        else:
+            action = 'status' if args.action == 'check' else args.action
+            try:
+                state = game_bridge(module.parent, args.adapter, action, args.appid, module.name)
+                result = {'state': state, 'folder': str(module.parent), 'module': module.name,
+                          'family': family, 'loaded': loaded}
+            except GameRunning:
+                raise
+            except (OSError, ValueError, RuntimeError) as error:
+                if args.action != 'check':
+                    raise
+                result = {'state': 'unsupported', 'family': family, 'loaded': loaded,
+                          'message': ('AMD FidelityFX DLL detected, but telemetry setup is not compatible. '
+                                      + str(error))[:240]}
     except GameRunning as error:
         result = {'state': 'waiting', 'message': str(error)}
     except (OSError, ValueError, RuntimeError) as error:

@@ -41,9 +41,17 @@ export function indicatorDimensions(shape:IndicatorShape):{width:number;height:n
 }
 type Padding={paddingX?:number;paddingY?:number;paddingLeft?:number;paddingRight?:number;paddingTop?:number;paddingBottom?:number};
 export const paddingSides=['paddingLeft','paddingRight','paddingTop','paddingBottom'] as const;
+export const graphStyles=['inherit','area','line','bars','dual','smooth','dual_layer'] as const;
+export type GraphNodeStyle=typeof graphStyles[number];
+export const graphHistories=[30,60,120] as const;
+export const graphSmoothing=['off','low','medium','high'] as const;
+export const graphTargets=[30,40,45,50,60,72,80,90,120,144,165,240] as const;
+export type GraphPresentation={style:GraphNodeStyle;thickness:number;history:typeof graphHistories[number];smoothing:typeof graphSmoothing[number];axis:'auto'|'fixed';maxMs:number;target:boolean;targetFps:typeof graphTargets[number]};
+export const graphDefault=(token:string):GraphPresentation=>({style:'inherit',thickness:token==='graph.framegen'?1.5:2,history:120,smoothing:'off',axis:'auto',maxMs:33.3,target:false,targetFps:60});
+export const graphRecommended=():GraphPresentation=>({...graphDefault('graph'),thickness:1,history:60,smoothing:'low'});
 export type IconRotation=0|90|180|270;
 export const canTransformIcon=(token:string)=>isIcon(token)||token==='battery.time';
-export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
 export const LEGACY_REFERENCE_WIDTH=1920, LEGACY_REFERENCE_HEIGHT=1200;
 export type Layout=Padding & {autoScale?:boolean;referenceWidth?:number;referenceHeight?:number;schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
@@ -190,6 +198,11 @@ export function validate(input:any):Layout{
   if(v.fontStyle!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||v.token==='separator'||!['normal','italic'].includes(v.fontStyle))throw new Error('Invalid metric font style.');extras.fontStyle=v.fontStyle;}
   if(v.iconRotation!==undefined){if(v.kind!=='metric'||!canTransformIcon(v.token)||![0,90,180,270].includes(v.iconRotation))throw new Error('Invalid icon rotation.');extras.iconRotation=v.iconRotation;}
   for(const key of ['iconFlipX','iconFlipY'] as const)if(v[key]!==undefined){if(v.kind!=='metric'||!canTransformIcon(v.token)||typeof v[key]!=='boolean')throw new Error('Invalid icon flip.');extras[key]=v[key];}
+  if(v.graphPresentation!==undefined){
+   const g=v.graphPresentation;
+   if(v.kind!=='metric'||!isGraph(v.token)||!g||!graphStyles.includes(g.style)||!graphHistories.includes(g.history)||!graphSmoothing.includes(g.smoothing)||!['auto','fixed'].includes(g.axis)||typeof g.target!=='boolean'||!graphTargets.includes(g.targetFps))throw new Error('Invalid graph presentation.');
+   extras.graphPresentation={style:g.style,thickness:number(g.thickness,.5,3),history:g.history,smoothing:g.smoothing,axis:g.axis,maxMs:number(g.maxMs,5,1000),target:g.target,targetFps:g.targetFps};
+  }
   const indicator=v.kind==='metric'&&isIndicator(v.token);
   if(indicator){
    const i=v.indicator;if(!i||!indicatorShapes.includes(i.shape)||typeof i.rounded!=='boolean'||!Array.isArray(i.thresholds)||i.thresholds.length>2)throw new Error('Invalid indicator settings.');

@@ -1,4 +1,4 @@
-import {group,metric,indicatorSettings,validate,type Layout,type Node,type FontWeight} from './model';
+import {group,metric,indicatorSettings,graphRecommended,validate,type Layout,type Node,type FontWeight} from './model';
 import type {FontFamily} from './font-options';
 import type {BuilderAppearance} from './Builder';
 import {defaultBackground} from '../controller';
@@ -12,7 +12,7 @@ const gauge=(token:string,color:string,width:number,height:number,shape:'horizon
 const separator=(vertical:boolean,length:number,color='#53616E')=>metric('separator',{axis:vertical?'column':'row',width:length,height:1,color});
 const row=(name:string,children:Node[],gap=4,extra:Partial<Node>={})=>group(name,children,{axis:'row',align:'center',gap,...extra});
 const column=(name:string,children:Node[],gap=4,extra:Partial<Node>={})=>group(name,children,{axis:'column',align:'start',gap,...extra});
-const graph=(width:number,height:number,color:string)=>metric('graph',{width,height,color});
+const graph=(width:number,height:number,color:string)=>metric('graph',{width,height,color,graphPresentation:graphRecommended()});
 function result(name:string,children:Node[],opts:{vertical?:boolean;color:string;border:string;radius:number;opacity:number;paddingX:number;paddingY:number;family:FontFamily;italic:boolean;graph:'line'|'bars';gap?:number}):{layout:Layout;appearance:BuilderAppearance} {
  const {vertical,color,border,radius,opacity,paddingX,paddingY,family,italic,graph,gap}=opts;
  const root=group(name,children,{axis:vertical?'column':'row',align:vertical?'start':'center',gap:gap??6,background:color,opacity,outline:true,outlineColor:border,outlineWidth:1,outlineOpacity:100});

@@ -65,9 +65,16 @@ BOOL CALLBACK load_api(PINIT_ONCE, PVOID, PVOID*) {
     const auto length = GetModuleFileNameW(self, path, 1024);
     if (!length || length == 1024) return TRUE;
     wchar_t* slash = std::wcsrchr(path, L'\\');
-    const wchar_t filename[] = L"amd_fidelityfx_framegeneration_dx12.claw-original.dll";
-    if (!slash || slash - path + 1 + sizeof(filename) / sizeof(wchar_t) > 1024) return TRUE;
-    std::wmemcpy(slash + 1, filename, sizeof(filename) / sizeof(wchar_t));
+    // The public AMD FSR 3.1 API used the combined amd_fidelityfx_dx12.dll.
+    // SDK 2.x split it by effect. Both export the same generic entry points.
+    // Only the two supported names select a backup; preserve the real stem.
+    if (!slash) return TRUE;
+    const auto* basename = slash + 1;
+    if (_wcsicmp(basename, L"amd_fidelityfx_framegeneration_dx12.dll") &&
+        _wcsicmp(basename, L"amd_fidelityfx_dx12.dll")) return TRUE;
+    constexpr wchar_t suffix[] = L".claw-original.dll";
+    if (length < 4 || length - 4 + sizeof(suffix) / sizeof(wchar_t) > 1024) return TRUE;
+    std::wmemcpy(path + length - 4, suffix, sizeof(suffix) / sizeof(wchar_t));
     HMODULE original = LoadLibraryW(path);
     if (!original) return TRUE;
     api.create = reinterpret_cast<Api::Create>(GetProcAddress(original, "ffxCreateContext"));

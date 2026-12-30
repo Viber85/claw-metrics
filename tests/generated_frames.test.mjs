@@ -35,6 +35,11 @@ const api = {
     switch (name) {
       case 'get_current_framegen_result':
         return {...result};
+      case 'report_current_framegen_game':
+        result = args[0]
+          ? {state:'ready', appid:args[0],name:args[1],provider:'FSR',family:'combined',loaded:false}
+          : {};
+        return {ok:true};
       case 'check_current_framegen':
         result = args[0] && args[1] === 'FSR game'
           ? {state:'ready', appid:args[0],name:args[1],provider:'FSR'}
@@ -66,7 +71,7 @@ runInNewContext(ts.transpileModule(source, {
   require: id => id === '@decky/api' ? api : id === '@decky/ui' ? ui : require(id),
 });
 
-const {GeneratedFrames, addOverlayCommand} = module.exports;
+const {GeneratedFrames, addOverlayCommand, reportCurrentFramegenGame} = module.exports;
 const launcher = '~/claw-metrics %command%';
 assert.equal(addOverlayCommand('', launcher), launcher);
 assert.equal(addOverlayCommand('FOO=1 gamemoderun %command% -dx12', launcher),
@@ -93,8 +98,15 @@ assert.match(container.textContent, /No FSR module/);
 assert.ok(!button(enable));
 
 router.MainRunningApp = {appid:-268435444,display_name:'FSR game'};
-await act(async()=>button(check).click());
+await act(async()=>reportCurrentFramegenGame());
+await act(async()=>await new Promise(resolve=>setTimeout(resolve,2500)));
 assert.match(container.textContent, /FSR game/);
+assert.match(container.textContent, /Combined FSR DX12 API detected/);
+assert.match(container.textContent, /not yet verified/);
+assert.equal(calls.filter(([method])=>method==='change_current_framegen').length, 0);
+assert.deepEqual(calls.filter(([method])=>method==='report_current_framegen_game'), [
+  ['report_current_framegen_game','4026531852','FSR game'],
+]);
 assert.ok(button(enable));
 router.MainRunningApp = {appid:123,display_name:'Other game'};
 await act(async()=>button(enable).click());
@@ -116,7 +128,7 @@ delete router.MainRunningApp;
 result = {...result,state:'enabled',pending:null};
 await act(async()=>await new Promise(resolve=>setTimeout(resolve,1300)));
 assert.ok(button('Restore original AMD DLL'));
-assert.match(container.textContent, /Classic shows Game FPS and Generated FPS/);
+assert.match(container.textContent, /only when real frame classifications arrive/);
 assert.ok(!button(enable));
 await act(async()=>root.unmount());
-console.log('PASS current-game check, shortcut identity, activation after exit and Steam launch options with mocked Decky controls.');
+console.log('PASS manual and automatic current-game detection, combined API, shortcut identity, explicit activation after exit and Steam launch options with mocked Decky controls.');

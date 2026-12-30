@@ -36,7 +36,7 @@ export function AdvancedCard({vm}:{vm:Core.ClawController}) {
           description={updateFallback} /></PanelSectionRow>}
 
           </ControlGroup>
-          <ControlGroup title="Generated Frames" summary="Check FSR Frame Generation in the current game"
+          <ControlGroup title="Generated Frames" summary="Automatic FSR detection · optional telemetry"
             open={advancedPanel==="framegen"} onToggle={()=>toggleAdvancedPanel("framegen")}>
             <GeneratedFrames ready={ready} launchOption={info?.short_launch_option}/>
           </ControlGroup>

@@ -108,6 +108,7 @@ export const studioCSS=`
 .cm-anchor-row button[aria-pressed=true] .cm-anchor-dot{background:var(--ink)}
 .cm-layout-mode{flex:none;display:flex;flex-direction:column;gap:8px;min-width:0}
 .cm-fields{padding:4px 0 8px;gap:4px;font-size:inherit}
+.cm-graph-section{color:var(--ink)!important;font-size:13px!important;font-weight:650!important;margin-top:8px}
 .cm-studio .cm-fields button{width:100%!important;min-height:var(--studio-hit)!important;overflow-wrap:anywhere}
 .cm-saved-card{position:relative;padding:44px 4px 4px;background:var(--raised);border:1px solid var(--studio-border);border-radius:8px;overflow:hidden}
 .cm-studio .cm-fields .cm-saved-card-select{position:absolute;inset:0;height:100%!important;align-items:flex-start!important;justify-content:flex-start!important;text-align:left!important;padding:12px!important;background:transparent!important;border:0!important;z-index:1}

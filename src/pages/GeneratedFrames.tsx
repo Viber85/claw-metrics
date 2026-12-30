@@ -4,14 +4,17 @@ import { ButtonItem, Field, PanelSectionRow, Router } from "@decky/ui";
 
 type CurrentGame = { appid: string; name: string };
 type FrameGenResult = {
-  state?: "ready" | "enabled" | "setup" | "update" | "unavailable" | "waiting";
+  state?: "ready" | "enabled" | "setup" | "update" | "unavailable" | "waiting" | "checking" | "unsupported" | "restore_only";
   appid?: string;
   name?: string;
   provider?: string;
+  family?: "combined" | "split" | "upscaler";
+  loaded?: boolean;
   pending?: "enable" | "disable" | null;
   message?: string;
 };
 
+const reportGame = callable<[string | null, string], {ok: boolean}>("report_current_framegen_game");
 const getResult = callable<[], FrameGenResult>("get_current_framegen_result");
 const checkGame = callable<[string | null, string], FrameGenResult>("check_current_framegen");
 const applyChange = callable<[boolean, string], FrameGenResult>("change_current_framegen");
@@ -26,6 +29,13 @@ export function currentGame(): CurrentGame | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The global lifecycle calls this while QAM is closed; the backend caches
+ * the session and performs only bounded discovery on launches. */
+export async function reportCurrentFramegenGame() {
+  const game = currentGame();
+  return reportGame(game?.appid ?? null, game?.name ?? "");
 }
 
 export function addOverlayCommand(options: string, command: string): string | undefined {
@@ -84,16 +94,26 @@ async function ensureOverlayCommand(appid: string, command: string): Promise<boo
 
 function statusText(result: FrameGenResult) {
   switch (result.state) {
+    case "checking":
+      return "Automatically checking the current game for AMD FidelityFX.";
+    case "restore_only":
+      return "An earlier telemetry adapter is installed, but this library is not compatible with the new setup checks. Restore the original AMD DLL.";
+    case "unsupported":
+      return result.message || "FSR detected, but generated frame metrics are not compatible.";
     case "waiting":
       return result.pending === "disable"
         ? "Close the game to restore the original DLL automatically."
         : "Close the game. Claw Metrics will then apply the changes automatically.";
     case "enabled":
-      return "Enabled. Launch the game and turn on FSR Frame Generation. Classic shows Game FPS and Generated FPS. In Layout Builder, add those metrics to your layout.";
+      return "Telemetry adapter installed. Launch the game and turn on FSR Frame Generation. Game FPS and Generated FPS appear only when real frame classifications arrive. Add those metrics in Layout Builder.";
     case "setup":
     case "ready":
     case "update":
-      return "Compatible FSR DX12 files found. Enable to show Game FPS and Generated FPS separately.";
+      return (result.family === "combined"
+        ? "Combined FSR DX12 API detected (FSR 3.1 family). "
+        : "Compatible FSR DX12 Frame Generation API detected. ")
+        + (result.loaded ? "DLL loaded by the current game. " : "DLL found in game files. ")
+        + "Enable telemetry if the game supports FSR Frame Generation. Active generated frames are not yet verified.";
     case "unavailable":
       return result.message || "Compatibility check unavailable.";
     default:
@@ -122,16 +142,16 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
   }, [ready]);
 
   useEffect(() => {
-    if (result?.state !== "waiting" || busy) return;
+    if (!ready || busy) return;
     let mounted = true;
     const timer = setTimeout(() => {
       void getResult().then(
         next => { if (mounted) setResult(next); },
         () => { if (mounted) setResult({state:"unavailable", message:"Could not read Frame Gen status. Reopen this card to refresh."}); },
       );
-    }, 1200);
+    }, result?.state === "waiting" ? 1200 : 2400);
     return () => { mounted = false; clearTimeout(timer); };
-  }, [result, busy]);
+  }, [ready, result, busy]);
 
   async function run(action: () => Promise<FrameGenResult>) {
     setBusy(true);
@@ -165,7 +185,7 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
 
   const state = result?.state;
   const canEnable = state === "ready" || state === "setup" || state === "update";
-  const canRestore = state === "enabled" || state === "setup" || state === "update";
+  const canRestore = state === "enabled" || state === "setup" || state === "update" || state === "restore_only";
 
   return <>
     <PanelSectionRow>

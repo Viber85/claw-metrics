@@ -19,6 +19,7 @@ import {MyOverlays} from "./pages/ColorsAndFontCard";
 import {ActivationCard} from "./pages/ActivationCard";
 import {AdvancedOverlay} from "./modular/AdvancedOverlay";
 import {AdvancedCard} from "./pages/AdvancedCard";
+import {reportCurrentFramegenGame} from "./pages/GeneratedFrames";
 import {installRestartConfirmation} from "./restart-confirmation";
 
 /** Thin Decky shell: shared CSS, connection recovery and quick access controls. */
@@ -289,7 +290,9 @@ export default definePlugin(() => {
     const key = readActivePdcProfileKey();
     if (key === undefined) return;
     pending = true;
-    try { await setTdpGameContext(key); }
+    try {
+      await Promise.allSettled([setTdpGameContext(key), reportCurrentFramegenGame()]);
+    }
     catch { /* Hardware probing continues even if Decky RPC is unavailable. */ }
     finally { pending = false; }
   };

@@ -447,6 +447,7 @@ def short_launch_option():
 
 LEGACY_FRAMEGEN_APP_ID = "1903340"
 FRAMEGEN_EXIT_POLL_SECONDS = 2
+FRAMEGEN_AUTO_RETRY_DELAYS = (0, 3, 5, 10, 20)
 
 
 def framegen_flag():
@@ -479,7 +480,7 @@ def write_framegen_registry(games):
     write_atomic(framegen_registry(), "".join(f"{key}:{json.dumps(folder)}\n" for key, folder in games.items()))
 
 
-def framegen_command(action, appid=None, path=None):
+def framegen_command(action, appid=None, path=None, module=None):
     import pwd
     home = user_home()
     user_options = {}
@@ -494,6 +495,8 @@ def framegen_command(action, appid=None, path=None):
         command.append("--appid=" + appid)
     if path:
         command.append("--path=" + path)
+    if module:
+        command.append("--module=" + module)
     result = subprocess.run(
         command,
         cwd="/", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"},
@@ -1480,7 +1483,53 @@ class Plugin:
 
     async def get_current_framegen_result(self):
         return {key: value for key, value in getattr(self, "_framegen_result", {}).items()
-                if key != "folder"}
+                if key not in ("folder", "module")}
+
+    async def report_current_framegen_game(self, appid=None, name=""):
+        """Read-only launch detection, independent of opening the QAM card.
+
+        Steam Router already reports the active game every three seconds.
+        Schedule bounded startup retries only on a new app/session, never
+        install or restore any file without the separate explicit RPC.
+        """
+        from framegen_setup import game_id
+        if appid is not None and not game_id(appid):
+            return {"ok": False}
+        label = " ".join(name.split())[:120] if isinstance(name, str) else ""
+        previous = getattr(self, "_framegen_context_game", None)
+        if previous == appid and not getattr(self, "_framegen_scan_deferred", False):
+            return {"ok": True}
+        async with self._framegen_action_lock():
+            self._framegen_context_game = appid
+            if getattr(self, "_framegen_result", {}).get("state") == "waiting":
+                self._framegen_scan_deferred = True
+                return {"ok": True}
+            self._framegen_scan_deferred = False
+            task = getattr(self, "_framegen_scan_task", None)
+            if task and not task.done():
+                task.cancel()
+            if appid is not None:
+                self._framegen_result = {"state": "checking", "appid": appid, "name": label or appid}
+                self._framegen_scan_task = asyncio.create_task(self._detect_framegen_on_launch(appid, label))
+            # Keep the last result after exit so an explicitly checked game can
+            # be enabled/restored while closed.
+            return {"ok": True}
+
+    async def _detect_framegen_on_launch(self, appid, label):
+        for delay in FRAMEGEN_AUTO_RETRY_DELAYS:
+            await asyncio.sleep(delay)
+            async with self._framegen_action_lock():
+                if self._framegen_context_game != appid or getattr(self, "_framegen_result", {}).get("state") == "waiting":
+                    return
+                result = await self._framegen_action("check", appid)
+                if self._framegen_context_game != appid:
+                    return
+                self._framegen_result = {**result, "appid": appid, "name": label or appid}
+                # Steam can report a game before Proton loads its modules.
+                # A confirmed FG API stops retries immediately. An upscaler
+                # may be mapped first, so allow a bounded later FG detection.
+                if result["state"] not in ("unavailable", "unsupported"):
+                    return
 
     async def check_current_framegen(self, appid=None, name=""):
         async with self._framegen_action_lock():
@@ -1491,6 +1540,9 @@ class Plugin:
                 self._framegen_result = {"state": "unavailable", "message": "Start a game in Steam and try again."}
                 return await self.get_current_framegen_result()
             label = " ".join(name.split())[:120] if isinstance(name, str) else ""
+            task = getattr(self, "_framegen_scan_task", None)
+            if task and not task.done():
+                task.cancel()
             self._framegen_result = {
                 **await self._framegen_action("check", appid),
                 "appid": appid, "name": label or appid,
@@ -1500,7 +1552,7 @@ class Plugin:
     async def change_current_framegen(self, enabled, appid):
         async with self._framegen_action_lock():
             status = getattr(self, "_framegen_result", {})
-            allowed = ("ready", "setup", "update") if enabled is True else ("enabled", "setup", "update")
+            allowed = ("ready", "setup", "update") if enabled is True else ("enabled", "setup", "update", "restore_only")
             if (type(enabled) is not bool or appid != status.get("appid") or not status.get("folder")
                     or status.get("state") not in allowed):
                 return {"state": "unavailable", "message": "Check the current game's compatibility first."}
@@ -1518,7 +1570,7 @@ class Plugin:
             return await self.get_current_framegen_result()
 
     async def _finish_framegen_change(self, status, action):
-        result = await self._framegen_action(action, status["appid"], status["folder"])
+        result = await self._framegen_action(action, status["appid"], status["folder"], status.get("module"))
         return {**status, **result, "pending": action if result["state"] == "waiting" else None}
 
     async def _wait_for_framegen_change(self, action):
@@ -1532,12 +1584,12 @@ class Plugin:
                 if self._framegen_result["state"] != "waiting":
                     return
 
-    async def _framegen_action(self, action, appid, folder=None):
+    async def _framegen_action(self, action, appid, folder=None, module=None):
         try:
             games = read_framegen_registry()
             current_folder = games.get(appid)
-            result = await asyncio.to_thread(framegen_command, action, appid, folder or current_folder)
-            if result["state"] in ("unavailable", "waiting"):
+            result = await asyncio.to_thread(framegen_command, action, appid, folder or current_folder, module)
+            if result["state"] in ("unavailable", "waiting", "unsupported"):
                 return result
             legacy = appid == LEGACY_FRAMEGEN_APP_ID and framegen_flag().is_file()
             folder = result["folder"]
@@ -1660,6 +1712,9 @@ class Plugin:
             waiting = getattr(self, "_framegen_waiting", None)
             if waiting:
                 waiting.cancel()
+            scan = getattr(self, "_framegen_scan_task", None)
+            if scan:
+                scan.cancel()
         self._diagnostics_stopping = True
         monitor = getattr(self, "_diagnostics_task", None)
         if monitor:
@@ -1667,7 +1722,7 @@ class Plugin:
         recorder = getattr(self, "_recorder", None)
         if recorder:
             await recorder.stop("plugin_unloaded")
-        for key in ("_draw_task", "_tdp_task", "_framegen_waiting"):
+        for key in ("_draw_task", "_tdp_task", "_framegen_waiting", "_framegen_scan_task"):
             task = getattr(self, key, None)
             if task is not None:
                 task.cancel()

@@ -19,7 +19,7 @@ WORKFLOW=(ROOT/'.github/workflows/layout-experiment.yml').read_text()
 
 @unittest.skipUnless(shutil.which('bash') and shutil.which('jq'),'promotion shell requires Bash and jq')
 class CandidatePromotion(unittest.TestCase):
-    def run_candidate(self, *, candidate_branch='test/preflight-0420', candidate_sha=SHA,
+    def run_candidate(self, *, candidate_branch='test/preflight-'+VERSION.replace('.','').zfill(4), candidate_sha=SHA,
                       conclusion='success', manifest_sha=SHA, manifest_run=RUN, version=VERSION, tamper=False):
         section=WORKFLOW.split('      - name: Download the exact successful tested candidate\n',1)[1]
         code=textwrap.dedent(section.split('        run: |\n',1)[1].split('      - name:',1)[0])

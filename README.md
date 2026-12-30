@@ -1,3 +1,26 @@
+## v0.4.21 — Multi-element movement, frametime graph controls and FSR detection
+
+**Edit → Size & position:** select multiple Free Layout groups and individual
+readings, icons, separators or indicators, then move them with exact X/Y pixel
+controls. Negative coordinates are supported. Relative spacing and group
+membership are retained, and one position edit is one undo step. Align and
+spacing distribution also accept eligible sibling elements.
+
+**Edit → Style:** individual frametime and generated-frame graph presentation
+controls for the Advanced renderer: line thickness, history length, vertical
+scale, smoothing and optional target line. Existing layouts retain their
+appearance unless edited; new graph templates use a more legible default.
+The Native fallback continues to draw the original graph presentation.
+
+**Generated Frames:** automatic read-only compatibility checks recognize the
+split AMD frame-generation library and legacy combined FidelityFX DX12 library.
+Installing or restoring the telemetry adapter still requires a deliberate
+per-game action while the game is closed. Detection is not proof that frame
+generation is enabled; classified metrics require actual observed frame data.
+
+The release publishes only the exact tested candidate ZIP. Older updaters may
+show test.151.
+
 ## v0.4.20 — Nine new editable overlay templates
 
 Apex (without generated-frame metrics), Ivory, Ghost Rail, Caliber, Spectrum,
