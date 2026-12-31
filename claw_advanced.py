@@ -11,7 +11,7 @@ from pathlib import Path
 MAX_PACKET = 12000
 STALE = 1.5
 KEYS = set("fps.label fps.value fps.ms fps.average fps.low1 fps.game fps.generated fps.output cpu.label cpu.load cpu.temp cpu.clock cpu.power gpu.label gpu.load gpu.temp gpu.clock gpu.power gpu.junction gpu.fan gpu.voltage ram.label ram.value ram.game ram.swap vram.label vram.value vram.temp vram.clock battery.label battery.value battery.time battery.power battery.plugged tdp.label tdp.value tdp.reading time.value".split())
-GRAPHS = {"graph", "graph.game", "graph.output"}
+GRAPHS = {"graph", "graph.game", "graph.output", "graph.generated"}
 
 
 def parse_packet(data, now=None):

@@ -245,10 +245,11 @@ const sample = module.exports.initialData;
 const fgLayout = model.exports.preset('horizontal',{fps:true,frametime:true,metrics:{fps_game:true,fps_generated:true,fps_output:true,framegen_graph:true}});
 const fgNodes = walk(ModularHud({layout:fgLayout,settings,data:sample,selected:'none',onSelect:()=>{}}));
 assert(fgNodes.some(n=>n.type===module.exports.Graph&&n.props.kind==='framegen'));
-const fgGraph = walk(module.exports.Graph({width:180,height:44,color:'#30E5A0',kind:'framegen'}));
-assert.equal(fgGraph.filter(n=>n.type==='polyline').length,2);
-assert(fgGraph.some(n=>n.type==='text'&&n.props.children==='Game'));
-assert(fgGraph.some(n=>n.type==='text'&&n.props.children==='Output'));
+const fgGraph = module.exports.Graph({width:180,height:44,color:'#30E5A0',kind:'framegen'});
+// The generated graph shares the configured normal graph painter.
+assert.equal(typeof fgGraph.type,'function');
+assert.equal(fgGraph.props.kind,'framegen');
+assert.equal(fgGraph.props.presentation.style,'inherit');
 
 // Prefix digits are part of the hidden free-layout reservation, exactly as
 // in the native variants. The visible telemetry must keep its literal 1%.

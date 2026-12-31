@@ -448,6 +448,8 @@ def short_launch_option():
 LEGACY_FRAMEGEN_APP_ID = "1903340"
 FRAMEGEN_EXIT_POLL_SECONDS = 2
 FRAMEGEN_AUTO_RETRY_DELAYS = (0, 3, 5, 10, 20)
+EXTERNAL_FG_POLL_SECONDS = 6
+EXTERNAL_FG_FRESH_SECONDS = 20
 
 
 def framegen_flag():
@@ -1482,8 +1484,57 @@ class Plugin:
         return self._framegen_lock
 
     async def get_current_framegen_result(self):
-        return {key: value for key, value in getattr(self, "_framegen_result", {}).items()
-                if key not in ("folder", "module")}
+        result = {key: value for key, value in getattr(self, "_framegen_result", {}).items()
+                  if key not in ("folder", "module")}
+        if (result.get("appid") and result["appid"] == getattr(self, "_external_fg_game", None)
+                and time.monotonic() - getattr(self, "_external_fg_checked", 0) <= EXTERNAL_FG_FRESH_SECONDS):
+            sources = getattr(self, "_external_fg_sources", [])
+            if sources:
+                result["external_sources"] = sources
+        return result
+
+    def _queue_external_framegen(self, appid, *, force=False):
+        task = getattr(self, "_external_fg_task", None)
+        if appid != getattr(self, "_external_fg_game", None):
+            if task and not task.done():
+                task.cancel()
+            self._external_fg_game = appid
+            self._external_fg_sources = []
+            self._external_fg_checked = 0
+            self._external_fg_generation = getattr(self, "_external_fg_generation", 0) + 1
+            task = None
+        if not appid:
+            return
+        if task and not task.done():
+            return task
+        if not force and time.monotonic() - getattr(self, "_external_fg_checked", 0) < EXTERNAL_FG_POLL_SECONDS:
+            return
+        generation = getattr(self, "_external_fg_generation", 0)
+        self._external_fg_task = asyncio.create_task(self._detect_external_framegen(appid, generation))
+        return self._external_fg_task
+
+    async def _detect_external_framegen(self, appid, generation):
+        try:
+            # Use the same user-isolated helper as FSR discovery. No DLL
+            # changes, installation scans or inferred FPS from external apps.
+            response = await asyncio.to_thread(framegen_command, "external", appid)
+            sources = response.get("sources", [])
+            if not isinstance(sources, list):
+                sources = []
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            sources = []
+        if (appid != getattr(self, "_external_fg_game", None)
+                or generation != getattr(self, "_external_fg_generation", 0)):
+            return
+        # The packaged helper supplies only allowlisted source/status strings.
+        self._external_fg_sources = [
+            {"provider": source["provider"], "label": source["label"], "status": source["status"]}
+            for source in sources[:8] if isinstance(source, dict)
+            and source.get("provider") in ("mako", "lsfg-vk")
+            and source.get("label") in ("MAKO", "MAKO FG", "MAKO LSFG", "MAKO LSFG 3.1", "MAKO LSFG 4.0", "LSFG-VK")
+            and source.get("status") in ("active", "inactive", "detected")
+        ]
+        self._external_fg_checked = time.monotonic()
 
     async def report_current_framegen_game(self, appid=None, name=""):
         """Read-only launch detection, independent of opening the QAM card.
@@ -1496,6 +1547,9 @@ class Plugin:
         if appid is not None and not game_id(appid):
             return {"ok": False}
         label = " ".join(name.split())[:120] if isinstance(name, str) else ""
+        # Refresh low-cost runtime evidence while the game stays open, even
+        # after the one-time internal module discovery has finished.
+        self._queue_external_framegen(appid)
         previous = getattr(self, "_framegen_context_game", None)
         if previous == appid and not getattr(self, "_framegen_scan_deferred", False):
             return {"ok": True}
@@ -1540,6 +1594,10 @@ class Plugin:
                 self._framegen_result = {"state": "unavailable", "message": "Start a game in Steam and try again."}
                 return await self.get_current_framegen_result()
             label = " ".join(name.split())[:120] if isinstance(name, str) else ""
+            if getattr(self, "_framegen_context_game", None) in (None, appid):
+                external = self._queue_external_framegen(appid, force=True)
+                if external:
+                    await asyncio.shield(external)
             task = getattr(self, "_framegen_scan_task", None)
             if task and not task.done():
                 task.cancel()
@@ -1722,7 +1780,7 @@ class Plugin:
         recorder = getattr(self, "_recorder", None)
         if recorder:
             await recorder.stop("plugin_unloaded")
-        for key in ("_draw_task", "_tdp_task", "_framegen_waiting", "_framegen_scan_task"):
+        for key in ("_draw_task", "_tdp_task", "_framegen_waiting", "_framegen_scan_task", "_external_fg_task"):
             task = getattr(self, key, None)
             if task is not None:
                 task.cancel()

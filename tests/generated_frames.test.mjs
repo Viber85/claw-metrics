@@ -43,6 +43,11 @@ const api = {
       case 'check_current_framegen':
         result = args[0] && args[1] === 'FSR game'
           ? {state:'ready', appid:args[0],name:args[1],provider:'FSR'}
+          : args[1] === 'External game'
+          ? {state:'unavailable',appid:args[0],name:args[1],message:'No FSR module found.',external_sources:[
+              {provider:'mako',label:'MAKO LSFG 4.0',status:'active'},
+              {provider:'lsfg-vk',label:'LSFG-VK',status:'detected'},
+            ]}
           : {state:'unavailable',message:args[0] ? 'No FSR module found.' : 'Start a game in Steam and try again.'};
         return {...result};
       case 'change_current_framegen':
@@ -130,5 +135,18 @@ await act(async()=>await new Promise(resolve=>setTimeout(resolve,1300)));
 assert.ok(button('Restore original AMD DLL'));
 assert.match(container.textContent, /only when real frame classifications arrive/);
 assert.ok(!button(enable));
+router.MainRunningApp = {appid:123,display_name:'External game'};
+await act(async()=>button(check).click());
+assert.match(container.textContent, /MAKO LSFG 4.0: Frame generation active/);
+assert.match(container.textContent, /Separate generated FPS and graph measurements are not available/);
+assert.match(container.textContent, /LSFG-VK: Vulkan layer detected/);
+assert.match(container.textContent, /Multiple potential FG sources/);
+assert.ok(!button(enable));
+assert.ok(!button('Restore original AMD DLL'));
+assert.equal(calls.filter(([method])=>method==='change_current_framegen').length,1);
+result = {...result,external_sources:[{provider:'mako',label:'MAKO FG',status:'inactive'}]};
+await act(async()=>await new Promise(resolve=>setTimeout(resolve,2500)));
+assert.match(container.textContent, /MAKO FG: Renderer running; frame generation is inactive/);
+assert.doesNotMatch(container.textContent,/Multiple potential FG sources/);
 await act(async()=>root.unmount());
 console.log('PASS manual and automatic current-game detection, combined API, shortcut identity, explicit activation after exit and Steam launch options with mocked Decky controls.');

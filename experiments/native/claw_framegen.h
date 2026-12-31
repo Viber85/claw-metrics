@@ -57,12 +57,13 @@ struct Snapshot {
     double generated_fps = -1;
     double output_fps = -1;
     std::vector<Point> game_graph;
+    std::vector<Point> generated_graph;
     std::vector<Point> output_graph;
     std::uint64_t at = 0;
 };
 
 class Meter {
-    Stream game_frames, output_frames;
+    Stream game_frames, generated_frames, output_frames;
     std::deque<Event> classified;
     std::uint64_t sequence = 0;
     std::uint64_t next_read = 0;
@@ -80,6 +81,7 @@ public:
         if (wire.last < sequence || wire.last - sequence > capacity) {
             classified.clear();
             game_frames.clear();
+            generated_frames.clear();
             sequence = wire.last >= capacity ? wire.last - capacity : 0;
         }
         while (sequence < wire.last) {
@@ -92,11 +94,13 @@ public:
                 (event.at < classified.back().at || event.at - classified.back().at > stale)) {
                 classified.clear();
                 game_frames.clear();
+                generated_frames.clear();
             }
             classified.push_back(event);
             while (!classified.empty() && event.at - classified.front().at > history)
                 classified.pop_front();
             if (event.kind == game) game_frames.add(event.at);
+            else generated_frames.add(event.at);
         }
     }
 
@@ -144,7 +148,10 @@ public:
                     count += next->kind == generated;
                 value.generated_fps = double(count) * second / (end - first->at);
             }
-            if (graph) value.game_graph = game_frames.graph(at);
+            if (graph) {
+                value.game_graph = game_frames.graph(at);
+                if (value.generated_fps > 0) value.generated_graph = generated_frames.graph(at);
+            }
         }
         return value;
     }

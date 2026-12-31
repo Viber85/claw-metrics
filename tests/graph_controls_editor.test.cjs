@@ -63,9 +63,13 @@ const graphRoot=createRoot(specimen);window.renderLive=(graph,live)=>graphRoot.r
    check(!details(second).graphPresentation,'Sibling changed in saved layout');
    await click('Undo');check(!svg(first).querySelector('[data-graph-target-ms]'),'Undo did not remove target');
    await click('Redo');check(svg(first).querySelector('[data-graph-target-ms]'),'Redo did not restore target');
-   // The two series share the presentation controls, not each other's values.
+   // The generated-only series uses the same independent presentation controls.
    node(framegen).click();await settle();await click('Style');await adjust('Line thickness (px)',.5);
-   check(svg(framegen).querySelectorAll('[data-graph-line]').length===2,'Framegen graph lost series');
+   check(svg(framegen).querySelectorAll('[data-graph-line]').length===1,'Framegen graph must show one series');
+   check(svg(framegen).querySelector('[data-graph-series=generated]'),'Generated series missing');
+   await change('Graph style','Histogram');
+   check(svg(framegen).getAttribute('data-graph-style')==='bars','FG bars style not rendered');
+   await change('Graph style','Line');
    check([...svg(framegen).querySelectorAll('[data-graph-line]')].every(line=>line.getAttribute('stroke-width')==='0.5'),'Framegen thickness mismatch');
    await change('History length','30 frames');
    check([...svg(framegen).querySelectorAll('[data-graph-series]')].every(line=>line.getAttribute('data-graph-sample-count')==='30'),'Framegen history mismatch');
@@ -80,7 +84,7 @@ const graphRoot=createRoot(specimen);window.renderLive=(graph,live)=>graphRoot.r
    window.renderLive(saved,{});await settle();
    live=q('#live-graph-specimen svg');
    check(live.getAttribute('aria-label')==='No frame data'&&!live.querySelector('[data-graph-line]'),'Missing telemetry fabricated data');
-   document.body.dataset.result='PASS Graph controls in real Chromium: line, independent history/smoothing/scale/target, Undo/Redo, save, FG two-series and truthful live/empty data';
+   document.body.dataset.result='PASS Graph controls in real Chromium: line, independent history/smoothing/scale/target, Undo/Redo, save, FG generated-only and truthful live/empty data';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-graphs-'));const html=path.join(dir,'editor.html');

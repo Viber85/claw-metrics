@@ -1,3 +1,16 @@
+## v0.4.22 — Generated-only graph and external FG detection
+
+The Frame Gen graph now shows measured intervals between consecutive generated
+frames only. Advanced shares all graph presentation controls with the normal
+graph, including style, thickness, history, smoothing, range and target line.
+When classified telemetry is unavailable, the graph shows `--` rather than
+estimated data. Existing layout element IDs and settings are preserved.
+
+Automatic read-only detection recognizes MAKO and standalone LSFG-VK alongside
+internal FSR. External source recognition does not itself measure generated
+frames; unavailable measurements remain unavailable rather than being inferred
+from multipliers. Older updaters may show test.152.
+
 ## v0.4.21 — Multi-element movement, frametime graph controls and FSR detection
 
 **Edit → Size & position:** select multiple Free Layout groups and individual
@@ -154,7 +167,9 @@ must be closed before its DLL can be changed. Older updater versions may show
 ## v0.3.0-rc.1 — Frame Generation metrics
 
 Use **Metrics → FPS** to enable **Game FPS**, **Generated FPS**, and **Output FPS**
-in Classic, and **Metrics → Frametime → Frame Gen graph** for the two-line graph.
+in Classic, and **Metrics → Frametime → Frame Gen graph** for the original two-line graph.
+
+In the current development build the Frame Gen graph shows only the measured interval between consecutive generated frames, with the same per-element style and presentation controls as the normal frametime graph in Advanced. When generated telemetry is absent, it shows `--` rather than estimated data.
 In **Layout Builder**, add any of the four readings as independent elements.
 Existing FPS and frametime readings are still available.
 

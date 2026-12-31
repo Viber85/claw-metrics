@@ -53,7 +53,13 @@ assert(elements.some(n=>n.props['data-graph-raw-peak-ms']===88&&n.props['data-gr
 assert(!/NaN|Infinity/.test(JSON.stringify(graph)));
 assert.equal(rendered({...opts,live:{}}).props['aria-label'],'No frame data');
 assert.equal(rendered({...opts}).props['aria-label'],'Simulated frametime graph');
-const fg=walk(rendered({...opts,kind:'framegen',live:{'graph.game':[16,18,19]}}));
-assert(fg.some(n=>n.props['data-graph-series']==='game'));
-assert(!fg.some(n=>n.props['data-graph-series']==='output'),'no fabricated missing stream');
-console.log('PASS graph per-element validation, latest history, peak preservation, fixed/target plot, missing telemetry and independent frame-generation streams');
+const fgOpts={...opts,kind:'framegen',live:{'graph.game':[16,18,19],'graph.output':[8,9,10],'graph.generated':[15,22,25]}};
+const fg=walk(rendered(fgOpts));
+assert.equal(fg.filter(n=>n.props['data-graph-series']).length,1);
+assert(fg.some(n=>n.props['data-graph-series']==='generated'&&n.props['data-graph-sample-count']===3));
+assert(!fg.some(n=>['game','output'].includes(n.props['data-graph-series'])));
+assert.equal(rendered({...fgOpts,live:{'graph.game':[16],'graph.output':[8]}}).props['aria-label'],'No frame data');
+assert.equal(rendered({...fgOpts,presentation:{...opts.presentation,style:'bars'}}).props['data-graph-style'],'bars');
+assert.equal(rendered({...fgOpts,overlayStyle:'smooth'}).props['data-graph-style'],'smooth');
+assert.equal(rendered({...fgOpts,presentation:undefined}).props['aria-label'],'Live generated-frame intervals');
+console.log('PASS graph per-element validation, latest history, peak preservation, fixed/target plot, missing telemetry and generated-only stream');

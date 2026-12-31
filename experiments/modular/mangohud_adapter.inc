@@ -134,11 +134,13 @@ bool ClawTryModular() {
             for(const auto& item:readings)claw_modular::AdvancedSender::field(packet,item.first,item.second.value);
             claw_modular::AdvancedSender::field(packet,"battery.plugged",remaining.plugged?"1":"0");
             claw_modular::AdvancedSender::points(packet,"graph",graph);
-            std::vector<float> game,output;
+            std::vector<float> game,generated,output;
             for(const auto& point:framegen.game_graph)game.push_back(point.ms);
+            for(const auto& point:framegen.generated_graph)generated.push_back(point.ms);
             for(const auto& point:framegen.output_graph)output.push_back(point.ms);
             claw_modular::AdvancedSender::points(packet,"graph.game",game);
             claw_modular::AdvancedSender::points(packet,"graph.output",output);
+            claw_modular::AdvancedSender::points(packet,"graph.generated",generated);
             advanced.send(std::string(filename)+".sock",packet);
         }
         const bool suppressed=loader.leased()&&advanced.recent();

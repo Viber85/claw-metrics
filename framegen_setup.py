@@ -13,6 +13,8 @@ import shutil
 import stat
 import struct
 import tempfile
+import time
+from itertools import islice
 
 DLL = 'amd_fidelityfx_framegeneration_dx12.dll'
 BACKUP = 'amd_fidelityfx_framegeneration_dx12.claw-original.dll'
@@ -23,6 +25,7 @@ SUPPORTED_DLLS = {DLL, COMBINED}
 DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
 BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    '1eb61c2bec7d183906add79cd6ca0150d41af670019dc4eef4d25ab875c5575f',
     '1a6db744c15fc10ca0ece88da8f89948da848ff494e24ced8b7f1558d1dfd20f',
     'c6008bf23388711555a954a2a3e33088abe891977218123e474a375e770953cc',
     'b1d6ec2615f336c6074beb4ef71afa5f2c43c1d735eb0b9d02793ec9bf7f0570',
@@ -297,6 +300,203 @@ def process_matches(process, ids):
     return False
 
 
+
+# Observation only: the published layer names and Renderer status contract
+# below are documented external interfaces, not an FPS counting interface.
+# https://git.lsfg-vk.dev/lsfg-vk/tree/lsfg-vk-layer/CMakeLists.txt
+# https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/RUNTIME-TRANSITIONS.md#context-records
+LSFG_LAYER = re.compile(r'^liblsfg-vk(?:-layer)?(?:\.x86)?\.so(?:\.[0-9]+)*$')
+MAKO_LAYER = re.compile(r'^libmako-render\.so(?:\.[0-9]+)*$')
+MAKO_RECORD = re.compile(r'([1-9][0-9]*)-([1-9][0-9]*)-frame-generation-([0-9]+)\.json')
+MAKO_PHASES = {'active', 'debouncing', 'preparing', 'draining', 'failed',
+               'swapchain-recreation', 'process-restart'}
+MAX_EXTERNAL_PROCESSES = 64
+MAX_EXTERNAL_RECORDS = 256
+MAX_EXTERNAL_JSON = 64 * 1024
+
+
+def process_ticks(process):
+    try:
+        # Field 2 (comm) may contain spaces and parentheses.
+        values = (process / 'stat').read_bytes().rsplit(b')', 1)[1].split()
+        ticks = int(values[19])
+        return ticks if ticks > 0 else None
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def external_game_processes(appid, proc):
+    ids = {key.encode() for key in launch_ids(appid)}
+    # Scope the work to game processes, not the entire system's maps.
+    # UMU preserves the original Steam shortcut identity in this variable.
+    for process in islice(steam_processes(proc), 4096):
+        try:
+            with (process / 'environ').open('rb') as file:
+                env = dict(item.split(b'=', 1) for item in file.read(131072).split(b'\0') if b'=' in item)
+            original = env.get(b'UMU_STEAM_GAME_ID')
+            if original and original not in (b'0', b'0x0'):
+                if original not in ids:
+                    continue
+            elif not any(env.get(key) in ids for key in
+                         (b'SteamAppId', b'SteamGameId', b'STEAM_COMPAT_APP_ID')):
+                continue
+            # MAKO's model host inherits Steam variables; do not identify
+            # the interpolation worker or helper apps as the game's renderer.
+            if (process / 'comm').read_bytes().strip() == b'mako-fg-host':
+                continue
+            ticks = process_ticks(process)
+            if ticks is None:
+                continue
+            layers = set()
+            with (process / 'maps').open(encoding='utf-8', errors='surrogateescape') as file:
+                for line in file.read(4 * 1024 * 1024).splitlines():
+                    fields = line.split(maxsplit=5)
+                    if len(fields) != 6 or 'x' not in fields[1] or fields[4] == '0':
+                        continue
+                    mapped = fields[5].removesuffix(' (deleted)')
+                    if not mapped.startswith('/'):
+                        continue
+                    name = Path(mapped).name
+                    if MAKO_LAYER.fullmatch(name):
+                        layers.add('mako')
+                    if LSFG_LAYER.fullmatch(name):
+                        layers.add('lsfg-vk')
+            if layers and process_ticks(process) == ticks and process.stat().st_uid == os.geteuid():
+                yield process, ticks, layers, env
+        except (OSError, RuntimeError, ValueError):
+            continue
+
+
+def mako_status_directory(home, process, env):
+    config = env.get(b'MAKO_CONFIG')
+    if config:
+        path = Path(os.fsdecode(config))
+        if not path.is_absolute():
+            path = process / 'cwd' / path
+        return path.parent / 'runtime-state'
+    xdg = env.get(b'XDG_CONFIG_HOME')
+    if xdg and Path(os.fsdecode(xdg)).is_absolute():
+        return Path(os.fsdecode(xdg)) / 'mako-render' / 'runtime-state'
+    # Steam container's HOME may differ from the actual desktop user's HOME.
+    selected_home = Path(os.fsdecode(env.get(b'HOME', os.fsencode(home))))
+    return (selected_home if selected_home.is_absolute() else home) / '.config/mako-render/runtime-state'
+
+
+def external_read(path, limit):
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_size > limit:
+            raise ValueError('Untrusted external status record.')
+        data = os.read(fd, limit + 1)
+        if len(data) > limit:
+            raise ValueError('External status record exceeds limit.')
+        return data
+    finally:
+        os.close(fd)
+
+
+def mako_live_lock(path):
+    # Status is transition-based, not a periodic heartbeat. The writer holds
+    # a lifetime exclusive lock, so old *unchanged* records remain current
+    # while that exact PID/starttime is alive and its record is still locked.
+    # No creation, truncation or changes to status/lock files.
+    try:
+        fd = os.open(path.with_name(path.name + '.lock'),
+                     os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid():
+                return False
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+
+
+def mako_contexts(home, process, ticks, env, now_ms):
+    directory = mako_status_directory(home, process, env)
+    try:
+        for path in islice(directory.iterdir(), MAX_EXTERNAL_RECORDS):
+            match = MAKO_RECORD.fullmatch(path.name)
+            if not match or (int(match[1]), int(match[2])) != (int(process.name), ticks):
+                continue
+            try:
+                data = json.loads(external_read(path, MAX_EXTERNAL_JSON))
+                if not isinstance(data, dict) or data.get('schema_version') != 5:
+                    continue
+                context = int(match[3])
+                if (type(data.get('pid')) is not int or data['pid'] != int(process.name)
+                        or type(data.get('process_start_ticks')) is not int or data['process_start_ticks'] != ticks
+                        or type(data.get('context')) is not int or data['context'] != context
+                        or data.get('role') != 'frame-generation'
+                        or data.get('phase') not in MAKO_PHASES
+                        or type(data.get('frame_generation_active')) is not bool):
+                    continue
+                updated = data.get('updated_unix_ms')
+                if (type(updated) is not int or updated <= 0 or updated > now_ms + 1000
+                        or not mako_live_lock(path)):
+                    continue
+                applied = data.get('applied')
+                if not isinstance(applied, dict) or type(applied.get('frame_generation_enabled')) is not bool:
+                    continue
+                model = applied.get('frame_generation_model')
+                if model == 'mako-fg':
+                    label = 'MAKO FG'
+                elif model == 'lossless-scaling':
+                    label = {'lsfg-3.1': 'MAKO LSFG 3.1', 'lsfg-4.0': 'MAKO LSFG 4.0',
+                             'lsfg-4': 'MAKO LSFG 4.0'}.get(applied.get('lsfg_model'), 'MAKO LSFG')
+                else:
+                    label = 'MAKO'
+                active = data['frame_generation_active']
+                # Transitions can temporarily keep the applied state alive;
+                # do not announce a verified active state for a contradictory
+                # or failed record.
+                status = 'active' if active and applied['frame_generation_enabled'] and data['phase'] == 'active' else (
+                    'inactive' if not active else 'detected')
+                if process_ticks(process) == ticks and process.stat().st_uid == os.geteuid():
+                    yield label, status
+            except (OSError, TypeError, ValueError, UnicodeError, RuntimeError):
+                continue
+    except OSError:
+        return
+
+
+def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
+    """Separate external activation from measured FPS: no inferred counters."""
+    if not game_id(appid):
+        return []
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    mako_loaded = lsfg_loaded = False
+    contexts = set()
+    for process, ticks, layers, env in islice(external_game_processes(appid, proc), MAX_EXTERNAL_PROCESSES):
+        if 'mako' in layers:
+            mako_loaded = True
+            contexts.update(mako_contexts(home, process, ticks, env, now_ms))
+        if 'lsfg-vk' in layers:
+            lsfg_loaded = True
+    sources = []
+    if mako_loaded:
+        # Different live swapchain contexts can still coexist; enumerate
+        # applied models rather than conflating MAKO's LSFG with standalone.
+        if not contexts:
+            contexts.add(('MAKO', 'detected'))
+        for label in sorted({label for label, _ in contexts}):
+            states = {state for name, state in contexts if name == label}
+            state = 'active' if states == {'active'} else 'inactive' if states == {'inactive'} else 'detected'
+            sources.append({'provider': 'mako', 'label': label, 'status': state})
+    if lsfg_loaded:
+        # A loaded layer is not proof of FG; versions differ in layer order,
+        # enablement, profiles and generated-frame counting support.
+        sources.append({'provider': 'lsfg-vk', 'label': 'LSFG-VK', 'status': 'detected'})
+    return sources
+
+
 def running_fsr_module(appid, proc=Path('/proc')):
     """Find a same-user live module, including launcher shortcuts."""
     ids = {key.encode() for key in launch_ids(appid)}
@@ -529,7 +729,7 @@ def directory_lock(folder):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('check', 'enable', 'disable'))
+    parser.add_argument('action', choices=('check', 'enable', 'disable', 'external'))
     parser.add_argument('home', type=Path)
     parser.add_argument('adapter', type=Path)
     parser.add_argument('--appid')
@@ -539,6 +739,9 @@ def main():
     try:
         if not game_id(args.appid):
             raise ValueError('Launch a game from Steam or a Non-Steam shortcut first.')
+        if args.action == 'external':
+            print(json.dumps({'sources': detect_external_framegen(args.home, args.appid)}))
+            return
         module = None
         loaded = False
         if args.action == 'check':

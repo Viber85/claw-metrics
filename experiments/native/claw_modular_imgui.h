@@ -481,19 +481,27 @@ inline void paint(const Frame& frame,ImDrawList* draw) {
                 ImVec2(hi.x-inset_right(n),hi.y-inset_bottom(n)),(rgb&0xffffff)|(alpha<<24),line_radius);
             return;
         }
-        if(n.token=="graph.framegen"){
-            claw_framegen::paint_graph(draw, ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
-                ImVec2(box.w-horizontal_insets(n),box.h-vertical_insets(n)),frame.framegen,
-                style.text?style.text:frame.graph_color,IM_COL32(112,177,255,255),frame.output_scale);
-        }else if(n.token=="graph"){
-            if(frame.graph.size()<2)return;
+        if(n.token=="graph.framegen" || n.token=="graph"){
+            const bool fg=n.token=="graph.framegen";
+            std::vector<float> generated;
+            if(fg){
+                for(const auto& point:frame.framegen.generated_graph)generated.push_back(point.ms);
+            }
+            const auto& graph=fg?generated:frame.graph;
+            if(graph.size()<2){
+                if(fg)claw_framegen::paint_graph(draw,ImVec2(lo.x+inset_left(n),lo.y+inset_top(n)),
+                    ImVec2(box.w-horizontal_insets(n),box.h-vertical_insets(n)),frame.framegen,
+                    style.text?style.text:frame.graph_color,0,frame.output_scale);
+                return;
+            }
+            if(fg)claw_framegen::log_graph(frame.framegen);
             const auto graph_color=style.text?style.text:frame.graph_color;
             const int graph_first=draw->VtxBuffer.Size;
             // Bound each primitive reservation below 16-bit index limits;
             // larger documents use the backend's per-command VtxOffset support.
             std::vector<float> samples;
-            const size_t sample_count=std::min<size_t>(64,frame.graph.size());
-            for(size_t k=0;k<sample_count;++k)samples.push_back(frame.graph[k*(frame.graph.size()-1)/(sample_count-1)]);
+            const size_t sample_count=std::min<size_t>(64,graph.size());
+            for(size_t k=0;k<sample_count;++k)samples.push_back(graph[k*(graph.size()-1)/(sample_count-1)]);
             float max_value=1;for(float value:samples)max_value=std::max(max_value,value);
             const float width=box.w-horizontal_insets(n),height=box.h-vertical_insets(n);
             const float baseline=hi.y-inset_bottom(n);

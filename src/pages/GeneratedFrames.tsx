@@ -3,6 +3,7 @@ import { callable } from "@decky/api";
 import { ButtonItem, Field, PanelSectionRow, Router } from "@decky/ui";
 
 type CurrentGame = { appid: string; name: string };
+type ExternalSource = {provider: "mako" | "lsfg-vk"; label: string; status: "active" | "inactive" | "detected"};
 type FrameGenResult = {
   state?: "ready" | "enabled" | "setup" | "update" | "unavailable" | "waiting" | "checking" | "unsupported" | "restore_only";
   appid?: string;
@@ -12,6 +13,7 @@ type FrameGenResult = {
   loaded?: boolean;
   pending?: "enable" | "disable" | null;
   message?: string;
+  external_sources?: ExternalSource[];
 };
 
 const reportGame = callable<[string | null, string], {ok: boolean}>("report_current_framegen_game");
@@ -95,7 +97,7 @@ async function ensureOverlayCommand(appid: string, command: string): Promise<boo
 function statusText(result: FrameGenResult) {
   switch (result.state) {
     case "checking":
-      return "Automatically checking the current game for AMD FidelityFX.";
+      return "Automatically checking the current game for AMD FidelityFX and external frame generation.";
     case "restore_only":
       return "An earlier telemetry adapter is installed, but this library is not compatible with the new setup checks. Restore the original AMD DLL.";
     case "unsupported":
@@ -186,6 +188,10 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
   const state = result?.state;
   const canEnable = state === "ready" || state === "setup" || state === "update";
   const canRestore = state === "enabled" || state === "setup" || state === "update" || state === "restore_only";
+  const external = result?.external_sources ?? [];
+  const possibleExternal = external.filter(source => source.status !== "inactive");
+  const overlapping = possibleExternal.length > 1 || (possibleExternal.length > 0 && state === "enabled");
+
 
   return <>
     <PanelSectionRow>
@@ -198,6 +204,14 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
       </ButtonItem>
     </PanelSectionRow>
     <PanelSectionRow><Field label={result?.name || "Current game"} description={busy ? "Checking…" : statusText(result || {})}/></PanelSectionRow>
+    {external.map(source => <PanelSectionRow key={source.provider + source.label}>
+      <Field label={source.label} description={source.status === "active"
+        ? "Frame generation active. Separate generated FPS and graph measurements are not available for this provider yet."
+        : source.status === "inactive"
+          ? "Renderer running; frame generation is inactive."
+          : "Vulkan layer detected. Activation and separate generated FPS/graph measurements are unverified."}/>
+    </PanelSectionRow>)}
+    {overlapping && <PanelSectionRow><Field label="Multiple potential FG sources" description="More than one frame generation provider may be active. External frame counts are not merged with internal FSR; disable unused providers for clear measurements."/></PanelSectionRow>}
     {canEnable && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !launchOption}
       onClick={() => change(true)}>Enable generated frame metrics</ButtonItem></PanelSectionRow>}
     {canRestore && <PanelSectionRow><ButtonItem layout="below" disabled={busy}

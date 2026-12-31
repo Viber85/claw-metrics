@@ -10,7 +10,7 @@ import main
 
 def packet(at=None):
     return ("CLAWADV1\nidentity\t123-987654321\nat\t"+str(int((time.time() if at is None else at)*1000))+
-            "\nfps.value\t59\ngpu.temp\t62°C\ngraph\t16.2,17.1,18.0\n").encode()
+            "\nfps.value\t59\ngpu.temp\t62°C\ngraph\t16.2,17.1,18.0\ngraph.generated\t20.0,22.0\n").encode()
 
 class AdvancedRenderer(unittest.TestCase):
     def test_native_default_and_advanced_requires_modular(self):
@@ -29,6 +29,7 @@ class AdvancedRenderer(unittest.TestCase):
         data=parse_packet(packet())
         self.assertEqual(data["readings"]["fps.value"],"59")
         self.assertEqual(data["graphs"]["graph"],[16.2,17.1,18.0])
+        self.assertEqual(data["graphs"]["graph.generated"],[20.0,22.0])
         with self.assertRaises(ValueError):parse_packet(packet(time.time()-10))
         with self.assertRaises(ValueError):parse_packet(packet().replace(b"16.2",b"nan"))
 

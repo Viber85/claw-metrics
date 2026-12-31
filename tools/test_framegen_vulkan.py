@@ -16,7 +16,7 @@ import main
 from claw_modular import encode_native, load_layout
 
 ICD = sorted(Path(os.environ.get('CLAW_TEST_ICD_DIR', '/usr/share/vulkan/icd.d')).glob('lvp_icd*.json'))[0]
-RESULT = re.compile(r'CLAW_FRAMEGEN_GRAPH game=([\d.-]+) fg=([\d.-]+) output=([\d.-]+) game_points=(\d+) output_points=(\d+)')
+RESULT = re.compile(r'CLAW_FRAMEGEN_GRAPH game=([\d.-]+) fg=([\d.-]+) output=([\d.-]+) game_points=(\d+) output_points=(\d+) generated_points=(\d+)')
 
 
 def feed(relay, stopped):
@@ -99,8 +99,8 @@ with tempfile.TemporaryDirectory() as directory:
             assert 'CLAW_MODULAR nodes=' in log, log
         if worker:
             assert any(25 < float(game) < 35 and 25 < float(fg) < 35 and float(out) > 30
-                       and int(g) > 5 and int(o) > 10 for game, fg, out, g, o in rows), log
+                       and int(g) > 5 and int(o) > 10 and int(gen) > 5 for game, fg, out, g, o, gen in rows), log
         else:
             assert any(float(game) < 0 and float(fg) < 0 and float(out) > 30 and
-                       int(g) == 0 and int(o) > 10 for game, fg, out, g, o in rows), log
+                       int(g) == 0 and int(o) > 10 and int(gen) == 0 for game, fg, out, g, o, gen in rows), log
         print(f'PASS Frame Gen Vulkan {mode}: measured output present cadence, synthetic classification and real ImGui draw')
