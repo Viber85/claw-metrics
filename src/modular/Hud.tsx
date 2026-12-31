@@ -114,12 +114,12 @@ function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle
  const frames=series.map(s=>({...s,...graphDisplay(s.values,presentation)}));
  const targetMs=estimated?presentation.targetFps:1000/presentation.targetFps;
  const range=presentation.axis==='fixed'?(estimated?presentation.maxFps??120:presentation.maxMs):Math.max(estimated?30:16.67,...frames.flatMap(s=>s.raw),presentation.target?targetMs:0);
- const y=(ms:number)=>78-Math.min(range,Math.max(0,ms))*(estimated?58:72)/range;
+ const y=(ms:number)=>78-Math.min(range,Math.max(0,ms))*72/range;
  const x=(i:number,n:number)=>n===1?150:i*300/Math.max(1,n-1);
  const label=estimated?(live?'Estimated generated FPS history':'Simulated estimated FG FPS history'):live?(framegen?'Live generated-frame intervals':'Live frametime graph'):(framegen?'Simulated generated-frame intervals':'Simulated frametime graph');
- if(!frames.some(s=>s.raw.length))return <svg width={width} height={height} viewBox="0 0 300 80" aria-label={estimated?"No estimated FG FPS data":"No frame data"}>{estimated&&<text x="4" y="17" fill={color} fontSize="18">~ FG FPS</text>}<text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
+ if(!frames.some(s=>s.raw.length))return <svg width={width} height={height} viewBox="0 0 300 80" aria-label={estimated?"No estimated FG FPS data":"No frame data"}><text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
  return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={label} data-graph-style={style} data-graph-range-ms={estimated?undefined:range} data-graph-range-fps={estimated?range:undefined} data-graph-history={presentation.history}>
-  {estimated&&<text x="4" y="17" fill={color} fontSize="18">~ FG FPS</text>}
+
   {presentation.target&&targetMs<=range&&<line data-graph-target-ms={estimated?undefined:targetMs} data-graph-target-fps={estimated?targetMs:undefined} x1={0} x2={300} y1={y(targetMs)} y2={y(targetMs)} stroke={color} strokeOpacity={.6} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke"><title>{estimated?presentation.targetFps+" generated FPS target":presentation.targetFps+" FPS · "+targetMs.toFixed(2)+" ms target"}</title></line>}
   {frames.map(s=>{
     if(!s.raw.length)return null;
