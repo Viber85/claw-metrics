@@ -1,3 +1,26 @@
+## v0.4.28 — Overlay library, template folders and gaming previews
+
+Overlay editor → New → Templates separates horizontal and vertical previews.
+The local template folders are created under the desktop user's
+`~/.config/ClawMetrics/templates/horizontal/` and
+`~/.config/ClawMetrics/templates/vertical/`. Copy portable Claw Metrics JSON
+files to the corresponding folder, then open the gallery or press Refresh.
+Existing factory templates remain available. Invalid files are skipped with
+a status notice rather than applying or executing their contents. Single-file
+Import JSON remains available through the overlay actions menu.
+
+Saved My Overlays styles have individual JSON files under
+`~/.config/ClawMetrics/overlays/`; existing named styles are migrated safely,
+and settings retain the compatible style slots. Back up these files and
+`settings.json` before manually changing them.
+
+The group layer icon is a folder, the FPS icon is the selected segmented
+tachometer (both renderers), and Cyberpunk, Fantasy, Racing replace the
+Landscape preview. Dark, Light and Checkerboard remain. The three backgrounds
+are original generated gameplay-inspired artwork, not actual game screenshots;
+the images are only used by the preview, not injected into games.
+Older updaters may show test.158.
+
 ## v0.4.27 — Text transform, touch canvas and layers
 
 In Free Layout, text metrics and custom text can be stretched independently

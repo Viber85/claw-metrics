@@ -123,6 +123,15 @@ export const studioCSS=`
 .cm-studio .cm-fields button{width:100%!important;min-height:var(--studio-hit)!important;overflow-wrap:anywhere}
 .cm-saved-card{position:relative;padding:44px 4px 4px;background:var(--raised);border:1px solid var(--studio-border);border-radius:8px;overflow:hidden}
 .cm-studio .cm-fields .cm-saved-card-select{position:absolute;inset:0;height:100%!important;align-items:flex-start!important;justify-content:flex-start!important;text-align:left!important;padding:12px!important;background:transparent!important;border:0!important;z-index:1}
+.cm-studio .cm-template-tabs button,.cm-studio .cm-fields .cm-template-blank{min-height:44px!important}
+.cm-template-actions{display:flex;align-items:center;gap:8px;padding:4px 0}
+.cm-template-actions small{flex:1}
+.cm-studio .cm-template-actions button{min-height:44px!important;flex:none}
+.cm-template-gallery{display:flex;flex-direction:column;gap:8px}
+.cm-template-row{display:grid;grid-template-columns:repeat(1,minmax(0,1fr));gap:8px}
+.cm-template-gallery[data-orientation=vertical] .cm-template-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cm-template-source{margin-top:8px;font-weight:600!important}
+.cm-template-path,.cm-template-errors{overflow-wrap:anywhere}
 .cm-saved-card-select span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .cm-saved-preview{height:128px;border-radius:4px;background:var(--bg);border:1px solid var(--studio-border);overflow:hidden;position:relative;display:grid;place-items:center;pointer-events:none}
 .cm-saved-preview-stage{width:1280px;height:800px;position:absolute;left:0;top:0;transform-origin:top left;pointer-events:none}

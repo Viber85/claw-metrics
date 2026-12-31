@@ -16,6 +16,8 @@ import shutil
 import stat
 import subprocess
 import time
+import secrets
+from contextlib import contextmanager
 # The optional GitHub updater is loaded only when requested. A missing updater
 # must NEVER prevent Decky from loading Metrics, Layout or Colors & Font.
 
@@ -1093,6 +1095,385 @@ def write_if_changed(path, content):
     write_atomic(path, content)
 
 
+
+# The folder library is separate from the renderer. Keep the settings.json
+# style fields as a compatibility/recovery mirror for old installations.
+OVERLAY_FILE_LIMIT = 1024 * 1024
+TEMPLATE_BYTE_LIMIT = 16 * 1024 * 1024
+TEMPLATE_FILE_LIMIT = 128
+TEMPLATE_ATTEMPT_LIMIT = 512
+TEMPLATE_DIRECTORY_LIMIT = 4096
+TEMPLATE_ERROR_LIMIT = 32
+SAVED_STYLE_KEY = "claw_metrics_saved_style"
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def library_owner():
+    # Decky runs as root, but this library belongs to the desktop user.
+    if os.geteuid() != 0:
+        return os.geteuid(), os.getegid()
+    info = user_home().stat()
+    return info.st_uid, info.st_gid
+
+
+@contextmanager
+def library_directory(*parts):
+    """Open known directories with no symlink traversal, also when Decky is root.
+
+    Existing settings directories may be root-owned; the new library trees
+    themselves must be writable by the desktop user for drag-and-drop copies.
+    """
+    base = BASE.absolute()
+    uid, gid = library_owner()
+    fd = os.open("/", _DIRECTORY_FLAGS)
+    try:
+        # Open each ancestor separately; never follow a redirected .config,
+        # ClawMetrics, overlays or templates directory in a root service.
+        for index, name in enumerate((*base.parts[1:], *parts)):
+            if not name or name in (".", "..") or "/" in name:
+                raise ValueError("Invalid library directory")
+            is_library = index >= len(base.parts) - 1
+            owned_parent = base.parts[:index+2]
+            # In normal operation this is the user's .config/ClawMetrics.
+            # Only take ownership of our new directories (not shared ancestors).
+            created = False
+            try:
+                child = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                try:
+                    os.mkdir(name, mode=0o755, dir_fd=fd)
+                    created = True
+                except FileExistsError:
+                    pass  # Concurrent refresh can create the same folder.
+                child = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
+            try:
+                info = os.fstat(child)
+                if is_library and info.st_uid not in (uid, os.geteuid()):
+                    raise PermissionError("Library directory has unexpected owner")
+                if os.geteuid() == 0 and (is_library or
+                        (created and pathlib.Path(*owned_parent) in (base, base.parent))):
+                    if info.st_uid != uid or info.st_gid != gid:
+                        os.fchown(child, uid, gid)
+                if (is_library or created) and info.st_mode & 0o700 != 0o700:
+                    # Owner can add/remove JSON files; preserve existing
+                    # group/other privacy rather than making it world writable.
+                    os.fchmod(child, stat.S_IMODE(info.st_mode) | 0o700)
+            except BaseException:
+                os.close(child)
+                raise
+            os.close(fd)
+            fd = child
+        yield fd, uid, gid
+    finally:
+        os.close(fd)
+
+
+def read_library_json(fd, name, uid, limit=OVERLAY_FILE_LIMIT):
+    """Read only a bounded, ordinary JSON file through a pinned directory FD."""
+    descriptor = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Choose a regular JSON file")
+        if info.st_uid != uid and not info.st_mode & stat.S_IROTH:
+            raise PermissionError("JSON file is not readable by the desktop user")
+        if info.st_size > limit:
+            raise ValueError("JSON file exceeds the size limit")
+        with os.fdopen(descriptor, "rb") as source:
+            descriptor = -1
+            blob = source.read(limit + 1)
+        if len(blob) > limit:
+            raise ValueError("JSON file exceeds the size limit")
+        return blob
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+def write_library_json(fd, name, blob, uid, gid, *, replace=True):
+    """Atomic replacement within the opened directory; never writes through links."""
+    temporary = ".claw-tmp-" + secrets.token_hex(16)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=fd)
+    try:
+        with os.fdopen(descriptor, "wb") as target:
+            descriptor = -1
+            target.write(blob)
+            target.flush()
+            if os.geteuid() == 0:
+                os.fchown(target.fileno(), uid, gid)
+            os.fchmod(target.fileno(), 0o644)
+            os.fsync(target.fileno())
+        if replace:
+            os.replace(temporary, name, src_dir_fd=fd, dst_dir_fd=fd)
+        else:
+            # The migration path must never clobber a file copied into the
+            # slot between our missing-file check and the write.
+            os.link(temporary, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+        try:
+            os.unlink(temporary, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+
+
+def saved_style_filename(slot):
+    if slot not in STYLE_SLOTS:
+        raise ValueError("Invalid style slot")
+    return "overlay-%02d.json" % int(slot)
+
+
+def saved_style_blob(slot, preset, name):
+    """Portable design + nonlossy legacy style information in one JSON file.
+
+    A modular file can also be opened through the current Import JSON picker;
+    the extra metadata is ignored by claw_design. Old appearance-only styles
+    have no standalone layout; their complete normalized preset is retained.
+    """
+    from claw_design import export_design
+    fields = copy.deepcopy(preset)
+    layout = fields.pop("modular_layout", None)
+    metadata = {"version": 1, "slot": slot, "name": name, "preset": fields}
+    if layout is not None:
+        record = export_design(preset, layout)
+        record[SAVED_STYLE_KEY] = metadata
+    else:
+        record = {"schema": "claw-saved-style", "version": 1, SAVED_STYLE_KEY: metadata}
+    blob = (json.dumps(record, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
+    if len(blob) > OVERLAY_FILE_LIMIT:
+        raise ValueError("Saved overlay exceeds 1 MiB")
+    return blob
+
+
+def parse_saved_style(slot, blob):
+    from claw_design import appearance, validate_design
+    try:
+        value = json.loads(blob.decode("utf-8"))
+        if not isinstance(value, dict):
+            raise ValueError("Expected saved overlay")
+        metadata = value.get(SAVED_STYLE_KEY)
+        legacy = value.get("schema") == "claw-saved-style"
+        if legacy:
+            if type(value.get("version")) is not int or value["version"] != 1:
+                raise ValueError("Unsupported saved style version")
+            design = None
+        else:
+            design = validate_design(value)
+        if metadata is not None:
+            if (not isinstance(metadata, dict) or type(metadata.get("version")) is not int
+                    or metadata["version"] != 1 or metadata.get("slot") not in STYLE_SLOTS
+                    or not isinstance(metadata.get("preset"), dict)
+                    or (metadata.get("name") is not None and not isinstance(metadata["name"], str))):
+                raise ValueError("Invalid saved style metadata")
+            # Slot in the destination filename is authoritative; a backup may
+            # be restored to another free slot by renaming the JSON.
+            payload = {k: v for k, v in metadata["preset"].items() if k != "modular_layout"}
+            if design is not None:
+                payload["modular_layout"] = design["layout"]
+                # Top-level portable appearance is authoritative for changed
+                # fields; do not expand default-valued missing legacy fields.
+                original = appearance(payload)
+                for key, value in design["appearance"].items():
+                    if original.get(key) != value:
+                        payload[key] = value
+            name = metadata.get("name")
+        elif design is not None:
+            # Also accept an exported overlay as a new saved style when copied
+            # to an overlay-NN.json filename.
+            payload = {**design["appearance"], "modular_layout": design["layout"], "modular_enabled": True, "version": 3}
+            name = design["layout"]["root"]["name"]
+        else:
+            raise ValueError("Missing saved style metadata")
+        preset = normalize_style_presets({slot: payload})[slot]
+        if design is not None and "modular_layout" not in preset:
+            raise ValueError("Invalid saved layout")
+        return preset, normalize_style_names({slot: name}).get(slot)
+    except (RecursionError, TypeError, KeyError, AttributeError, OverflowError) as error:
+        raise ValueError("Malformed saved overlay") from error
+
+
+def overlay_style_state(settings, slot):
+    return settings["style_presets"].get(slot), settings["style_names"].get(slot)
+
+
+def use_saved_overlay_files(settings):
+    """Migrate old slots and restore file-backed styles.
+
+    Missing files recover from settings.json rather than losing a user's
+    existing overlays. Corrupt/conflicting files remain untouched for recovery.
+    """
+    data = copy.deepcopy(settings)
+    try:
+        with library_directory("overlays") as (fd, uid, gid):
+            for slot in STYLE_SLOTS:
+                filename = saved_style_filename(slot)
+                before = overlay_style_state(data, slot)
+                try:
+                    blob = read_library_json(fd, filename, uid)
+                except FileNotFoundError:
+                    if before[0] is not None:
+                        try:
+                            write_library_json(fd, filename, saved_style_blob(slot, *before), uid, gid, replace=False)
+                        except (OSError, ValueError) as error:
+                            print("Claw Metrics: saved style migration failed for " + filename + ": " + str(error))
+                    continue
+                except (OSError, ValueError) as error:
+                    print("Claw Metrics: saved style retained in settings for " + filename + ": " + str(error))
+                    continue
+                try:
+                    preset, name = parse_saved_style(slot, blob)
+                except (OSError, ValueError) as error:
+                    print("Claw Metrics: saved style retained in settings for " + filename + ": " + str(error))
+                    continue
+                if before[0] is not None and before != (preset, name):
+                    # An older plugin or an external backup may have changed
+                    # one copy independently. Retain the former mirror as a
+                    # portable recovery file before accepting the folder copy.
+                    try:
+                        recovery = saved_style_blob(slot, *before)
+                        suffix = hashlib.sha256(recovery).hexdigest()[:16]
+                        recovery_name = ".recovery-" + filename[:-5] + "-" + suffix + ".json"
+                        try:
+                            write_library_json(fd, recovery_name, recovery, uid, gid, replace=False)
+                        except FileExistsError:
+                            if read_library_json(fd, recovery_name, uid) != recovery:
+                                raise ValueError("Cannot verify saved style recovery file")
+                    except (OSError, ValueError) as error:
+                        print("Claw Metrics: conflicting style retained in settings for " + filename + ": " + str(error))
+                        continue
+                data["style_presets"][slot] = preset
+                if name is None:
+                    data["style_names"].pop(slot, None)
+                else:
+                    data["style_names"][slot] = name
+    except (OSError, ValueError) as error:
+        print("Claw Metrics: overlay folder unavailable; keeping settings mirror: " + str(error))
+        return settings
+    if data["active_style"] not in data["style_presets"]:
+        data["active_style"] = None
+    return data
+
+
+def write_settings_and_overlay_files(current, data, before_mirror=None):
+    """Update changed slots and the compatibility settings mirror together.
+
+    Stop rather than overwrite a corrupt or separately-edited library file.
+    If the compatibility save fails, restore the original style files; normal
+    renderer-only settings updates never rewrite the style library.
+    """
+    changed = [slot for slot in STYLE_SLOTS if overlay_style_state(current, slot) != overlay_style_state(data, slot)]
+    settings_blob = json.dumps(data, indent=2) + "\n"
+    if not changed:
+        if before_mirror:
+            before_mirror()
+        write_if_changed(CONFIG, settings_blob)
+        return
+    with library_directory("overlays") as (fd, uid, gid):
+        planned = []
+        for slot in changed:
+            name = saved_style_filename(slot)
+            old = overlay_style_state(current, slot)
+            new = overlay_style_state(data, slot)
+            try:
+                existing = read_library_json(fd, name, uid)
+            except FileNotFoundError:
+                existing = None
+            if existing is not None:
+                # A file changed since the UI read its settings: do not
+                # silently overwrite the user's own edited/restored design.
+                if parse_saved_style(slot, existing) != old:
+                    raise ValueError("Saved overlay " + name + " changed outside the editor. Reload the plugin before saving.")
+            updated = saved_style_blob(slot, *new) if new[0] is not None else None
+            planned.append((name, existing, updated))
+        written = []
+        try:
+            for name, existing, updated in planned:
+                if updated == existing:
+                    continue
+                if updated is None:
+                    os.unlink(name, dir_fd=fd)
+                else:
+                    write_library_json(fd, name, updated, uid, gid, replace=existing is not None)
+                written.append((name, existing))
+            if before_mirror:
+                before_mirror()
+            write_if_changed(CONFIG, settings_blob)
+        except BaseException:
+            for name, existing in reversed(written):
+                try:
+                    if existing is None:
+                        os.unlink(name, dir_fd=fd)
+                    else:
+                        write_library_json(fd, name, existing, uid, gid)
+                except OSError as error:
+                    print("Claw Metrics: saved style rollback failed for " + name + ": " + str(error))
+            raise
+
+
+def create_template_directories():
+    for category in HUD_ORIENTATIONS:
+        try:
+            with library_directory("templates", category):
+                pass
+        except (OSError, ValueError) as error:
+            print("Claw Metrics: template directory unavailable: " + str(error))
+
+
+def scan_overlay_templates():
+    """Only registered orientation folders are scanned; never apply designs."""
+    from claw_design import load_design
+    result = {"horizontal": [], "vertical": [], "errors": []}
+    remaining = TEMPLATE_BYTE_LIMIT
+
+    def clean_name(value, maximum=80):
+        return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", value)).strip()[:maximum]
+
+    def error(message):
+        if len(result["errors"]) < TEMPLATE_ERROR_LIMIT:
+            result["errors"].append(message[:180])
+
+    for category in HUD_ORIENTATIONS:
+        try:
+            with library_directory("templates", category) as (fd, uid, _):
+                names = []
+                with os.scandir(fd) as entries:
+                    for index, item in enumerate(entries):
+                        if index >= TEMPLATE_DIRECTORY_LIMIT:
+                            error(category + ": folder listing limit reached")
+                            break
+                        if item.name.startswith(".") or not item.name.lower().endswith(".json"):
+                            continue
+                        # Do not follow a symlink, FIFO, or directory. The open
+                        # itself is also O_NOFOLLOW | O_NONBLOCK.
+                        if not item.is_file(follow_symlinks=False):
+                            error(category + "/" + clean_name(item.name) + ": not a regular JSON file")
+                            continue
+                        names.append(item.name)
+                names.sort(key=lambda name: (name.casefold(), name))
+                if len(names) > TEMPLATE_ATTEMPT_LIMIT:
+                    error(category + ": template file scan limit reached")
+                for name in names[:TEMPLATE_ATTEMPT_LIMIT]:
+                    if len(result[category]) >= TEMPLATE_FILE_LIMIT:
+                        error(category + ": showing at most " + str(TEMPLATE_FILE_LIMIT) + " JSON files")
+                        break
+                    if remaining <= 0:
+                        error("Template scan size limit reached")
+                        break
+                    try:
+                        blob = read_library_json(fd, name, uid, min(OVERLAY_FILE_LIMIT, remaining))
+                        remaining -= len(blob)
+                        design = load_design(blob.decode("utf-8"))
+                        title = clean_name(design["layout"]["root"]["name"]) or clean_name(pathlib.PurePath(name).stem) or "Overlay"
+                        ident = hashlib.sha256(os.fsencode(category + "/" + name)).hexdigest()[:32]
+                        result[category].append({"id": ident, "name": title, "layout": design["layout"], "appearance": design["appearance"]})
+                    except (OSError, ValueError, OverflowError):
+                        # Keep messages independent of untrusted parser text.
+                        error(category + "/" + clean_name(name) + ": invalid or unreadable JSON")
+        except (OSError, ValueError):
+            error(category + ": template folder unavailable")
+    return result
+
 def mango_config(settings, native_spacing=False, show_framegen=False):
     d = normalize(settings)
     if native_spacing and d["modular_enabled"]:
@@ -1736,11 +2117,8 @@ class Plugin:
         install_condensed_fonts()
         if not CONFIG.is_file():
             write_atomic(CONFIG, json.dumps(DEFAULTS, indent=2) + "\n")
-        try:
-            with CONFIG.open(encoding="utf-8") as f:
-                settings = normalize(json.load(f))
-        except (OSError, ValueError):
-            settings = dict(DEFAULTS)
+        settings = await self.get_settings()
+        create_template_directories()
         publish_modular(settings)
         write_atomic(HUD, mango_config(settings))
         if native_renderer_available():
@@ -1895,6 +2273,9 @@ class Plugin:
             raise ValueError("Invalid file path")
         return await asyncio.to_thread(read_modular_import, path)
 
+    async def list_overlay_templates(self):
+        return await asyncio.to_thread(scan_overlay_templates)
+
     async def import_overlay_design(self, path: str):
         if not isinstance(path, str) or len(path) > 4096:
             raise ValueError("Invalid file path")
@@ -1970,11 +2351,30 @@ class Plugin:
             return {"active": False}
 
     async def get_settings(self):
+        mirror_writable = True
         try:
             with CONFIG.open(encoding="utf-8") as f:
-                return normalize(json.load(f))
+                raw = json.load(f)
+                if not isinstance(raw, dict):
+                    raise ValueError("Invalid settings document")
+                settings = normalize(raw)
+        except FileNotFoundError:
+            settings = copy.deepcopy(DEFAULTS)
         except (OSError, ValueError):
-            return dict(DEFAULTS)
+            # A folder restore is read-only with respect to a damaged settings
+            # file; leave its original bytes intact for manual recovery.
+            mirror_writable = False
+            settings = copy.deepcopy(DEFAULTS)
+        data = use_saved_overlay_files(settings)
+        fields = ("style_presets", "style_names", "active_style")
+        if mirror_writable and any(data[field] != settings[field] for field in fields):
+            try:
+                write_if_changed(CONFIG, json.dumps(data, indent=2) + "\n")
+            except OSError as error:
+                print("Claw Metrics: could not refresh compatibility settings mirror: " + str(error))
+        if getattr(self, "_current_settings", None) is not None:
+            self._current_settings = {**self._current_settings, **{field: data[field] for field in fields}}
+        return data
 
     async def save_settings(self, settings: dict):
         data = normalize(settings)
@@ -1985,10 +2385,11 @@ class Plugin:
         from claw_design import appearance
         before = {**appearance(current), "modular_layout": current.get("modular_layout"), "modular_enabled": current.get("modular_enabled", False)}
         after = {**appearance(data), "modular_layout": data.get("modular_layout"), "modular_enabled": data.get("modular_enabled", False)}
-        if before != after:
-            write_atomic(BASE / "overlay-design-previous.json", json.dumps(current, indent=2) + "\n")
-        publish_modular(data)
-        write_if_changed(CONFIG, json.dumps(data, indent=2) + "\n")
+        def publish():
+            if before != after:
+                write_atomic(BASE / "overlay-design-previous.json", json.dumps(current, indent=2) + "\n")
+            publish_modular(data)
+        write_settings_and_overlay_files(current, data, publish)
         self._current_settings = data
         self._advanced_revision = time.monotonic_ns()
         write_if_changed(draw_path(), draw_text(data) + "\n")
@@ -2007,7 +2408,7 @@ class Plugin:
         data = normalize({**current,
             "style_presets": settings.get("style_presets", {}),
             "style_names": settings.get("style_names", {})})
-        write_if_changed(CONFIG, json.dumps(data, indent=2) + "\n")
+        write_settings_and_overlay_files(current, data)
         self._current_settings = data
         self._advanced_revision = time.monotonic_ns()
         return {"ok": True}

@@ -17,8 +17,23 @@ const doc=compactLayout();
 const wide=builtInTemplates[0].create(),tall=builtInTemplates[1].create();
 window.templateFixtures=builtInTemplates.map(template=>{
  const {appearance}=template.create();
- return {id:template.id,name:template.name,font:appearance.font_family,italic:appearance.font_italic,size:appearance.fontsize};
+ return {id:template.id,name:template.name,orientation:template.orientation,font:appearance.font_family,italic:appearance.font_italic,size:appearance.fontsize};
 });
+const localDesign=(template,id,name,orientation)=>({
+ id,name,orientation,layout:{...template.layout,root:{...template.layout.root,name}},
+ appearance:{...template.appearance}
+});
+const horizontal=localDesign(wide,'wide','Local wide','horizontal'),vertical=localDesign(tall,'tall','Local tall','vertical');
+const secondVertical=localDesign(tall,'second-tall','Local tall 2','vertical');
+window.localTemplateResponse={horizontal:[horizontal,{id:'bad',name:'Invalid file',layout:{},appearance:{}}],vertical:[vertical,secondVertical],errors:['bad.json: invalid JSON']};
+window.localFixtures=[horizontal,vertical,secondVertical].map(item=>({id:'local:'+item.id,name:item.name,orientation:item.orientation,font:item.appearance.font_family,italic:item.appearance.font_italic,size:item.appearance.fontsize}));
+window.templateScans=0;
+window.templateRpc=async()=>{
+ window.templateScans++;
+ if(window.failTemplateScan)throw Error('offline');
+ return structuredClone(window.localTemplateResponse);
+};
+window.addLocalTemplate=()=>window.localTemplateResponse.horizontal.push(localDesign(wide,'new-wide','New local wide','horizontal'));
 const negative={...doc,anchor:'bottom-right',x:200,y:80,root:group('Negative origin',[
  metric('fps.value',{freeX:-95,freeY:-30,scale:200}),metric('graph',{freeX:80,freeY:8,width:300,height:24})
 ],{free:true,background:'#252B2F'})};
@@ -46,7 +61,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
             contents:
               a.path === '@decky/ui'
                 ? `export * from './devlab/decky-ui';export const GamepadButton={DIR_UP:9,DIR_DOWN:10};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>, PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};`
-                : `export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};`,
+                : `export const callable=(name)=>async()=>name==='list_overlay_templates'?window.templateRpc():({}),openFilePicker=()=>{},FileSelectionType={};`,
             loader: 'tsx',
             resolveDir: process.cwd(),
           }));
@@ -142,34 +157,66 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         const appliedBeforeGallery=window.applied,activeTitle=q('.cm-title').textContent;
         const activeGeometry=q('.cm-preview .hud-group-node').outerHTML;
         await click('New');await document.fonts.ready;await settle();await settle();
-        const templateCards=[...document.querySelectorAll('[data-template-id]')];
-        if(templateCards.length!==window.templateFixtures.length)throw Error('Missing built-in preview cards');
-        if(!q('.cm-fields').textContent.includes('Previews use sample readings'))throw Error('Missing template sample-data disclosure');
-        if(![...document.querySelectorAll('.cm-fields button')].some(b=>b.textContent.trim()==='Blank overlay'))throw Error('Blank overlay unavailable');
-        for(const [i,card] of templateCards.entries()){
-          const t=window.templateFixtures[i];
-          if(card.dataset.templateId!==t.id||card.querySelector('button').getAttribute('aria-label')!==t.name)throw Error('Wrong template preview '+t.id);
-          const frame=card.querySelector('.cm-saved-preview'),stage=card.querySelector('.cm-saved-preview-stage');
-          if(!frame||!stage||stage.style.visibility!=='visible'||!stage.querySelector('.hud-metric'))throw Error('Missing rendered template '+t.name);
-          const host=stage.querySelector('.modular-hud');
-          const expectedFont=t.font==='barlow'?'ClawPreviewBarlow':'ClawFont-'+t.font+'-'+(t.italic?'italic':'normal');
-          if(host.style.fontFamily!==expectedFont||host.style.fontSize!==t.size+'px')throw Error('Template uses wrong font: '+t.name+' '+host.style.fontFamily);
-          const bounds=frame.getBoundingClientRect();
-          for(const node of stage.querySelectorAll('.hud-node[data-node-id]')){
-            const r=node.getBoundingClientRect();
-            if(r.left<bounds.left+1||r.top<bounds.top+1||r.right>bounds.right-1||r.bottom>bounds.bottom-1)
-              throw Error('Template preview '+t.name+' clips '+node.textContent);
+        if(window.templateScans!==1)throw Error('Gallery opening did not scan local folders once');
+        const scroll=q('.cm-scroll');
+        let totalCards=0;
+        const checkCards=async orientation=>{
+          const fixtures=[...window.localFixtures,...window.templateFixtures].filter(t=>t.orientation===orientation);
+          const templateCards=[...document.querySelectorAll('[data-template-id]')];
+          if(templateCards.length!==fixtures.length)throw Error('Wrong '+orientation+' template count');
+          if(!q('.cm-fields').textContent.includes('Previews use sample readings'))throw Error('Missing template sample-data disclosure');
+          if(![...document.querySelectorAll('.cm-fields button')].some(b=>b.textContent.trim()==='Blank overlay'))throw Error('Blank overlay unavailable');
+          if(q('.cm-template-tabs button[aria-pressed=true]').textContent.trim().toLowerCase()!==orientation)throw Error('Orientation focus tab incorrect');
+          if(!q('.cm-template-errors').textContent.includes('2 files skipped'))throw Error('Skipped invalid file error missing');
+          for(const [i,card] of templateCards.entries()){
+            const t=fixtures[i];
+            if(card.dataset.templateId!==t.id||card.querySelector('button').getAttribute('aria-label')!==t.name)throw Error('Wrong template preview '+t.id);
+            const frame=card.querySelector('.cm-saved-preview'),stage=card.querySelector('.cm-saved-preview-stage');
+            if(!frame||!stage||stage.style.visibility!=='visible'||!stage.querySelector('.hud-metric'))throw Error('Missing rendered template '+t.name);
+            const host=stage.querySelector('.modular-hud');
+            const expectedFont=t.font==='barlow'?'ClawPreviewBarlow':'ClawFont-'+t.font+'-'+(t.italic?'italic':'normal');
+            if(host.style.fontFamily!==expectedFont||host.style.fontSize!==t.size+'px')throw Error('Template uses wrong font: '+t.name+' '+host.style.fontFamily);
+            const bounds=frame.getBoundingClientRect();
+            const hud=stage.querySelector('.hud-group-node').getBoundingClientRect();
+            if(t.id.startsWith('local:')&&(orientation==='vertical'?hud.height<=hud.width:hud.width<=hud.height))throw Error('Local thumbnail aspect lost');
+            for(const node of stage.querySelectorAll('.hud-node[data-node-id]')){
+              const r=node.getBoundingClientRect();
+              if(r.left<bounds.left+1||r.top<bounds.top+1||r.right>bounds.right-1||r.bottom>bounds.bottom-1)
+                throw Error('Template preview '+t.name+' clips '+node.textContent);
+            }
+            if(card.querySelectorAll('button').length!==1||card.querySelector('button').getBoundingClientRect().height<44)throw Error('Template card focus/touch target invalid');
+            const cardRect=card.getBoundingClientRect(),scrollRect=scroll.getBoundingClientRect();
+            if(cardRect.right>scrollRect.right+.5||cardRect.left<scrollRect.left-.5)throw Error('Template card exceeds scrollable width');
           }
-          if(card.querySelectorAll('button').length!==1||card.querySelector('button').getBoundingClientRect().height<44)throw Error('Template card focus/touch target invalid');
-        }
-        const last=templateCards.at(-1),scroll=q('.cm-scroll');
-        last.querySelector('button').focus();await settle();
-        if(scroll.scrollHeight>scroll.clientHeight&&scroll.scrollTop===0)throw Error('Cannot reach bottom of template gallery');
+          if(orientation==='vertical'){
+            const a=templateCards[0].getBoundingClientRect(),b=templateCards[1].getBoundingClientRect();
+            if(a.top!==b.top||a.right>b.left)throw Error('Vertical template grid did not produce two side-by-side previews');
+          }else if(templateCards[0].getBoundingClientRect().bottom>templateCards[1].getBoundingClientRect().top)throw Error('Horizontal template cards are not stacked');
+          const last=templateCards.at(-1);
+          last.querySelector('button').focus();await settle();
+          if(scroll.scrollHeight>scroll.clientHeight&&scroll.scrollTop===0)throw Error('Cannot reach bottom of template gallery');
+          totalCards+=templateCards.length;
+        };
+        await checkCards('horizontal');
+        await click('Vertical');await settle();await checkCards('vertical');
+        if(window.templateScans!==1)throw Error('Changing orientation rescanned folder');
+        await click('Horizontal');window.addLocalTemplate();
+        await click('Refresh');await settle();
+        if(window.templateScans!==2||!q('[data-template-id="local:new-wide"]'))throw Error('Refresh did not show newly added JSON');
+        window.failTemplateScan=true;
+        await click('Refresh');await settle();
+        if(!q('.cm-template-gallery [data-template-id="local:new-wide"]')||!q('.cm-fields').textContent.includes('Could not scan local templates'))throw Error('Refresh failure lost the last successful gallery or gave no feedback');
+        window.failTemplateScan=false;
         if(window.applied!==appliedBeforeGallery||q('.cm-title').textContent!==activeTitle||q('.cm-preview .hud-group-node').outerHTML!==activeGeometry||JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Browsing templates mutated the active draft or a saved slot');
+        await click('Local wide');
+        await click('Apply layout');
+        if(window.applied.doc.root.name!=='Local wide'||window.applied.appearance.font_family!=='tomorrow'||!window.applied.doc.root.free)throw Error('Local template loaded wrong design or appearance');
+        await click('New');await settle();
+        if(window.templateScans!==4)throw Error('Reopening templates did not scan again');
         await click(window.templateFixtures.at(-1).name);
         await click('Apply layout');
-        if(window.applied.doc.root.name!==window.templateFixtures.at(-1).name||window.applied.appearance.font_family!==window.templateFixtures.at(-1).font||!window.applied.doc.root.free)throw Error('Template card selected incorrect design or appearance');
-        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews; '+templateCards.length+' fitted template previews';
+        if(window.applied.doc.root.name!==window.templateFixtures.at(-1).name||window.applied.appearance.font_family!==window.templateFixtures.at(-1).font||!window.applied.doc.root.free)throw Error('Built-in template selected incorrect design or appearance');
+        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews; '+totalCards+' fitted local and built-in template previews; refresh and reopen scan';
       }catch(e){document.body.dataset.result='FAIL '+e.message}
     };
     fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}});</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
@@ -229,9 +276,17 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     const q = (selector) => window.document.querySelector(selector);
     assert.equal(window.document.querySelectorAll('.cm-list .cm-name svg').length, 5);
     assert.equal(q('.cm-title').textContent, 'Free layout');
-    assert.equal(q('.cm-preview').dataset.scene, 'Landscape');
-    await click('Preview background: Landscape');
-    assert.equal(q('.cm-preview').dataset.scene, 'Dark');
+    const backgroundOrder=['Cyberpunk','Fantasy','Racing','Dark','Light','Grid'];
+    const backgroundImages=[];
+    for(const scene of backgroundOrder){
+      assert.equal(q('.cm-preview').dataset.scene,scene);
+      const bg=q('.cm-preview').style.getPropertyValue('--cm-game-bg');
+      if(['Cyberpunk','Fantasy','Racing'].includes(scene)){assert.ok(bg.includes('data:image/'));backgroundImages.push(bg);}
+      else assert.ok(!bg,'Neutral canvas showed a game screenshot');
+      await click('Preview background: '+(scene==='Grid'?'Checkerboard':scene));
+    }
+    assert.equal(new Set(backgroundImages).size,3);
+    assert.equal(q('.cm-preview').dataset.scene,'Cyberpunk');
     assert.ok(!q('.cm-dirty'));
     await click('My overlays');
     assert.equal(window.document.querySelectorAll('.cm-saved-card').length,3);
@@ -271,15 +326,21 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Save new style');
     await click('B Back');
     await click('New');
-    for(const name of [...window.templateFixtures.map(t=>t.name),'Blank overlay'])assert.ok(find(name),'Missing template '+name);
-    assert.equal(window.document.querySelectorAll('[data-template-id]').length,window.templateFixtures.length);
-    assert.ok(q('.cm-fields').textContent.includes('Previews use sample readings'));
-    for(const card of window.document.querySelectorAll('[data-template-id]')){
-      assert.ok(card.querySelector('.cm-saved-preview .hud-metric'),'Template uses real HUD markup');
-      assert.equal(card.querySelectorAll('button').length,1);
+    for(const orientation of ['horizontal','vertical']){
+      await click(orientation==='horizontal'?'Horizontal':'Vertical');
+      const fixtures=[...window.localFixtures,...window.templateFixtures].filter(t=>t.orientation===orientation);
+      for(const name of [...fixtures.map(t=>t.name),'Blank overlay'])assert.ok(find(name),'Missing template '+name);
+      assert.equal(window.document.querySelectorAll('[data-template-id]').length,fixtures.length);
+      assert.ok(q('.cm-fields').textContent.includes('Previews use sample readings'));
+      for(const card of window.document.querySelectorAll('[data-template-id]')){
+        assert.ok(card.querySelector('.cm-saved-preview .hud-metric'),'Template uses real HUD markup');
+        assert.equal(card.querySelectorAll('button').length,1);
+      }
     }
+    assert.equal(window.templateScans,1);
     assert.equal(window.applied,undefined,'Browsing templates does not apply the draft');
-    for(const name of ['Horizontal','Vertical','Two rows','Graph focus','Compact vertical'])assert.ok(!find(name),'Obsolete template '+name);
+    await click('Horizontal');
+    for(const name of ['Two rows','Graph focus','Compact vertical'])assert.ok(!find(name),'Obsolete template '+name);
     await click('Signal Strip');
     for(let i=0;i<48&&!q('.cm-title');i++)await settle();
     assert.equal(q('.cm-title').textContent,'Signal Strip');

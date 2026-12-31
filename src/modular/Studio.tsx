@@ -3,6 +3,7 @@ import {ShapePaint} from './CustomShape';
 import {isCustom,isCustomShape,isCustomText,shapeDefault,shapeNames,creatableShapes,type ShapeKind} from './custom-shapes';
 import {FiSquare,FiType} from 'react-icons/fi';
 import {builtInTemplates} from './templates';
+import {emptyTemplateLibrary,scanTemplates,type TemplateOrientation} from './template-library';
 import {SavedOverlayPreview} from './SavedOverlayPreview';
 import { designName } from './design-name';
 import { themeCSS } from '../ui-theme';
@@ -58,7 +59,7 @@ import type {PreviewView} from './preview-touch';
 import { previewFontCSS } from './preview-fonts';
 import {fontPreviewChoices} from "./font-preview";
 import {fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
-import { scene } from './scene';
+import { gameScenes } from './scene';
 import { studioCSS } from './studio-css';
 import { CompactSelect, CompactNumber, CompactToggle, CompactText } from './CompactControls';
 import { OpaqueColorPicker, defaultColors, colorRows, type Settings, type ColorKey } from '../controller';
@@ -66,7 +67,7 @@ import type { BuilderStyleStore, BuilderAppearance } from './Builder';
 import { styleSlotIds, styleMetricUpdatesFrom } from '../style-presets';
 
 function GroupSelectionIcon(){
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" data-group-icon="true"><rect x="2.5" y="2.5" width="19" height="19" rx="1"/><rect x="6" y="6" width="5" height="5"/><rect x="14" y="6" width="4" height="5"/><rect x="6" y="14" width="12" height="4"/></svg>;
+  return <FiFolder aria-hidden="true" data-group-icon="true"/>;
 }
 type Size = { width: number; height: number };
 export type StudioProps = {
@@ -119,7 +120,7 @@ const tabs = ['Elements', 'Edit', 'Overlay'] as const;
 const editSections = ['Size & position', 'Style', 'Data'] as const;
 const globalSections = ['Position', 'Appearance', 'Typography'] as const;
 const globalPanels = ['position', 'background', 'colors'] as const;
-const scenes = ['Landscape', 'Dark', 'Light', 'Grid'] as const;
+const scenes = ['Cyberpunk', 'Fantasy', 'Racing', 'Dark', 'Light', 'Grid'] as const;
 const icons: Record<string, typeof FaChartBar> = {
   fps: FaChartLine,
   cpu: FaMicrochip,
@@ -187,6 +188,18 @@ export function Studio(p: StudioProps) {
   const [overlaySection,setOverlaySection] = useState<typeof globalSections[number]>('Position');
   const [addSection,setAddSection] = useState<'Readings'|'Icons'|'Indicators'|'Groups'|'Custom'>('Readings');
   const [more,setMore] = useState(false);
+  const [templateCategory,setTemplateCategory]=useState<TemplateOrientation>('horizontal');
+  const [templateLibrary,setTemplateLibrary]=useState(emptyTemplateLibrary);
+  const [templateLoading,setTemplateLoading]=useState(false);
+  const [templateScanFailure,setTemplateScanFailure]=useState(false);
+  const [templateRevision,refreshTemplateLibrary]=useState(0);
+  useEffect(()=>{
+    if(panel!=='new')return;
+    let active=true;
+    setTemplateLoading(true);setTemplateScanFailure(false);
+    void scanTemplates().then(value=>{if(active)setTemplateLibrary(value)}).catch(()=>{if(active)setTemplateScanFailure(true)}).finally(()=>{if(active)setTemplateLoading(false)});
+    return()=>{active=false};
+  },[panel,templateRevision]);
   const [pathEditor,setPathEditor]=useState<{node:Node;creating:boolean}|null>(null);
   const [colorDetails,setColorDetails] = useState(false);
   useEffect(()=>setMore(false),[active.id]);
@@ -406,7 +419,7 @@ export function Studio(p: StudioProps) {
   useEffect(() => {
     if (fit && p.overlaySize.width && Math.abs(fitZoom - p.zoom) > 0.001) p.setZoom(fitZoom);
   }, [fit, fitZoom, p.overlaySize.width, p.zoom]);
-  const pageKey=pasting?'paste':aligning?'align':editingSelection?'selection-edit':transient ? (p.saveOpen?'save':panel==='add'?addSection:panel) : screenTab==='Edit' ? (more?'actions':resize.mode?'scale':editSection) : screenTab==='Overlay' ? overlaySection : 'layers';
+  const pageKey=pasting?'paste':aligning?'align':editingSelection?'selection-edit':transient ? (p.saveOpen?'save':panel==='add'?addSection:panel==='new'?'templates-'+templateCategory:panel) : screenTab==='Edit' ? (more?'actions':resize.mode?'scale':editSection) : screenTab==='Overlay' ? overlaySection : 'layers';
   useEffect(() => {
     const el=scroll.current;
     if(el)el.scrollTop=0;
@@ -433,9 +446,22 @@ export function Studio(p: StudioProps) {
     fitMode(true);
   };
   const slots = styleSlotIds.filter((id) => p.styleStore.presets[id]);
-  // The gallery is a read-only draft of each factory design. Keep its IDs
-  // stable while browsing, but create fresh nodes when a template is chosen.
-  const templateCards=useMemo(()=>panel==='new'?builtInTemplates.map(template=>({template,preview:template.create()})):[],[panel]);
+  // Keep preview IDs stable while browsing. Selecting is the only operation
+  // that replaces the current draft; both scanning and category changes are
+  // read-only and never write settings or apply a layout.
+  const templateCards=useMemo(()=>panel==='new'?builtInTemplates.filter(t=>t.orientation===templateCategory).map(template=>({id:template.id,name:template.name,preview:template.create(),create:template.create})):[],[panel,templateCategory]);
+  const localTemplateCards=useMemo(()=>templateLibrary[templateCategory].map(template=>({id:template.id,name:template.name,preview:template,create:()=>({layout:structuredClone(template.layout),appearance:structuredClone(template.appearance)})})),[templateLibrary,templateCategory]);
+  const renderTemplateCards=(cards:{id:string;name:string;preview:{layout:Layout;appearance:Partial<BuilderAppearance>};create:()=>{layout:Layout;appearance:Partial<BuilderAppearance>}}[])=>{
+    const columns=templateCategory==='vertical'?2:1;
+    return <Focusable flow-children="column" className="cm-template-gallery" data-orientation={templateCategory}>
+      {Array.from({length:Math.ceil(cards.length/columns)},(_,index)=><Focusable flow-children="row" className="cm-template-row" key={cards[index*columns].id}>
+        {cards.slice(index*columns,(index+1)*columns).map(card=><div className="cm-saved-card" data-template-id={card.id} key={card.id}>
+          <DialogButton className="cm-saved-card-select" aria-label={card.name} onClick={()=>{const design=card.create();load(design.layout,design.appearance,undefined,true)}}><span>{card.name}</span></DialogButton>
+          <SavedOverlayPreview layout={card.preview.layout} settings={{...s,...card.preview.appearance}} maxHeight={templateCategory==='vertical'?164:128} minHeight={templateCategory==='vertical'?164:64}/>
+        </div>)}
+      </Focusable>)}
+    </Focusable>;
+  };
   const savedOverlay = (id: string) => {
     const saved = p.styleStore.presets[id] as Partial<Settings>;
     const data = { ...s, ...saved, ...styleMetricUpdatesFrom(saved, s) };
@@ -775,7 +801,7 @@ export function Studio(p: StudioProps) {
       : panel === 'library'
         ? 'My overlays'
         : panel === 'new'
-          ? 'New overlay'
+          ? 'Templates'
           : 'Add metric';
   if(p.gradientPanel)return p.gradientPanel;
   if(pathEditor)return <ShapePathEditor node={pathEditor.node} creating={pathEditor.creating} snap={snap} grid={grid} topSafeInset={p.topSafeInset} onCancel={()=>setPathEditor(null)} onSave={shape=>{
@@ -883,6 +909,15 @@ export function Studio(p: StudioProps) {
               {inspect&&!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-segment" aria-label="Element settings">
                 {editSections.map(section=><DialogButton key={section} aria-pressed={editSection===section&&!more} onClick={()=>{setEditSection(section);setMore(false)}}>{section}</DialogButton>)}
               </Focusable>}
+              {panel==='new'&&!p.saveOpen&&!inspect&&<>
+                <Focusable flow-children="row" className="cm-segment cm-template-tabs" aria-label="Template orientation">
+                  {(['horizontal','vertical'] as const).map(category=><DialogButton key={category} aria-pressed={templateCategory===category} onClick={()=>setTemplateCategory(category)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x={category==='horizontal'?2:7} y={category==='horizontal'?7:2} width={category==='horizontal'?20:10} height={category==='horizontal'?10:20} rx={1.5}/></svg>{category==='horizontal'?'Horizontal':'Vertical'}</DialogButton>)}
+                </Focusable>
+                <Focusable flow-children="row" className="cm-template-actions">
+                  <small role="status">{templateLoading?'Scanning templates…':localTemplateCards.length+' local '+(localTemplateCards.length===1?'template':'templates')}</small>
+                  <DialogButton disabled={templateLoading} onClick={()=>refreshTemplateLibrary(v=>v+1)}><FiRotateCw/>Refresh</DialogButton>
+                </Focusable>
+              </>}
               {panel==='add'&&!p.saveOpen&&!inspect&&<>
                 <small>Adding to {active.kind==='group'?active.name:p.owner?.name}</small>
                 <Focusable flow-children="row" className="cm-segment cm-add-tabs" aria-label="Element type">
@@ -943,14 +978,16 @@ export function Studio(p: StudioProps) {
                     </>
                   ) : panel === 'new' ? (
                     <>
-                      <DialogButton onClick={() => load({ ...layout, anchor:'top-left',x:0,y:0, legacyRootBackground:undefined,root: group('Overlay', [],{free:true}) },undefined,undefined,true)}>
+                      <DialogButton className="cm-template-blank" onClick={() => load({ ...layout, anchor:'top-left',x:0,y:0, legacyRootBackground:undefined,root: group('Overlay', [],{free:true}) },undefined,undefined,true)}>
                         Blank overlay
                       </DialogButton>
                       <small>Previews use sample readings.</small>
-                      {templateCards.map(({template,preview})=><div className="cm-saved-card" data-template-id={template.id} key={template.id}>
-                        <DialogButton className="cm-saved-card-select" aria-label={template.name} onClick={()=>{const {layout,appearance}=template.create();load(layout,appearance,undefined,true)}}><span>{template.name}</span></DialogButton>
-                        <SavedOverlayPreview layout={preview.layout} settings={{...s,...preview.appearance}}/>
-                      </div>)}
+                      {templateScanFailure&&<small role="alert">Could not scan local templates. Refresh to try again.</small>}
+                      {!!templateLibrary.errors.length&&<small role="status" className="cm-template-errors">{templateLibrary.errors.length} {templateLibrary.errors.length===1?'file skipped':'files skipped'}. {templateLibrary.errors.slice(0,2).join(' · ')}</small>}
+                      {!localTemplateCards.length&&!templateLoading&&!templateScanFailure&&<small className="cm-template-path">Copy JSON designs to ~/.config/ClawMetrics/templates/{templateCategory}/</small>}
+                      {renderTemplateCards(localTemplateCards)}
+                      <small className="cm-template-source">Built-in templates</small>
+                      {renderTemplateCards(templateCards)}
 
                     </>
                   ) : panel === 'library' ? (
@@ -1055,7 +1092,7 @@ export function Studio(p: StudioProps) {
             onLostPointerCapture={e=>previewEnd(e,false,true)}
             data-scene={scenes[backdrop]}
             data-free-root={!!draft.root.free}
-            style={{ '--cm-game-bg': backdrop===0?'url('+scene+')':undefined } as React.CSSProperties}
+            style={{ '--cm-game-bg': backdrop<3?'url('+gameScenes[scenes[backdrop] as keyof typeof gameScenes]+')':undefined } as React.CSSProperties}
           >
             {p.preview(multi?'':resize.active?resize.id:drag.current?.id || reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
             {grid&&draft.root.free&&<span className="cm-editor-grid" aria-hidden="true" style={{backgroundSize:[gridStep,gridStep,gridStep*4,gridStep*4].map(v=>v+'px '+v+'px').join(','),backgroundPosition:Array.from({length:4},()=>gridOrigin.x+'px '+gridOrigin.y+'px').join(',')}}/>}

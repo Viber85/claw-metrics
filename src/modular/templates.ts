@@ -243,16 +243,16 @@ function orbits(){
 }
 
 export const builtInTemplates=[
- {id:'signal-strip',name:'Signal Strip',create:signalStrip},
- {id:'precision-column',name:'Precision Column',create:precisionColumn},
- {id:'pulse',name:'Pulse',create:pulse},
- {id:'apex',name:'Apex',create:apex},
- {id:'ivory',name:'Ivory',create:ivory},
- {id:'ghost-rail',name:'Ghost Rail',create:ghostRail},
- {id:'caliber',name:'Caliber',create:caliber},
- {id:'spectrum',name:'Spectrum',create:spectrum},
- {id:'whisper',name:'Whisper',create:whisper},
- {id:'racing-stripe',name:'Racing Stripe',create:racingStripe},
- {id:'wave',name:'Wave',create:wave},
- {id:'orbits',name:'Orbits',create:orbits}
+ {id:'signal-strip',orientation:'horizontal',name:'Signal Strip',create:signalStrip},
+ {id:'precision-column',orientation:'vertical',name:'Precision Column',create:precisionColumn},
+ {id:'pulse',orientation:'horizontal',name:'Pulse',create:pulse},
+ {id:'apex',orientation:'horizontal',name:'Apex',create:apex},
+ {id:'ivory',orientation:'horizontal',name:'Ivory',create:ivory},
+ {id:'ghost-rail',orientation:'vertical',name:'Ghost Rail',create:ghostRail},
+ {id:'caliber',orientation:'vertical',name:'Caliber',create:caliber},
+ {id:'spectrum',orientation:'horizontal',name:'Spectrum',create:spectrum},
+ {id:'whisper',orientation:'horizontal',name:'Whisper',create:whisper},
+ {id:'racing-stripe',orientation:'horizontal',name:'Racing Stripe',create:racingStripe},
+ {id:'wave',orientation:'horizontal',name:'Wave',create:wave},
+ {id:'orbits',orientation:'horizontal',name:'Orbits',create:orbits}
 ] as const;

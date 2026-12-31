@@ -7,7 +7,7 @@ const gutter=8;
 type Fit={x:number;y:number;scale:number;height:number};
 const noop=()=>{};
 const hasVisibleReading=(node:Node):boolean=>node.visible&&(node.kind==='metric'||node.children.some(hasVisibleReading));
-export function SavedOverlayPreview({layout,settings,maxHeight=224}:{layout:Layout;settings:Settings;maxHeight?:number}){
+export function SavedOverlayPreview({layout,settings,maxHeight=224,minHeight=64}:{layout:Layout;settings:Settings;maxHeight?:number;minHeight?:number}){
  // Crop to the content, not the original anchor/offset or entire game screen.
  // This preserves the saved geometry and styling without applying any edits.
  const viewport=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
@@ -30,7 +30,7 @@ export function SavedOverlayPreview({layout,settings,maxHeight=224}:{layout:Layo
      const height=(Math.max(...boxes.map(b=>b.bottom))-base.top)/currentScale-top;
      // Single-row strips need little vertical space; columns benefit from a
      // taller frame. Use four-pixel height increments and bounded cards.
-     const targetHeight=Math.max(64,Math.min(maxHeight,Math.ceil((Math.min(height,(w-2*gutter)*height/width)+2*gutter)/4)*4));
+     const targetHeight=Math.max(minHeight,Math.min(maxHeight,Math.ceil((Math.min(height,(w-2*gutter)*height/width)+2*gutter)/4)*4));
      const h=targetHeight-2;
      const scale=Math.min(1,(w-2*gutter)/width,(h-2*gutter)/height);
      if(!Number.isFinite(scale)||scale<=0)return;
@@ -44,7 +44,7 @@ export function SavedOverlayPreview({layout,settings,maxHeight=224}:{layout:Layo
    if(root)observer?.observe(root);
    void frame.ownerDocument.fonts?.ready.then(measure);
    return()=>{active=false;observer?.disconnect()};
- },[drawing,settings,empty,maxHeight]);
+ },[drawing,settings,empty,maxHeight,minHeight]);
  return <div ref={viewport} className="cm-saved-preview" aria-hidden="true" style={{height:empty?64:fit?.height}}>
    {empty?<small>Empty overlay</small>:<div ref={stage} className="cm-saved-preview-stage" style={{visibility:fit?'visible':'hidden',transform:fit?`translate(${fit.x}px,${fit.y}px) scale(${fit.scale})`:undefined}}>
      <ModularHud layout={drawing} settings={{...settings,enabled:true}} data={initialData} selected="" onSelect={noop} editing={false}/>

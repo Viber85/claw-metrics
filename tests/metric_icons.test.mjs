@@ -14,6 +14,11 @@ const grp=resizeElement(doc,doc.root.id,{x:1.5,y:1.5});assert.equal(grp.root.sca
 assert.deepEqual(validate(grp),validate(JSON.parse(JSON.stringify(grp))));
 assert.equal(duplicateElement(doc,id).layout.root.children[1].token,nodes[0].token);
 for(const [token,shape] of Object.entries(metricIcons)){assert.ok(shape.paths.length&&shape.paths.every(p=>p.length>1&&p.every(q=>q.length===2&&q.every(x=>x>=1&&x<=23))));assert.ok(readFileSync('experiments/native/claw_metric_icons.h','utf8').includes('"'+token+'"'))}
+// The approved Segmented Tach (#9): four separated arc segments and one needle.
+assert.equal(metricIcons['icon.fps'].paths.length,5);
+assert.ok(metricIcons['icon.fps'].paths.slice(0,4).every(path=>path.length===6));
+assert.deepEqual(metricIcons['icon.fps'].paths[4],[[12,14],[16.5,8.64]]);
+assert.equal(metricIcons['icon.fps'].reading,'fps.label');
 assert.throws(()=>validate({...doc,root:{...doc.root,children:[{...nodes[0],width:241}]}}));
 const oriented={...doc,root:{...doc.root,children:[{...nodes[0],iconRotation:270,iconFlipX:true,iconFlipY:false},nodes[1]]}};
 assert.deepEqual(validate(oriented),oriented);

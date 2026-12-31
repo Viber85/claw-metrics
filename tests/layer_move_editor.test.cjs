@@ -29,7 +29,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    const {fps,ms,nested,performance,front,back}=window.ids;
    check(order()===[front,performance,back].join(','),'Root ordering/interleaving incorrect');
    check(row(performance).dataset.kind==='group'&&row(front).dataset.kind==='metric','Group row type missing');
-   check(row(performance).querySelector('svg[data-group-icon]')?.querySelectorAll('rect').length===4,'Group selection frame + three objects missing');
+   check(row(performance).querySelector('svg[data-group-icon]')?.querySelector('path[d^="M22 19a2 2"]')&&!row(front).querySelector('svg[data-group-icon]'),'Folder outline should identify groups only');
    check(row(performance).textContent.includes('2 items'),'Group child count absent');
    check(getComputedStyle(row(performance)).backgroundColor!==getComputedStyle(row(front)).backgroundColor,'Group tint not distinct');
    check(!layer(fps)&&!layer(nested),'Group was not collapsed');
