@@ -83,7 +83,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         await click('Edit');eqPreview();await click('Style');eqPreview();await click('Data');eqPreview();await click('Elements');eqPreview();
         await click('Overlay');eqPreview();
         const checkPosition=()=>{
-          const grid=q('.cm-anchor-grid').getBoundingClientRect(),mode=q('.cm-layout-mode').getBoundingClientRect();
+          const grid=q('.cm-anchor-grid').getBoundingClientRect(),mode=q('.cm-position-tools').getBoundingClientRect();
           if(grid.bottom>mode.top-.5)throw Error('Anchor grid overlaps layout controls');
           for(const row of document.querySelectorAll('.cm-anchor-row')){
             if(row.getBoundingClientRect().right>grid.right+.5)throw Error('Anchor row exceeds grid');
@@ -96,7 +96,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         };
         checkPosition();
         for(const selector of ['.cm-tabs','.cm-footer','.cm-top','.cm-panel-actions']){const el=q(selector);if(!el)throw Error('Missing fixed '+selector);const r=el.getBoundingClientRect();if(r.right>innerWidth+.5||r.bottom>innerHeight+.5||el.scrollWidth>el.clientWidth+2)throw Error('Clipped fixed '+selector)}
-        await settle();await click('Switch to Free Layout');await settle();checkPosition();
+        await settle();if([...document.querySelectorAll('button')].some(b=>/Switch to (Free|Structured) Layout/.test(b.textContent)))throw Error('Old mode control exposed');checkPosition();
         const canvas=q('.claw-builder-game-screen'),host=q('.modular-hud > .hud-group-node');
         const cr=canvas.getBoundingClientRect(),hr=host.getBoundingClientRect();
         const expected='1920 × 1200';
@@ -111,8 +111,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         }
         await click('Apply layout');
         if(!window.applied.doc.root.free)throw Error('Free layout not applied');
-        await click('Switch to Structured Layout');await click('Apply layout');
-        if(window.applied.doc.root.free)throw Error('Structured layout not restored');
+        if(window.applied.doc.root.free!==true)throw Error('Legacy layout was not automatically migrated');
         const previousApplied=window.applied;
         await click('My overlays');
         await document.fonts.ready;await settle();await settle();
@@ -138,7 +137,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         if(window.applied!==previousApplied||JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Browsing thumbnails mutated the current or saved overlay');
         await click('Wide strip');
         await click('Apply layout');
-        if(window.applied.doc.root.name!=='Signal Strip'||window.applied.appearance.font_family!=='tomorrow')throw Error('Preview card loads the wrong slot');
+        if(window.applied.doc.root.name!=='Signal Strip'||window.applied.appearance.font_family!=='tomorrow'||!window.applied.doc.root.free)throw Error('Preview card loads the wrong slot');
         if(JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Loading thumbnail mutated saved slot');
         const appliedBeforeGallery=window.applied,activeTitle=q('.cm-title').textContent;
         const activeGeometry=q('.cm-preview .hud-group-node').outerHTML;
@@ -169,7 +168,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         if(window.applied!==appliedBeforeGallery||q('.cm-title').textContent!==activeTitle||q('.cm-preview .hud-group-node').outerHTML!==activeGeometry||JSON.stringify(window.fixtureSlots)!==window.slotSnapshot)throw Error('Browsing templates mutated the active draft or a saved slot');
         await click(window.templateFixtures.at(-1).name);
         await click('Apply layout');
-        if(window.applied.doc.root.name!==window.templateFixtures.at(-1).name||window.applied.appearance.font_family!==window.templateFixtures.at(-1).font)throw Error('Template card selected incorrect design or appearance');
+        if(window.applied.doc.root.name!==window.templateFixtures.at(-1).name||window.applied.appearance.font_family!==window.templateFixtures.at(-1).font||!window.applied.doc.root.free)throw Error('Template card selected incorrect design or appearance');
         document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews; '+templateCards.length+' fitted template previews';
       }catch(e){document.body.dataset.result='FAIL '+e.message}
     };
@@ -219,7 +218,8 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         (b) => (b.getAttribute('aria-label') || b.textContent.trim()) === name,
       );
     const click = async (name) => {
-      const button = find(name);
+      let button;
+      for(let attempt=0;attempt<48;attempt++){button=find(name);if(button&&!button.disabled)break;await settle()}
       assert.ok(button && !button.disabled, 'Button available: ' + name);
       button.click();
       await settle();
@@ -228,7 +228,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.equal(window.document.querySelectorAll('.cm-tab').length, 3);
     const q = (selector) => window.document.querySelector(selector);
     assert.equal(window.document.querySelectorAll('.cm-list .cm-name svg').length, 5);
-    assert.equal(q('.cm-title').textContent, 'Compact vertical');
+    assert.equal(q('.cm-title').textContent, 'Free layout');
     assert.equal(q('.cm-preview').dataset.scene, 'Landscape');
     await click('Preview background: Landscape');
     assert.equal(q('.cm-preview').dataset.scene, 'Dark');
@@ -243,10 +243,10 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await settle();
     assert.match(q('.modular-hud > div > :nth-child(2)').style.outline, /solid/);
     await click('Reorder CPU');
-    await click('Move up');
-    assert.equal(q('.cm-list .cm-name').textContent, 'CPU');
+    await click('Backward');
+    assert.equal([...window.document.querySelectorAll('.cm-list .cm-name')].at(-1).textContent, 'CPU');
     await click('B Cancel');
-    assert.equal(q('.cm-list .cm-name').textContent, 'FPS');
+    assert.equal([...window.document.querySelectorAll('.cm-list .cm-name')].at(-1).textContent, 'FPS');
     assert.ok(!q('.cm-dirty'));
     await click('Hide CPU');
     assert.ok(q('.cm-dirty'));
@@ -256,7 +256,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Redo');
     await click('Show CPU');
     await click('Reorder CPU');
-    await click('Move up');
+    await click('Backward');
     await click('Reorder CPU');
     await click('CPU');
     assert.ok(!q('.cm-fields')?.textContent.includes('Move to group'),'Move to group must not be in Size & position');
@@ -281,6 +281,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.equal(window.applied,undefined,'Browsing templates does not apply the draft');
     for(const name of ['Horizontal','Vertical','Two rows','Graph focus','Compact vertical'])assert.ok(!find(name),'Obsolete template '+name);
     await click('Signal Strip');
+    for(let i=0;i<48&&!q('.cm-title');i++)await settle();
     assert.equal(q('.cm-title').textContent,'Signal Strip');
     await click('Overlay');
     assert.equal(q('.cm-preview-head small').textContent,'1280 × 800');
@@ -299,7 +300,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.equal(window.applied.appearance.opacity, 87);
     const previous=structuredClone(window.applied.doc);
     await click('Overlay');
-    await click('Switch to Free Layout');
+    assert.ok(!find('Switch to Free Layout')&&!find('Switch to Structured Layout'));
     assert.equal(q('.modular-hud > .hud-group-node').dataset.free,'true');
     assert.equal(q('.cm-preview-head small').textContent,'1920 × 1200');
     // Regression: formerly the entire game screen was one pixel wide/high.
@@ -325,9 +326,9 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     assert.equal(window.applied.doc.root.children[0].freeX,before+1);
     assert.equal(window.applied.doc.root.children[0].id,previous.root.children[0].id);
     await click('Overlay');
-    await click('Switch to Structured Layout');
+    assert.ok(!find('Switch to Structured Layout'));
     await click('Apply layout');
-    assert.equal(window.applied.doc.root.free,false);
+    assert.equal(window.applied.doc.root.free,true);
     for(let i=0;i<50&&!find('Zoom in').disabled;i++)await click('Zoom in');
     assert.equal(q('.cm-preview-head output').textContent,'500%','Editor zoom can reach 500%');
     assert.ok(find('Zoom in').disabled);
@@ -342,7 +343,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Apply layout');
     const cpu5=window.applied.doc.root.children.find(n=>n.id===cpu0.id);
     assert.equal(cpu5.scale,cpu0.scale+5);
-    assert.ok(Math.abs(cpu5.gap-cpu0.gap*cpu5.scale/cpu0.scale)<.002,'incremental group sizing preserves gap scaling');
+    assert.ok(cpu5.children.every((c,i)=>Math.abs((c.freeX??0)-(cpu0.children[i].freeX??0)*cpu5.scale/cpu0.scale)<=1.1),'incremental group sizing preserves explicit Free coordinates');
     console.log('Fullscreen editor draft, visibility, history, order, templates, save/apply, repeated group scaling and free layout movement/cancel passed');
   } finally {
     window.close();

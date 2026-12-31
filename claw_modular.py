@@ -61,6 +61,7 @@ def validate_layout(value):
             return result
         return {'type':g['type'],'colors':stops(g.get('colors')),'opacity':stops(g.get('opacity'),True),
                 'angle':number(g.get('angle'),-180,360),'scale':number(g.get('scale'),1,400),
+                **({'aspect':number(g['aspect'],25,400)} if 'aspect' in g else {}),
                 'offsetX':number(g.get('offsetX'),-100,100),'offsetY':number(g.get('offsetY'),-100,100),
                 'reverse':g['reverse'],'repeat':g['repeat'],'interpolation':g['interpolation'],'dither':g['dither']}
 
@@ -112,9 +113,17 @@ def validate_layout(value):
                 if not isinstance(t,dict) or not isinstance(t.get('content'),str) or len(t['content'].encode('utf-16-le','surrogatepass'))//2>240 or t.get('alignment') not in ('left','center','right'): raise ValueError('Invalid custom text')
                 out['customText']={'content':t['content'],'size':number(t.get('size'),1,300),'spacing':number(t.get('spacing'),-5,40),'alignment':t['alignment'],'opacity':number(t.get('opacity'),0,100)}
         elif any(k in v for k in ('shape','customText','rotation','skew')): raise ValueError('Invalid custom element properties')
+        text_metric=v['kind']=='metric' and v['token'] not in ('custom.shape','graph','graph.framegen','separator') and not icon and not indicator
+        if 'backgroundGradient' in v:
+            if v['kind']!='group': raise ValueError('Invalid group background gradient')
+            out['backgroundGradient']=gradient(v['backgroundGradient'])
         if 'fillGradient' in v:
-            if v['kind']!='metric' or (v['token'] not in CUSTOM_TOKENS and not indicator): raise ValueError('Invalid element gradient')
+            if v['kind']!='metric' or (v['token']!='custom.shape' and not text_metric and not indicator): raise ValueError('Invalid element gradient')
             out['fillGradient']=gradient(v['fillGradient'])
+        if 'textOutline' in v:
+            t=v['textOutline']
+            if not text_metric or not isinstance(t,dict) or not color(t.get('color')): raise ValueError('Invalid text outline')
+            out['textOutline']={'color':t['color'],'width':number(t.get('width'),.25,6)}
         if 'strokeGradient' in v:
             if v['kind']!='metric' or v['token']!='custom.shape': raise ValueError('Invalid stroke gradient')
             out['strokeGradient']=gradient(v['strokeGradient'])
@@ -216,6 +225,9 @@ def validate_layout(value):
     if root['kind'] != 'group':
         raise ValueError('Root must be a group')
     resolution = {}
+    if 'legacyRootBackground' in value:
+        if type(value['legacyRootBackground']) is not bool: raise ValueError('Invalid inherited background flag')
+        if value['legacyRootBackground']: resolution['legacyRootBackground'] = True
     if 'autoScale' in value:
         if type(value['autoScale']) is not bool: raise ValueError('Invalid auto scale flag')
         resolution['autoScale'] = value['autoScale']

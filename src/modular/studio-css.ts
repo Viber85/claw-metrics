@@ -106,7 +106,7 @@ export const studioCSS=`
 .cm-anchor-dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .cm-studio .cm-anchor-row button[aria-pressed=true]{background:var(--accent)!important;border-color:var(--focus)!important}
 .cm-anchor-row button[aria-pressed=true] .cm-anchor-dot{background:var(--ink)}
-.cm-layout-mode{flex:none;display:flex;flex-direction:column;gap:8px;min-width:0}
+.cm-position-tools{flex:none;display:flex;flex-direction:column;gap:8px;min-width:0}
 .cm-fields{padding:4px 0 8px;gap:4px;font-size:inherit}
 .cm-graph-section{color:var(--ink)!important;font-size:13px!important;font-weight:650!important;margin-top:8px}
 .cm-studio .cm-fields button{width:100%!important;min-height:var(--studio-hit)!important;overflow-wrap:anywhere}

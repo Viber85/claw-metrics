@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {anchors,catalog,flatten,isGraph,group,metric,validate,type Layout,type Node} from '../src/modular/model';
-import {ClassicSeparators} from './ClassicSeparators';
+import {needsFreeMigration} from '../src/modular/free-layout';
 import {serializeDesign} from '../src/modular/design';
 
 const weights=['light','regular','semibold','bold'];
@@ -19,8 +19,8 @@ export function ControlPanels({layout,settings,styles,onLayout,onSettings,onStyl
  const groupVisibility=(id:string,visible:boolean)=>editLayout(d=>{const node=flatten(d.root).find(n=>n.id===id);if(node)node.visible=visible});
  const addToken=()=>{if(included.has(token)){onMessage('Reading already exists; use the Builder to move it.');return}
    editLayout(d=>{const root=d.root; const prefix=token.split('.')[0];let target=root.children.find(n=>n.kind==='group'&&n.name.toLowerCase()===prefix);
-   if(!target){target=group(prefix.toUpperCase(),[],{axis:'column',align:'start',gap:4});root.children.push(target)}
-   target.children.push(metric(token));});onMessage('Reading added. Continue editing it in Layout Builder.')};
+   if(!target){target=group(prefix.toUpperCase(),[],{free:true,freeX:8,freeY:Math.min(2000,root.children.length*40)});root.children.push(target)}
+   target.children.push(metric(token,{freeX:8,freeY:Math.min(2000,target.children.length*40)}));});onMessage('Reading added. Continue editing it in Layout Builder.')};
  const swap=(id:string,dir:number)=>editLayout(d=>{const list=d.root.children;const i=list.findIndex(n=>n.id===id);if(i<0||i+dir<0||i+dir>=list.length)return;[list[i],list[i+dir]]=[list[i+dir],list[i]]});
  const saveStyle=()=>{const name=styleName.trim().slice(0,24);if(!name){onMessage('Enter a style name.');return}
    const id='local-'+Date.now();onStyles({...styles,[id]:{name,design:serializeDesign(layout,settings)}});Selected(id);onMessage('Style saved locally in this browser. Export JSON to transfer it to your handheld.')};
@@ -28,13 +28,12 @@ export function ControlPanels({layout,settings,styles,onLayout,onSettings,onStyl
  const colorInput=(key:string,value:string,update:(value:string)=>void)=><label className="lab-field" key={key}><span>{tones(key)}</span><input type="color" aria-label={tones(key)+' color'} value={'#'+value} onChange={e=>update(e.target.value.slice(1).toUpperCase())}/></label>;
  const range=(name:string,value:number,min:number,max:number,change:(v:number)=>void)=><label className="lab-field"><span>{name}: <b>{value}</b></span><input aria-label={name} type="range" min={min} max={max} value={value} onChange={e=>change(+e.target.value)}/></label>;
  const select=(name:string,value:string,options:string[],change:(v:string)=>void)=><label className="lab-field"><span>{name}</span><select aria-label={name} value={value} onChange={e=>change(e.target.value)}>{options.map(option=><option key={option} value={option}>{tones(option)}</option>)}</select></label>;
+ if(needsFreeMigration(layout))return <section className="lab-panels" aria-label="DevLab controls"><p>Preparing editable overlay…</p></section>;
  return <section className="lab-panels" aria-label="DevLab controls">
  {card('Overlay & Layout',<div className="lab-grid">
   {select('Screen position',layout.anchor,anchors,v=>editLayout(d=>{d.anchor=v;if(v.startsWith('center-')&&d.y< -2000)d.y=0}))}
   {range('X offset',layout.x,0,2000,v=>editLayout(d=>{d.x=v}))}
   {range('Y offset',layout.y,layout.anchor.startsWith('center-')?-2000:0,2000,v=>editLayout(d=>{d.y=v}))}
-  {select('Orientation',layout.root.axis,['row','column'],v=>editLayout(d=>{d.root.axis=v as Node['axis']}))}
-  {range('Group spacing',layout.root.gap,0,240,v=>editLayout(d=>{d.root.gap=v}))}
   {range('Overlay horizontal padding',layout.paddingX??0,0,160,v=>editLayout(d=>{d.paddingX=v}))}
   {range('Overlay vertical padding',layout.paddingY??0,0,160,v=>editLayout(d=>{d.paddingY=v}))}
   {range('Corner radius',settings.rounding,0,1000,v=>patch({rounding:v}))}
@@ -42,9 +41,8 @@ export function ControlPanels({layout,settings,styles,onLayout,onSettings,onStyl
   {select('Frametime graph style',settings.graph_style,['line','area','bars','dual','smooth','dual_layer'],v=>patch({graph_style:v}))}
   <label className="lab-field"><span>Superscript units</span><input type="checkbox" checked={settings.unit_superscript} onChange={e=>patch({unit_superscript:e.target.checked})}/></label>
  </div>)}
- {card('Classic separators',<ClassicSeparators settings={settings} onChange={patch}/>)}
- {card('Metrics & Order',<><p className="lab-note">Toggle groups or individual readings. Use arrows to reorder top-level groups. Readings can be moved between groups in the Builder.</p>
-  <div className="lab-metrics">{layout.root.children.map((n,i)=><div key={n.id} className="lab-metric-row"><label><input type="checkbox" checked={n.visible} onChange={e=>groupVisibility(n.id,e.target.checked)}/><b>{n.name}</b></label><div><button aria-label={'Move '+n.name+' earlier'} disabled={i===0} onClick={()=>swap(n.id,-1)}>↑</button><button aria-label={'Move '+n.name+' later'} disabled={i===layout.root.children.length-1} onClick={()=>swap(n.id,1)}>↓</button></div></div>)}</div>
+ {card('Layers & Readings',<><p className="lab-note">Toggle groups or individual readings. Use arrows to change layer order. Readings can be moved between groups in the Builder.</p>
+  <div className="lab-metrics">{layout.root.children.map((n,i)=><div key={n.id} className="lab-metric-row"><label><input type="checkbox" checked={n.visible} onChange={e=>groupVisibility(n.id,e.target.checked)}/><b>{n.name}</b></label><div><button aria-label={'Send '+n.name+' backward'} disabled={i===0} onClick={()=>swap(n.id,-1)}>↑</button><button aria-label={'Bring '+n.name+' forward'} disabled={i===layout.root.children.length-1} onClick={()=>swap(n.id,1)}>↓</button></div></div>)}</div>
   <div className="lab-token-list">{all.filter(n=>n.kind==='metric').map(n=><label key={n.id}><input type="checkbox" checked={n.visible} onChange={e=>groupVisibility(n.id,e.target.checked)}/>{catalog[n.token]||n.name}</label>)}</div>
   <div className="lab-add">{select('Add reading',token,Object.keys(catalog).filter(k=>!included.has(k)).length?Object.keys(catalog).filter(k=>!included.has(k)):[token],T)}<button onClick={addToken} disabled={included.has(token)}>Add reading</button></div>
  </>)}

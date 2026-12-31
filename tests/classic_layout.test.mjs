@@ -21,25 +21,15 @@ for(const hud_orientation of ['horizontal','vertical'])for(const supported of [f
  const updates=[];
  const vm={settings:{hud_orientation,hud_position:'center-right',unit_superscript:false,group_gap_x:0,vertical_category_gap:6,separator_orientation:'auto',separator_length:0,colors:{separator:'777777'},metrics:{graph:false}},info:{layout_spacing_supported:supported},ready:true,update:v=>updates.push(v),updateSlider:v=>updates.push(v),toggleSection:()=>{},toggleLayoutPanel:()=>{}};
  const nodes=walk(module.exports.LayoutCard({vm}));
- const unit=nodes.find(n=>n.type==='ToggleField'&&n.props.label==='Superscript units');assert(unit);
- assert.equal(unit.props.disabled,!supported);unit.props.onChange(true);assert.equal(updates.at(-1).unit_superscript,true);
+ assert(!nodes.some(n=>n.props.label==='Legacy orientation'||n.props.label==='Separator orientation'||n.props.label?.includes('group spacing')),'Legacy layout controls must not be visible');
  for(const id of ['center-left','center-right']){
   const anchor=nodes.find(n=>n.props?.['data-anchor-position']===id);assert(anchor);
   assert.equal(anchor.props.disabled,!supported);anchor.props.onClick();assert.equal(updates.at(-1).hud_position,id);
   assert.equal(anchor.props.style.gridColumn,id==='center-left'?1:3);
  }
- const orientation=nodes.find(n=>n.type==='DropdownItem'&&n.props.label==='Separator orientation');assert(orientation);
- assert.equal(orientation.props.disabled,!supported);
- orientation.props.onChange({data:'vertical'});assert.equal(updates.at(-1).separator_orientation,'vertical');
- for(const [label,key] of [['Separator length (px, 0 = auto)','separator_length'],['Separator thickness (px)','separator_thickness'],['Separator corner radius (px)','separator_rounding'],['Separator opacity (%)','separator_opacity']]){
-  const slider=nodes.find(n=>n.type==='slider'&&n.props.label===label);assert(slider);
-  slider.props.onChange(8);assert.equal(updates.at(-1)[key],8);
- }
- const label=hud_orientation==='horizontal'?'Horizontal group spacing (px)':'Vertical group spacing (px)';
- const gap=nodes.find(n=>n.type==='slider'&&n.props.label===label);assert(gap);assert.equal(gap.props.disabled,!supported);
- gap.props.onChange(15);assert.equal(updates.at(-1)[hud_orientation==='horizontal'?'group_gap_x':'vertical_category_gap'],15);
+ assert.equal(nodes.filter(n=>n.props?.['data-anchor-position']).length,8);
 }
-console.log('PASS classic options: both orientations, eight anchors, spacing callbacks and renderer availability. Mock UI only.');
+console.log('PASS legacy profiles retain eight position anchors; no classic mode, spacing or separator editing controls. Mock UI only.');
 
 // The existing QAM position controls edit the live document when the builder is active.
 for(const supported of [false,true]){

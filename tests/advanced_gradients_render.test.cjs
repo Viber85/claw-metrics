@@ -6,9 +6,9 @@ import {createRoot} from 'react-dom/client';
 import {gradientTypes,gradientDefault,gradientCss} from './src/modular/gradient-spec';
 import {GradientPaintDef} from './src/modular/GradientPaint';
 const color=gradientDefault('#FF0000','#0000FF');
-const types=gradientTypes.map(type=>({...color,type,opacity:[{position:0,opacity:100},{position:50,opacity:100},{position:100,opacity:20}]}));
+const types=[...gradientTypes.map(type=>({type})),{type:'radial',aspect:200},{type:'diamond',aspect:50}].map(shape=>({...color,...shape,opacity:[{position:0,opacity:100},{position:50,opacity:100},{position:100,opacity:20}]}));
 createRoot(document.getElementById('root')).render(<div style={{display:'grid',gridTemplateColumns:'200px 200px 200px 200px',gap:0}}>
-{types.map((s,i)=><React.Fragment key={s.type}><div style={{width:200,height:100,backgroundImage:gradientCss(s,200,100),backgroundSize:'100% 100%'}}/><svg width={200} height={100} viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><GradientPaintDef id={'f'+i} spec={s} width={200} height={100} viewWidth={1000} viewHeight={1000}/></defs><rect width={1000} height={1000} fill={'url(#f'+i+')'}/></svg><svg width={200} height={100} style={{overflow:'visible'}} viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><GradientPaintDef id={'s'+i} spec={s} width={200} height={100} viewWidth={1000} viewHeight={1000} padding={10}/></defs><rect x={100} y={100} width={800} height={800} fill="none" stroke={'url(#s'+i+')'} strokeWidth={10} vectorEffect="non-scaling-stroke"/></svg><div style={{width:200,height:100,backgroundImage:gradientCss({...s,dither:true},200,100),backgroundSize:'100% 100%'}}/></React.Fragment>)}
+{types.map((s,i)=><React.Fragment key={i}><div style={{width:200,height:100,backgroundImage:gradientCss(s,200,100),backgroundSize:'100% 100%'}}/><svg width={200} height={100} viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><GradientPaintDef id={'f'+i} spec={s} width={200} height={100} viewWidth={1000} viewHeight={1000}/></defs><rect width={1000} height={1000} fill={'url(#f'+i+')'}/></svg><svg width={200} height={100} style={{overflow:'visible'}} viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><GradientPaintDef id={'s'+i} spec={s} width={200} height={100} viewWidth={1000} viewHeight={1000} padding={10}/></defs><rect x={100} y={100} width={800} height={800} fill="none" stroke={'url(#s'+i+')'} strokeWidth={10} vectorEffect="non-scaling-stroke"/></svg><div style={{width:200,height:100,backgroundImage:gradientCss({...s,dither:true},200,100),backgroundSize:'100% 100%'}}/></React.Fragment>)}
 </div>);
 `;
 function pixels(buf){
@@ -37,9 +37,9 @@ try{
  const app=esbuild.buildSync({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:fixture},bundle:true,jsx:'automatic',write:false,define:{'process.env.NODE_ENV':'"production"'}});
  const html=path.join(dir,'fixture.html'),png=path.join(dir,'fixture.png');
  fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}</style><div id="root"></div><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
- execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--window-size=800,500','--virtual-time-budget=3000','--user-data-dir='+path.join(dir,'profile'),'--screenshot='+png,'file://'+html],{timeout:60000,stdio:['ignore','pipe','pipe']});
+ execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--window-size=800,700','--virtual-time-budget=3000','--user-data-dir='+path.join(dir,'profile'),'--screenshot='+png,'file://'+html],{timeout:60000,stdio:['ignore','pipe','pipe']});
  const p=pixels(fs.readFileSync(png));
- for(let row=0;row<5;row++){
+ for(let row=0;row<7;row++){
   const y=row*100;
   for(const [x,dy] of [[10,40],[50,60],[90,30],[120,70],[190,40]]){
    near(p(x,y+dy),p(200+x,y+dy),5,'CSS vs SVG gradient row '+row);
@@ -53,5 +53,9 @@ try{
  near(p(10,50),[241,0,13],5,'Linear left');
  assert.ok(p(190,50)[1]>170&&p(190,50)[2]>240,'Independent alpha at end');
  for(const row of [1,3,4])assert.ok(p(100,row*100+50)[0]>245,'Radial/reflected/diamond center red');
+ // The stretched radial gradient is redder at a vertical offset; the
+ // compressed diamond reaches its outer color/opacity earlier.
+ assert.ok(p(100,510)[2]<p(100,110)[2]-25,'Radial secondary axis expands vertically');
+ assert.ok(p(100,620)[2]>p(100,420)[2]+25,'Diamond secondary axis contracts vertically');
  console.log('PASS real Chromium: all gradient geometries CSS and SVG fill/stroke, alpha, dithering');
 }finally{fs.rmSync(dir,{recursive:true,force:true})}

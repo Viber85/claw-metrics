@@ -59,7 +59,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    check(get(saved,a).children[0].id===child&&get(saved,a).opacity===65,'Source modified');
    await click('Undo');check(bg(b)===initial[1]&&bg(c)===initial[2]&&bg(locked)===initial[3],'One undo did not restore all targets');
    await click('Redo');check(bg(b).endsWith('0.65)'),'Redo failed');
-   await click('Paste style');await click('Select all');q('.cm-style-detail-toggle').click();await settle();check(document.querySelectorAll('.cm-style-paste-fields [aria-checked=true]').length===9,'Select all missed style fields');
+   await click('Paste style');await click('Select all');q('.cm-style-detail-toggle').click();await settle();check(document.querySelectorAll('.cm-style-paste-fields [aria-checked=true]').length===10&&field('Background gradient').getAttribute('aria-checked')==='true','Select all missed style fields');
    await click('Apply to 3 groups');await click('Apply layout');
    saved=window.applied.root;check(get(saved,b).background==='#112233'&&get(saved,b).cornerRadius===5&&get(saved,b).backgroundSkew===12&&get(saved,b).outlineWidth===3&&get(saved,b).outlineOpacity===75&&get(saved,b).fontWeight==='semibold','All style paste failed');
    check(get(saved,b).freeY===20&&get(saved,b).children[0].token==='gpu.load','All style paste copied geometry/data');

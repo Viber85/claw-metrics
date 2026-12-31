@@ -7,6 +7,8 @@ export type GradientOpacityStop={position:number;opacity:number;midpoint?:number
 export type GradientSpec={
  type:GradientType;colors:GradientColorStop[];opacity:GradientOpacityStop[];
  angle:number;scale:number;offsetX:number;offsetY:number;
+ // Optional ellipse/diamond secondary axis relative to the original aspect.
+ aspect?:number;
  reverse:boolean;repeat:boolean;interpolation:'linear'|'smooth';dither:boolean;
 };
 export const MAX_GRADIENT_STOPS=16;
@@ -36,6 +38,7 @@ export function validateGradient(v:unknown):GradientSpec{
   colors:stops(s.colors,c=>({...point(c),color:hex(c.color)})),
   opacity:stops(s.opacity,c=>({...point(c),opacity:finite(c.opacity,0,100)})),
   angle:finite(s.angle,-180,360),scale:finite(s.scale,1,400),
+  ...(s.aspect===undefined?{}:{aspect:finite(s.aspect,25,400)}),
   offsetX:finite(s.offsetX,-100,100),offsetY:finite(s.offsetY,-100,100),
   reverse:bool(s.reverse),repeat:bool(s.repeat),
   interpolation:s.interpolation as GradientSpec['interpolation'],dither:bool(s.dither),
@@ -97,7 +100,8 @@ const fmt=(n:number)=>String(Number(n.toFixed(5)));
 function geometry(s:GradientSpec,w:number,h:number){
  const rad=s.angle*pi/180,cos=Math.cos(rad),sin=Math.sin(rad),scale=s.scale/100;
  const cx=w*(.5+s.offsetX/100),cy=h*(.5+s.offsetY/100),half=(Math.abs(w*cos)+Math.abs(h*sin))*scale/2;
- return {cx,cy,cos,sin,half,rx:w*scale/2,ry:h*scale/2,rad,scale};
+ const aspect=s.type==='radial'||s.type==='diamond'?(s.aspect??100)/100:1;
+ return {cx,cy,cos,sin,half,rx:w*scale/2,ry:h*scale*aspect/2,rad,scale};
 }
 function samplePosition(s:GradientSpec,w:number,h:number,x:number,y:number,g=geometry(s,w,h)){
  const dx=x-g.cx,dy=y-g.cy,localX=dx*g.cos+dy*g.sin,localY=-dx*g.sin+dy*g.cos;

@@ -23,6 +23,7 @@ const iconComponent=load('src/modular/MetricIcon.tsx',name=>{if(name==='./icon-d
 const indicatorComponent=load('src/modular/MetricIndicator.tsx',name=>{if(name==='./model')return model;if(name==='./GradientPaint')return paint;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};throw Error(name)});
 const {previewFontCSS}=load('src/modular/preview-fonts.ts');
 const customComponent=load('src/modular/CustomShape.tsx',name=>{if(name==='./custom-shapes')return custom;if(name==='./GradientPaint')return paint;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};if(name==='react')return {useId:()=>':shape:',useMemo:fn=>fn()};throw Error(name)});
+const appearancePaint=load('src/modular/AppearancePaint.tsx',name=>{if(name==='./gradient-spec')return gradient;if(name==='./GradientPaint')return paint;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:Symbol.for('react.fragment')};if(name==='react')return {useId:()=>':appearance:',useRef:()=>({current:null}),useLayoutEffect:()=>{},useState:init=>[init,()=>{}]};throw Error(name)});
 const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./fps-font-metrics')return metrics;
  if(name==='./selected-font-assets.generated')return selectedFonts;
@@ -34,6 +35,7 @@ const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./custom-shapes')return custom;
  if(name==='./CustomShape')return customComponent;
  if(name==='./gradient-spec')return gradient;
+ if(name==='./AppearancePaint')return appearancePaint;
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
  if(name==='react')return {useLayoutEffect:()=>{},useRef:()=>({current:null}),useState:init=>[typeof init==='function'?init():init,()=>{}]};
  throw Error(name);

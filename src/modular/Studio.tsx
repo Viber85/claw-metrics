@@ -48,7 +48,7 @@ import {
 import { MetricIcon } from './MetricIcon';
 import { metricIcons,isIcon } from './icon-data';
 import { catalog, find, flatten, group, metric, move, parent, preset, validate, splitLegacyTdp, type Layout, type Node } from './model';
-import { enableFree, convertMeasuredFree, readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
+import { readFreeBoxes, placeFree, nudgeFree, snapFree, type Box } from './free-layout';
 import { arrangeGroups, type Alignment, type Arrange } from './align';
 import { selectableElement, toggleSelection, selectionFrame, translateSelection } from './selection';
 import { copyGroupStyle, canPasteGroupStyle, pasteGroupStyle, groupStyleFields, groupStyleValue, type GroupStyleClipboard, type GroupStyleKey } from './group-style';
@@ -58,7 +58,6 @@ import {fontPreviewChoices} from "./font-preview";
 import {fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
 import { scene } from './scene';
 import { studioCSS } from './studio-css';
-import { BackgroundEditor } from '../pages/BackgroundEditor';
 import { CompactSelect, CompactNumber, CompactToggle, CompactText } from './CompactControls';
 import { OpaqueColorPicker, defaultColors, colorRows, type Settings, type ColorKey } from '../controller';
 import type { BuilderStyleStore, BuilderAppearance } from './Builder';
@@ -83,7 +82,6 @@ export type StudioProps = {
   elementFields: ReactNode;
   dataFields?: ReactNode;
   actionFields?: ReactNode;
-  spacingFields: ReactNode;
   appearanceFields: ReactNode;
   positionFields: ReactNode;
   preview: (highlight?: string, view?: Layout) => ReactNode;
@@ -102,7 +100,7 @@ export type StudioProps = {
   toggleSave: () => void;
   saveOpen: boolean;
   saving: boolean;
-  replaceDraft: (doc: Layout, look?: Partial<BuilderAppearance>, slot?: string) => void;
+  replaceDraft: (doc: Layout, look?: Partial<BuilderAppearance>, slot?: string,newDesign?:boolean) => void;
   apply: () => void;
   close: () => void;
   error: string;
@@ -200,28 +198,6 @@ export function Studio(p: StudioProps) {
   // Reordering is a draft within the draft. Confirming creates one undo step.
   const [previewOrder, stageOrder] = useState<Layout | null>(null);
   const previewRef=useRef<HTMLDivElement>(null);
-  // New overlays/templates begin in free mode. Existing structured designs
-  // remain compatible; mixed free designs convert visible nested groups
-  // in the editable draft using their actual measurements.
-  const pendingFree=useRef<{root:string;includeRoot:boolean}|null>(
-    p.preferFree||layout.root.free?{root:layout.root.id,includeRoot:!!p.preferFree}:null
-  );
-  useEffect(()=>{
-    const request=pendingFree.current,element=previewRef.current;
-    if(!request||request.root!==layout.root.id||!element||!p.previewViewport.width)return;
-    const owner=element.ownerDocument,win=owner.defaultView;let cancelled=false,timer:number|undefined;
-    const measure=()=>{
-      if(cancelled||pendingFree.current!==request)return;
-      const boxes=readFreeBoxes(element,p.zoom);
-      if(!boxes[layout.root.id]&&layout.root.children.length)return;
-      const next=convertMeasuredFree(layout,boxes,request.includeRoot);
-      if(request.includeRoot&&!next.root.free)return; // wait for real bounds
-      pendingFree.current=null;
-      if(next!==layout)p.commit(next);
-    };
-    void (owner.fonts?.ready??Promise.resolve()).then(()=>{if(!cancelled)timer=win?.setTimeout(measure,60)});
-    return()=>{cancelled=true;if(timer!==undefined)win?.clearTimeout(timer)};
-  },[layout,p.zoom,p.previewViewport.width,p.previewViewport.height]);
   const [dragDoc,setDragDoc]=useState<Layout|null>(null);
   const [guides,setGuides]=useState<{x?:number;y?:number}>({});
   const [snap,setSnap]=useState(true);
@@ -408,18 +384,7 @@ export function Studio(p: StudioProps) {
     setAddSection('Readings');setEditSection('Size & position');open('add');
   };
   const {width:virtualWidth,height:virtualHeight}=p.screenSize;
-  const fitZoom = layout.root.free ? Math.min(1,Math.max(.01,Math.min((p.previewViewport.width-22)/virtualWidth,(p.previewViewport.height-22)/virtualHeight))) : Math.min(
-    1,
-    Math.max(
-      0.01,
-      Math.min(
-        (p.previewViewport.width - 22) /
-          (p.overlaySize.width + layout.x * (layout.anchor.endsWith('center') ? 2 : 1) || 1),
-        (p.previewViewport.height - 22) /
-          (p.overlaySize.height + Math.abs(layout.y) * (layout.anchor.startsWith('center-') ? 2 : 1) || 1),
-      ),
-    ),
-  );
+  const fitZoom = Math.min(1,Math.max(.01,Math.min((p.previewViewport.width-22)/virtualWidth,(p.previewViewport.height-22)/virtualHeight)));
   useEffect(() => {
     if (fit && p.overlaySize.width && Math.abs(fitZoom - p.zoom) > 0.001) p.setZoom(fitZoom);
   }, [fit, fitZoom, p.overlaySize.width, p.zoom]);
@@ -443,9 +408,8 @@ export function Studio(p: StudioProps) {
     return()=>clearTimeout(timer);
   },[pageKey,screenTab,active.id]);
   const load = (doc: Layout, look?: Partial<BuilderAppearance>, slot?: string, newDesign=false) => {
-    pendingFree.current=(newDesign||doc.root.free)?{root:doc.root.id,includeRoot:newDesign}:null;
     clearClipboard();
-    p.replaceDraft(doc, look, slot);
+    p.replaceDraft(doc, look, slot,newDesign);
     open('metrics');
     expand(new Set());
     fitMode(true);
@@ -571,17 +535,16 @@ export function Studio(p: StudioProps) {
           onGamepadDirection={(event) => {
             if (reorder !== n.id) return;
             const key = event.detail.button;
-            const isFree=parent(root,n.id)?.free;
-            const dx=key===GamepadButton.DIR_LEFT?-1:key===GamepadButton.DIR_RIGHT?1:0;
+                        const dx=key===GamepadButton.DIR_LEFT?-1:key===GamepadButton.DIR_RIGHT?1:0;
             const dy=key===GamepadButton.DIR_UP?-1:key===GamepadButton.DIR_DOWN?1:0;
-            if(!dy&&(!isFree||!dx))return;
+            if(!dy&&!dx)return;
             event.preventDefault();event.stopPropagation();
-            if(isFree)movePrecise(n.id,dx,dy);else shift(n,dy);
+            movePrecise(n.id,dx,dy);
           }}
           onKeyDown={(event) => {
             if (reorder !== n.id) return;
             const dx=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0,dy=event.key==='ArrowUp'?-1:event.key==='ArrowDown'?1:0;
-            if(dy||(dx&&parent(root,n.id)?.free)){event.preventDefault();event.stopPropagation();if(parent(root,n.id)?.free)movePrecise(n.id,dx,dy);else shift(n,dy);}
+            if(dy||dx){event.preventDefault();event.stopPropagation();movePrecise(n.id,dx,dy);}
           }}
         >
           {(clipboard?n.kind==='group':parent(root,n.id)?.free)&&<DialogButton
@@ -633,18 +596,18 @@ export function Studio(p: StudioProps) {
           <Focusable flow-children="row" className="claw-builder-tools">
             {parent(root,n.id)?.free&&<span className="cm-free-coords">{n.freeX??0}, {n.freeY??0} px · D-pad 1 px</span>}
             <DialogButton disabled={parent(root, n.id)?.children[0] === n} onClick={() => shift(n, -1)}>
-              {parent(root,n.id)?.free?'Backward':'Move up'}
+              Backward
             </DialogButton>
             <DialogButton
               disabled={parent(root, n.id)?.children.slice(-1)[0] === n}
               onClick={() => shift(n, 1)}
             >
-              {parent(root,n.id)?.free?'Forward':'Move down'}
+              Forward
             </DialogButton>
             <DialogButton onClick={() => finishMove(true)}>Done</DialogButton>
           </Focusable>
         )}
-        {spread && (n.free?[...n.children].reverse():n.children).map((child) => row(child, depth + 1, true))}
+        {spread && [...n.children].reverse().map((child) => row(child, depth + 1, true))}
       </div>
     );
   };
@@ -669,7 +632,7 @@ export function Studio(p: StudioProps) {
       case 'metrics':
         return (
           <>
-            {root.free&&<small>Front → back · top layer is drawn above lower layers</small>}{(root.free?[...root.children].reverse():root.children).map((n) => row(n, 0, true))}
+            <small>Front → back · top layer is drawn above lower layers</small>{[...root.children].reverse().map((n) => row(n, 0, true))}
             {!root.children.length && <DialogButton onClick={add}>Add metric</DialogButton>}
           </>
         );
@@ -689,10 +652,8 @@ export function Studio(p: StudioProps) {
                   {line.map((anchor,j)=>anchor?<DialogButton key={anchor} aria-label={'Anchor '+anchor.replace('-', ' ')} aria-pressed={layout.anchor===anchor} onClick={()=>p.commit({...layout,anchor,y:anchor.startsWith('center-')?(layout.anchor.startsWith('center-')?layout.y:0):Math.max(0,layout.y)})}><span className="cm-anchor-dot"/></DialogButton>:<span key={j} className="cm-anchor-empty" aria-hidden="true"/>)}
                 </Focusable>)}
               </Focusable>
-              <Focusable flow-children="column" className="cm-layout-mode">
-                <small>Layout mode · {root.free?'Free':'Structured'}</small>
-                <DialogButton disabled={!!reorder} onClick={()=>{p.commit(root.free?enableFree(layout,root.id,readFreeBoxes(previewRef.current,p.zoom)):convertMeasuredFree(layout,readFreeBoxes(previewRef.current,p.zoom),true));fitMode(true)}}>{root.free?'Switch to Structured Layout':'Switch to Free Layout'}</DialogButton>
-                {root.free&&<CompactToggle label="Snap / smart guides" checked={snap} onChange={setSnap}/>}
+              <Focusable flow-children="column" className="cm-position-tools">
+                <CompactToggle label="Snap / smart guides" checked={snap} onChange={setSnap}/>
               </Focusable>
             </Focusable>
             <CompactNumber label="Horizontal offset" min={0} max={2000} step={1} value={layout.x} onChange={x=>p.commit({...layout,x})}/>
@@ -749,31 +710,11 @@ export function Studio(p: StudioProps) {
       case 'background':
         return (
           <>
-            {root.free?<><small>Free Layout uses a transparent canvas. Add a background to the overlay or an individual group in its Style tab.</small>
-              <DialogButton onClick={()=>{reveal(root.id);setEditSection('Style')}}>Edit overlay background</DialogButton>
-              {root.background&&<DialogButton onClick={()=>stamp(root,{background:''})}>Remove canvas fill</DialogButton>}
-            </>:<>
-            {root.background&&<DialogButton onClick={()=>stamp(root,{background:''})}>Remove group fill to use global background</DialogButton>}
-            <CompactNumber
-              label="Corner radius"
-              min={0}
-              max={1000}
-              step={1}
-              value={s.rounding}
-              onChange={(rounding) => look({ rounding })}
-            />
-            <BackgroundEditor
-              inline
-              vm={{
-                settings: s,
-                current: { current: s },
-                info: { layout_spacing_supported: true },
-                ready: true,
-                update: look,
-                updateSlider: look,
-              }}
-            />
-            </>}
+            <small>Add a background to the overlay or an individual group in its Style tab.</small>
+            <DialogButton onClick={()=>{reveal(root.id);setEditSection('Style')}}>Edit overlay background</DialogButton>
+            {(root.background||root.backgroundGradient||layout.legacyRootBackground)&&<DialogButton onClick={()=>{
+              const doc=structuredClone(layout);doc.root.background='';delete doc.root.backgroundGradient;delete doc.legacyRootBackground;p.commit(doc);
+            }}>Remove canvas fill</DialogButton>}
           </>
         );
     }
@@ -939,13 +880,13 @@ export function Studio(p: StudioProps) {
                        {p.elementFields}
                        {isCustomShape(active.token)&&<DialogButton onClick={()=>setPathEditor({node:active,creating:false})}><FiEdit2/>Edit nodes</DialogButton>}
                        {resize.preciseFields}
-                       {p.spacingFields}
+
                       </>}
                       {p.owner&&<DialogButton onClick={()=>reveal(p.owner!.id)}>Parent · {p.owner.name}</DialogButton>}
                     </>
                   ) : panel === 'new' ? (
                     <>
-                      <DialogButton onClick={() => load({ ...layout, anchor:'top-left',x:0,y:0, root: group('Overlay', [],{free:true}) },undefined,undefined,true)}>
+                      <DialogButton onClick={() => load({ ...layout, anchor:'top-left',x:0,y:0, legacyRootBackground:undefined,root: group('Overlay', [],{free:true}) },undefined,undefined,true)}>
                         Blank overlay
                       </DialogButton>
                       <small>Previews use sample readings.</small>
@@ -1057,7 +998,7 @@ export function Studio(p: StudioProps) {
             onLostPointerCapture={e=>endDrag(e,false)}
             data-scene={scenes[backdrop]}
             data-free-root={!!draft.root.free}
-            style={{ backgroundImage: backdrop === 0 && !draft.root.free ? 'url(' + scene + ')' : undefined, '--cm-game-bg': backdrop===0?'url('+scene+')':undefined } as React.CSSProperties}
+            style={{ '--cm-game-bg': backdrop===0?'url('+scene+')':undefined } as React.CSSProperties}
           >
             {p.preview(multi?'':resize.active?resize.id:drag.current?.id || reorder || (inspect || p.saveOpen ? '' : highlight), draft)}
             {grid&&draft.root.free&&<span className="cm-editor-grid" aria-hidden="true" style={{backgroundSize:[gridStep,gridStep,gridStep*4,gridStep*4].map(v=>v+'px '+v+'px').join(','),backgroundPosition:Array.from({length:4},()=>gridOrigin.x+'px '+gridOrigin.y+'px').join(',')}}/>}

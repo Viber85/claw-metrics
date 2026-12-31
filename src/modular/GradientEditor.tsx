@@ -72,70 +72,158 @@ function stopBounds(stops:Stop[],index:number):[number,number]{
  // persisted coordinate or collide with a neighbouring position.
  return [Math.min(stops[index].position,stops[index-1].position+.001),Math.max(stops[index].position,stops[index+1].position-.001)];
 }
+type TouchMode='direct'|'center'|'rotate'|'scale'|'aspect';
+type PreviewHandle='center'|'start'|'end'|'aspect';
+type PreviewAction=PreviewHandle|'rotate'|'scale'|'reshape';
+const TOUCH_HIT=23,TOUCH_PADDING=26;
+const ellipseType=(type:GradientType)=>type==='radial'||type==='diamond';
+const normalizedAngle=(angle:number)=>round(((angle+180)%360+360)%360-180);
+function previewGeometry(g:GradientSpec,w:number,h:number){
+ const theta=g.angle*Math.PI/180,ux=Math.cos(theta),uy=Math.sin(theta);
+ const cx=w*(.5+g.offsetX/100),cy=h*(.5+g.offsetY/100),ellipse=ellipseType(g.type);
+ const baseRadius=ellipse?w/2:g.type==='angle'?Math.min(w,h)*.42:Math.max(1,(Math.abs(w*ux)+Math.abs(h*uy))/2);
+ const length=baseRadius*(g.type==='angle'?1:g.scale/100);
+ const ry=h*g.scale*(g.aspect??100)/20000;
+ return {cx,cy,ux,uy,ellipse,length,ry,endX:cx+ux*length,endY:cy+uy*length,startX:cx-ux*length,startY:cy-uy*length,aspectX:cx-uy*ry,aspectY:cy+ux*ry};
+}
+function previewChanges(base:GradientSpec,w:number,h:number,action:PreviewAction,dx:number,dy:number):Partial<GradientSpec>{
+ const geometry=previewGeometry(base,w,h);
+ if(action==='center')return {offsetX:cap(round(base.offsetX+dx*100/w),-100,100),offsetY:cap(round(base.offsetY+dy*100/h),-100,100)};
+ if(action==='rotate')return {angle:normalizedAngle(base.angle+dx*360/w)};
+ if(action==='scale')return {scale:cap(round(base.scale+dx*200/w),1,400)};
+ // The perpendicular aspect axis is projected into the gradient's own local
+ // coordinate space. It changes only Y radius, keeping angle and X scale.
+ if(action==='aspect'||action==='reshape'){
+  const difference=action==='aspect'?(-geometry.uy*dx+geometry.ux*dy):dy;
+  const unit=Math.max(.001,h*base.scale/200);
+  return {aspect:cap(round((geometry.ry+difference)*100/unit),25,400)};
+ }
+ // Use relative displacement from the actual mathematical endpoint, not
+ // from its clipped on-screen marker. Off-canvas transforms never jump when
+ // a finger first touches a proxy handle.
+ const direction=action==='start'?-1:1;
+ const vx=geometry.ux*geometry.length+dx*direction,vy=geometry.uy*geometry.length+dy*direction;
+ if(Math.hypot(vx,vy)<.001)return {};
+ const angle=Math.atan2(vy,vx);
+ const result={angle:normalizedAngle(angle*180/Math.PI)};
+ if(base.type==='angle')return result;
+ const unit=geometry.ellipse?w/2:Math.max(1,(Math.abs(w*Math.cos(angle))+Math.abs(h*Math.sin(angle)))/2);
+ return {...result,scale:cap(round(Math.hypot(vx,vy)*100/unit),1,400)};
+}
+type PreviewDrag={action:PreviewAction;id:number;x:number;y:number;w:number;h:number;base:GradientSpec;changed:boolean};
 function GradientPreview({value,kind,width,height,renderPreview,onChange}:{value:GradientSpec;kind:GradientEditorProps['previewKind'];width?:number;height?:number;renderPreview?:GradientEditorProps['renderPreview'];onChange:(changes:Partial<GradientSpec>)=>void}){
  const frame=useRef<HTMLDivElement>(null),[size,setSize]=useState({w:320,h:180});
- const [handles,setHandles]=useState(true),cursor=useRef<{kind:'center'|'end';id:number;x:number;y:number;base:GradientSpec}|null>(null);
+ const [handles,setHandles]=useState(true),[chosenMode,setChosenMode]=useState<TouchMode>('direct'),[dragging,setDragging]=useState<PreviewAction|null>(null);
+ const cursor=useRef<PreviewDrag|null>(null);
  useEffect(()=>{
   const el=frame.current;if(!el)return;
   const read=()=>{const r=el.getBoundingClientRect();setSize({w:Math.max(1,r.width),h:Math.max(1,r.height)})};
   read();const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(read);observer?.observe(el);return ()=>observer?.disconnect();
  },[]);
- const w=size.w,h=size.h,theta=value.angle*Math.PI/180,unitX=Math.cos(theta),unitY=Math.sin(theta);
- const cx=w*(.5+value.offsetX/100),cy=h*(.5+value.offsetY/100);
- // At scale 100, the direction vector spans the preview's projected
- // rectangle. For radial/diamond the same handle controls distance/radius.
- const radius=value.type==='radial'||value.type==='diamond'?w/2:value.type==='angle'?Math.min(w,h)*.42:Math.max(1,(Math.abs(w*unitX)+Math.abs(h*unitY))/2);
- const length=radius*(value.type==='angle'?1:value.scale/100);
- const endX=cx+unitX*length,endY=cy+unitY*length,startX=value.type==='linear'?cx-unitX*length:cx,startY=value.type==='linear'?cy-unitY*length:cy;
+ const w=size.w,h=size.h,{cx,cy,ellipse,length,ry,endX,endY,startX,startY,aspectX,aspectY}=previewGeometry(value,w,h);
+ const mode:TouchMode=chosenMode==='aspect'&&!ellipse?'direct':chosenMode;
+ const displayPoint=(x:number,y:number)=>({x:cap(x,0,w),y:cap(y,0,h)});
+ const points:[PreviewHandle,number,number,string][]=[
+  ['center',cx,cy,'Move gradient center'],
+  ['end',endX,endY,value.type==='angle'?'Rotate gradient':'Adjust gradient direction and scale'],
+ ];
+ if(value.type==='linear'||value.type==='reflected')points.push(['start',startX,startY,'Adjust gradient start and scale']);
+ if(ellipse)points.push(['aspect',aspectX,aspectY,'Adjust gradient aspect']);
+ const visualPoints=points.map(([name,x,y,label])=>({name,...displayPoint(x,y),label,actualX:x,actualY:y}));
  const local=(event:{clientX:number;clientY:number})=>{const r=frame.current!.getBoundingClientRect();return {x:event.clientX-r.left,y:event.clientY-r.top}};
- const begin=(e:ReactPointerEvent<SVGElement>,kind:'center'|'end')=>{
-  if(e.button!==0||cursor.current)return;e.preventDefault();e.stopPropagation();
-  cursor.current={kind,id:e.pointerId,x:e.clientX,y:e.clientY,base:value};
+ const begin=(e:ReactPointerEvent<SVGSVGElement>)=>{
+  if((e.pointerType!=='touch'&&e.button!==0)||cursor.current)return;
+  const p=local(e);
+  let action:PreviewAction='center';
+  if(mode==='direct'){
+   // Resolve the closest marker rather than relying on SVG paint order:
+   // enlarged touch targets can naturally overlap when a gradient is small.
+   const nearest=visualPoints.map(point=>({...point,distance:Math.hypot(p.x-point.x,p.y-point.y)})).filter(point=>point.distance<=TOUCH_HIT).sort((a,b)=>a.distance-b.distance)[0];
+   if(nearest)action=nearest.name;
+  }else if(mode==='aspect')action='reshape';
+  else action=mode;
+  e.preventDefault();e.stopPropagation();
+  cursor.current={action,id:e.pointerId,x:e.clientX,y:e.clientY,w,h,base:value,changed:false};setDragging(action);
+  // Capture on the stable SVG, not an individual moving marker. The drag
+  // continues when the user's finger crosses an edge or another control.
   try{e.currentTarget.setPointerCapture?.(e.pointerId)}catch{}
  };
- const move=(e:ReactPointerEvent<SVGElement>)=>{
-  const drag=cursor.current;if(!drag||drag.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();
-  if(drag.kind==='center'){
-   onChange({offsetX:cap(round(drag.base.offsetX+(e.clientX-drag.x)*100/w),-100,100),offsetY:cap(round(drag.base.offsetY+(e.clientY-drag.y)*100/h),-100,100)});return;
-  }
-  const p=local(e),dx=p.x-cx,dy=p.y-cy,a=Math.atan2(dy,dx),r=value.type==='radial'||value.type==='diamond'?w/2:Math.max(1,(Math.abs(w*Math.cos(a))+Math.abs(h*Math.sin(a)))/2);
-  onChange(value.type==='angle'?{angle:round(a*180/Math.PI)}:{angle:round(a*180/Math.PI),scale:cap(round(Math.hypot(dx,dy)*100/r),1,400)});
+ const move=(e:ReactPointerEvent<SVGSVGElement>)=>{
+  const drag=cursor.current;if(!drag||drag.id!==e.pointerId)return;
+  e.preventDefault();e.stopPropagation();
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.changed&&Math.hypot(dx,dy)<.5)return;
+  drag.changed=true;onChange(previewChanges(drag.base,drag.w,drag.h,drag.action,dx,dy));
  };
- const finish=(e:ReactPointerEvent<SVGElement>,cancel=false)=>{const drag=cursor.current;if(!drag||drag.id!==e.pointerId)return;cursor.current=null;if(cancel)onChange({angle:drag.base.angle,scale:drag.base.scale,offsetX:drag.base.offsetX,offsetY:drag.base.offsetY})};
- const endpoint=(x:number,y:number,kind:'center'|'end',label:string)=> <g key={kind} aria-label={label} data-gradient-handle={kind}
-    onPointerDown={e=>begin(e,kind)} onPointerMove={move} onPointerUp={e=>finish(e)} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}
-    style={{cursor:kind==='center'?'move':'crosshair',touchAction:'none'}}>
-   <circle cx={x} cy={y} r={18} fill="transparent"/>
-   <circle cx={x} cy={y} r={7} fill="#111317" stroke="#fff" strokeWidth="2"/>
-   {kind==='center'&&<path d={'M '+(x-3)+' '+y+' H '+(x+3)+' M '+x+' '+(y-3)+' V '+(y+3)} stroke="#fff" strokeWidth="1.5"/>}
- </g>;
+ const restore=(drag:PreviewDrag)=>{if(drag.changed)onChange({angle:drag.base.angle,scale:drag.base.scale,aspect:drag.base.aspect,offsetX:drag.base.offsetX,offsetY:drag.base.offsetY})};
+ const finish=(e:ReactPointerEvent<SVGSVGElement>,cancel=false)=>{
+  const drag=cursor.current;if(!drag||drag.id!==e.pointerId)return;
+  if(!cancel)move(e);
+  cursor.current=null;setDragging(null);
+  if(cancel)restore(drag);
+ };
+ const toggle=()=>{
+  const drag=cursor.current;if(drag){cursor.current=null;setDragging(null);restore(drag)}
+  setHandles(!handles);
+ };
+ const endpoint=(point:typeof visualPoints[number])=>{
+  const {name,x,y,label,actualX,actualY}=point,active=dragging===name;
+  return <g key={name} aria-label={label} data-gradient-handle={name}
+   data-active={active} data-proxy={Math.abs(x-actualX)>.01||Math.abs(y-actualY)>.01}
+   style={{cursor:name==='center'?'move':'crosshair',touchAction:'none'}}>
+   <title>{label}</title>
+   <circle cx={x} cy={y} r={TOUCH_HIT} fill="transparent" data-touch-target="true"/>
+   {name==='aspect'?<rect x={x-11} y={y-11} width="22" height="22" rx="4" fill="var(--bg)" stroke={active?'var(--focus)':'var(--ink)'} strokeWidth="2.5"/>:
+    <circle cx={x} cy={y} r={name==='center'?13:11} fill="var(--bg)" stroke={active?'var(--focus)':'var(--ink)'} strokeWidth="2.5"/>}
+   {name==='center'&&<path d={`M ${x-6} ${y} H ${x+6} M ${x} ${y-6} V ${y+6}`} stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" fill="none"/>}
+   {name==='start'&&<circle cx={x} cy={y} r="3" fill="var(--ink)"/>}
+   {name==='end'&&<path d={`M ${x-4} ${y} H ${x+4} M ${x+1} ${y-3} L ${x+5} ${y} L ${x+1} ${y+3}`} transform={`rotate(${value.angle} ${x} ${y})`} stroke="var(--ink)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none"/>}
+   {name==='aspect'&&<path d={`M ${x} ${y-6} V ${y+6} M ${x-3} ${y-3} L ${x} ${y-6} L ${x+3} ${y-3} M ${x-3} ${y+3} L ${x} ${y+6} L ${x+3} ${y+3}`} transform={`rotate(${value.angle} ${x} ${y})`} stroke="var(--ink)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none"/>}
+  </g>;
+ };
  const image=gradientCss(value,w,h);
  // Safe CSS image only, rendered by the same gradient engine as the HUD.
  const ratio=cap((width??320)/Math.max(1,height??180),.45,6);
+ const modes:[TouchMode,string,string][]=[
+  ['direct','Direct','Drag center, end or shape handles; drag empty space to move.'],
+  ['center','Move','Drag anywhere to move the gradient.'],
+  ['rotate','Rotate','Swipe horizontally to turn the gradient.'],
+  ['scale',value.type==='angle'?'Sweep':'Size',value.type==='angle'?'Swipe horizontally to change the angular sweep.':'Swipe horizontally to resize the gradient.'],
+ ];
+ if(ellipse)modes.push(['aspect','Shape','Swipe up or down to change the secondary radius.']);
+ const hint=modes.find(([m])=>m===mode)?.[2];
  return <>
-  <div className="cm-ge-heading"><strong>Element preview</strong><DialogButton aria-pressed={handles} onClick={()=>setHandles(!handles)}>Handles {handles?'✓':'off'}</DialogButton></div>
-  <div className="cm-ge-preview-stage">
+  <div className="cm-ge-heading"><strong>Element preview</strong><DialogButton aria-pressed={handles} onClick={toggle}>Handles {handles?'✓':'off'}</DialogButton></div>
+  <div className="cm-ge-preview-stage" data-handles={handles}>
    <div ref={frame} className="cm-ge-preview-frame cm-ge-checker" style={{aspectRatio:ratio}}>
     {renderPreview?<div className="cm-ge-custom-preview">{renderPreview(value,w,h)}</div>:kind==='text'?
       <div className="cm-ge-example-text" style={{backgroundImage:image}}>120 FPS</div>:kind==='stroke'?
       <div className="cm-ge-example-stroke" style={{backgroundImage:image}}><div>Shape outline</div></div>:kind==='indicator'?
       <div className="cm-ge-example-indicator"><span>GPU LOAD</span><div><i style={{backgroundImage:image}}/></div><b className="tabular-nums" style={{fontVariantNumeric:'tabular-nums'}}>87%</b></div>:
       <div className="cm-ge-example-fill" style={{backgroundImage:image}}><span>GPU</span><b>72°</b><span className="tabular-nums" style={{fontVariantNumeric:'tabular-nums'}}>87%</span></div>}
-    {handles&&<svg className="cm-ge-preview-handles" viewBox={'0 0 '+w+' '+h} aria-label="Gradient direction and scale">
-      <g>
-        {value.type==='radial'&&<ellipse cx={cx} cy={cy} rx={length} ry={h*value.scale/200} transform={`rotate(${value.angle} ${cx} ${cy})`} fill="none" stroke="#fff" strokeWidth=".8" opacity=".8"/>}
-        {value.type==='diamond'&&<path d={`M ${cx+length} ${cy} L ${cx} ${cy+h*value.scale/200} L ${cx-length} ${cy} L ${cx} ${cy-h*value.scale/200} Z`} transform={`rotate(${value.angle} ${cx} ${cy})`} stroke="#fff" strokeWidth=".8" fill="none" opacity=".8"/>}
-        {value.type==='angle'&&<circle cx={cx} cy={cy} r={Math.min(32,length)} fill="none" stroke="#fff" strokeWidth="1"/>}
-        <line x1={value.type==='reflected'?cx-unitX*length:startX} y1={value.type==='reflected'?cy-unitY*length:startY} x2={endX} y2={endY} stroke="#111317" strokeWidth="4"/>
-        <line x1={value.type==='reflected'?cx-unitX*length:startX} y1={value.type==='reflected'?cy-unitY*length:startY} x2={endX} y2={endY} stroke="#fff" strokeWidth="1.5"/>
+    {handles&&<svg className="cm-ge-preview-handles" viewBox={[-TOUCH_PADDING,-TOUCH_PADDING,w+TOUCH_PADDING*2,h+TOUCH_PADDING*2].join(' ')}
+      aria-label="Gradient touch preview" data-touch-mode={mode} data-dragging={dragging??''}
+      onPointerDown={begin} onPointerMove={move} onPointerUp={e=>finish(e)} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}>
+      <rect x="0" y="0" width={w} height={h} fill="transparent" data-gradient-surface="true"/>
+      <g pointerEvents="none">
+        {value.type==='radial'&&<ellipse cx={cx} cy={cy} rx={length} ry={ry} transform={`rotate(${value.angle} ${cx} ${cy})`} fill="none" stroke="var(--ink)" strokeWidth="1.25" opacity=".85"/>}
+        {value.type==='diamond'&&<path d={`M ${cx+length} ${cy} L ${cx} ${cy+ry} L ${cx-length} ${cy} L ${cx} ${cy-ry} Z`} transform={`rotate(${value.angle} ${cx} ${cy})`} stroke="var(--ink)" strokeWidth="1.25" fill="none" opacity=".85"/>}
+        {value.type==='angle'&&<circle cx={cx} cy={cy} r={Math.min(32,length)} fill="none" stroke="var(--ink)" strokeWidth="1.25"/>}
+        <line x1={value.type==='linear'||value.type==='reflected'?startX:cx} y1={value.type==='linear'||value.type==='reflected'?startY:cy} x2={endX} y2={endY} stroke="var(--bg)" strokeWidth="4"/>
+        <line x1={value.type==='linear'||value.type==='reflected'?startX:cx} y1={value.type==='linear'||value.type==='reflected'?startY:cy} x2={endX} y2={endY} stroke="var(--ink)" strokeWidth="1.5"/>
+        {ellipse&&<><line x1={cx} y1={cy} x2={aspectX} y2={aspectY} stroke="var(--bg)" strokeWidth="4"/><line x1={cx} y1={cy} x2={aspectX} y2={aspectY} stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="4 3"/></>}
       </g>
-      {value.type==='linear'&&<circle cx={startX} cy={startY} r={5} fill="#111317" stroke="#fff" strokeWidth="1.5"/>}
-      {endpoint(cap(cx,0,w),cap(cy,0,h),'center','Move gradient center')}
-      {endpoint(cap(endX,0,w),cap(endY,0,h),'end','Adjust gradient direction and scale')}
+      {visualPoints.map(endpoint)}
     </svg>}
    </div>
   </div>
-  <small>Drag the center or end handle. Enter exact values under Transform.</small>
+  {handles&&<><Focusable className="cm-ge-touch-modes" flow-children="row" aria-label="Gradient touch controls">{modes.map(([id,label])=><DialogButton key={id} aria-label={'Touch '+label.toLowerCase()} aria-pressed={mode===id} onClick={()=>setChosenMode(id)}>{label}</DialogButton>)}</Focusable>
+   <div className="cm-ge-touch-values" aria-label="Live transform values" style={{fontVariantNumeric:'tabular-nums'}}>
+    <span>X <b>{value.offsetX}</b></span><span>Y <b>{value.offsetY}</b></span><span><b>{value.angle}°</b></span><span>Size <b>{value.scale}%</b></span>
+    {ellipse&&<span>Shape <b>{value.aspect??100}%</b></span>}
+   </div>
+  </>}
+  <small>{handles?hint:'Touch handles hidden.'} Enter exact values under Transform.</small>
  </>;
 }
 
@@ -260,10 +348,11 @@ export function GradientEditor({value,onConfirm,onClose,title='Gradient',topSafe
      <CompactNumber label="Position (%)" value={stop.position} min={minPos} max={maxPos} step={.1} disabled={minPos>=maxPos} onChange={n=>position(selected,n)}/>
      {next&&<CompactNumber label="Midpoint to next (%)" value={stop.midpoint??50} min={1} max={99} step={1} onChange={n=>moveMidpoint(selected,n)}/>}
     </div>
-    <div className="cm-ge-heading"><strong>Transform</strong><DialogButton onClick={()=>update({angle:0,scale:100,offsetX:0,offsetY:0})}>Reset transform</DialogButton></div>
+    <div className="cm-ge-heading"><strong>Transform</strong><DialogButton onClick={()=>update({angle:0,scale:100,aspect:undefined,offsetX:0,offsetY:0})}>Reset transform</DialogButton></div>
     <div className="cm-ge-transform">
      <CompactNumber label="Angle (°)" value={draft.angle} min={-180} max={360} step={1} onChange={angle=>update({angle})}/>
      <CompactNumber label="Scale (%)" value={draft.scale} min={1} max={400} step={1} onChange={scale=>update({scale})}/>
+     {ellipseType(draft.type)&&<CompactNumber label="Aspect (%)" value={draft.aspect??100} min={25} max={400} step={1} onChange={aspect=>update({aspect})}/>}
      <CompactNumber label="Offset X (%)" value={draft.offsetX} min={-100} max={100} step={1} onChange={offsetX=>update({offsetX})}/>
      <CompactNumber label="Offset Y (%)" value={draft.offsetY} min={-100} max={100} step={1} onChange={offsetY=>update({offsetY})}/>
      <CompactToggle label="Reverse" checked={draft.reverse} onChange={reverse=>update({reverse})}/>
@@ -284,7 +373,7 @@ const gradientEditorCSS=`
 .cm-gradient-editor .cm-ge-heading strong{font-size:15px;line-height:1.2}
 .cm-gradient-editor .cm-ge-heading button{font-size:12px!important}
 .cm-gradient-editor .cm-ge-checker{background-color:var(--ge-checker-dark);background-image:conic-gradient(var(--ge-checker-light) 25%,var(--ge-checker-dark) 0 50%,var(--ge-checker-light) 0 75%,var(--ge-checker-dark) 0);background-size:16px 16px}
-.cm-gradient-editor .cm-ge-preview-stage{min-height:156px;max-height:252px;flex-shrink:0;padding:16px;display:grid;place-items:center;background:var(--bg);border:1px solid var(--studio-border);border-radius:6px;overflow:hidden}
+.cm-gradient-editor .cm-ge-preview-stage{min-height:156px;max-height:300px;flex-shrink:0;padding:16px;display:grid;place-items:center;background:var(--bg);border:1px solid var(--studio-border);border-radius:6px;overflow:hidden}
 .cm-gradient-editor .cm-ge-preview-frame{position:relative;width:min(100%,520px);height:auto;max-height:220px;min-height:36px;border-radius:8px;overflow:visible}
 .cm-gradient-editor .cm-ge-example-fill,.cm-gradient-editor .cm-ge-example-stroke,.cm-gradient-editor .cm-ge-example-text,.cm-gradient-editor .cm-ge-example-indicator i,.cm-gradient-editor .cm-ge-type>span:first-child,.cm-gradient-editor .cm-ge-preset i,.cm-gradient-editor .cm-ge-ramp>div{background-size:100% 100%;background-repeat:no-repeat}
 .cm-gradient-editor .cm-ge-example-fill{display:flex;flex-direction:column;padding:16px;color:var(--ge-preview-ink);text-shadow:0 1px 3px #000;position:absolute;inset:0;border-radius:inherit;overflow:hidden}
@@ -292,7 +381,15 @@ const gradientEditorCSS=`
 .cm-gradient-editor .cm-ge-example-stroke{position:absolute;inset:0;border-radius:8px;padding:5px}.cm-gradient-editor .cm-ge-example-stroke>div{background:var(--bg);height:100%;display:grid;place-items:center;border-radius:4px}
 .cm-gradient-editor .cm-ge-example-text{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(24px,4vw,48px);font-weight:800;-webkit-background-clip:text;background-clip:text;color:transparent}
 .cm-gradient-editor .cm-ge-example-indicator{position:absolute;inset:0;padding:12px;display:grid;grid-template-columns:1fr auto;align-content:center;align-items:center;gap:8px;background:var(--bg);border-radius:8px;color:var(--ink)}.cm-gradient-editor .cm-ge-example-indicator>div{grid-column:1;height:14px;border-radius:4px;background:var(--control);overflow:hidden}.cm-gradient-editor .cm-ge-example-indicator>div>i{display:block;width:87%;height:100%}.cm-gradient-editor .cm-ge-custom-preview{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
-.cm-gradient-editor .cm-ge-preview-handles{width:100%;height:100%;position:absolute;inset:0;overflow:visible;pointer-events:none}.cm-gradient-editor .cm-ge-preview-handles [data-gradient-handle]{pointer-events:all}
+.cm-gradient-editor .cm-ge-preview-stage[data-handles=true]{padding:26px}
+.cm-gradient-editor .cm-ge-preview-handles{width:calc(100% + 52px);height:calc(100% + 52px);position:absolute;left:-26px;top:-26px;overflow:hidden;pointer-events:none;touch-action:none;user-select:none}
+.cm-gradient-editor .cm-ge-preview-handles :is([data-gradient-handle],[data-gradient-surface]){pointer-events:all;touch-action:none}
+.cm-gradient-editor .cm-ge-preview-handles [data-gradient-surface]{cursor:move}
+.cm-gradient-editor .cm-ge-touch-modes{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:4px;flex-shrink:0}
+.cm-gradient-editor .cm-ge-touch-modes button{min-height:44px!important;font-size:12px!important;padding:4px!important}
+.cm-gradient-editor .cm-ge-touch-modes button[aria-pressed=true]{background:var(--raised)!important;border-color:var(--focus)!important}
+.cm-gradient-editor .cm-ge-touch-values{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cm-gradient-editor .cm-ge-touch-values b{color:var(--ink);font-weight:600}
 .cm-gradient-editor .cm-ge-preset-grid,.cm-gradient-editor .cm-ge-types{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .cm-gradient-editor .cm-ge-types{grid-template-columns:repeat(5,minmax(0,1fr))}
 .cm-gradient-editor button.cm-ge-preset,.cm-gradient-editor button.cm-ge-type{flex-direction:column;justify-content:flex-start;gap:4px!important;align-items:stretch;width:100%!important;padding:6px!important;min-height:62px!important;overflow:hidden}

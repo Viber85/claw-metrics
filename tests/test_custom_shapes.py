@@ -44,7 +44,7 @@ class CustomShapes(unittest.TestCase):
         self.assertNotIn('<script>',claw_modular.encode_native(self.layout))
     def test_gradient_specs_validation_and_legacy_native(self):
         gradient={'type':'diamond','colors':[{'position':0,'color':'#123ABC','midpoint':32},{'position':42,'color':'#fffFFF'},{'position':100,'color':'#ABCDEF'}],
-                  'opacity':[{'position':0,'opacity':0},{'position':100,'opacity':90}],'angle':33.5,'scale':125,'offsetX':-12,'offsetY':20,
+                  'opacity':[{'position':0,'opacity':0},{'position':100,'opacity':90}],'angle':33.5,'scale':125,'aspect':125,'offsetX':-12,'offsetY':20,
                   'reverse':False,'repeat':True,'interpolation':'smooth','dither':True}
         legacy=claw_modular.encode_native(self.layout)
         self.base['fillGradient']=copy.deepcopy(gradient)
@@ -54,7 +54,7 @@ class CustomShapes(unittest.TestCase):
         self.assertEqual(value['root']['children'][0]['fillGradient'],gradient)
         self.assertEqual(value,claw_modular.load_layout(json.dumps(value)))
         self.assertEqual(claw_modular.encode_native(value),legacy)
-        for key,bad in [('scale',0),('angle',361),('colors',[{'position':0,'color':'url(evil)'},{'position':100,'color':'#012345'}]),('opacity',[{'position':20,'opacity':110}]),('reverse',1),('type','unknown')]:
+        for key,bad in [('scale',0),('aspect',24),('aspect',401),('aspect',True),('angle',361),('colors',[{'position':0,'color':'url(evil)'},{'position':100,'color':'#012345'}]),('opacity',[{'position':20,'opacity':110}]),('reverse',1),('type','unknown')]:
             invalid=copy.deepcopy(self.layout)
             invalid['root']['children'][0]['fillGradient'][key]=bad
             for validate in (claw_modular.validate_layout,schema.validate_layout):

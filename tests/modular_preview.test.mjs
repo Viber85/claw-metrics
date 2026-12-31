@@ -231,7 +231,8 @@ console.log('PASS preview radius and font inheritance: group/plugin precedence a
 
 let fontReadyResolve;fakeDocument.fonts.ready=new Promise(resolve=>{fontReadyResolve=resolve});
 const sibling={offsetWidth:160};const autoGraph={dataset:{nodeId:'font-graph',padding:'14'}};
-autoGraph.parentElement={children:[sibling,autoGraph]};graphHost={querySelectorAll:()=>[autoGraph]};
+const decoration={offsetWidth:500,hasAttribute:name=>name==='data-group-background'};
+autoGraph.parentElement={children:[decoration,sibling,autoGraph]};graphHost={querySelectorAll:()=>[autoGraph]};
 ModularHud({layout:styled,settings,data:module.exports.initialData,selected:'none',onSelect:()=>{}});
 const stopFontPass=capturedLayoutEffect();assert.equal(fitted['font-graph'],146);
 sibling.offsetWidth=220;fontReadyResolve();await new Promise(setImmediate);

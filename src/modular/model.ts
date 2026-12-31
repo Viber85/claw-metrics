@@ -53,9 +53,10 @@ export const graphDefault=(token:string):GraphPresentation=>({style:'inherit',th
 export const graphRecommended=(token='graph'):GraphPresentation=>({...graphDefault(token),thickness:1,history:60,smoothing:'low'});
 export type IconRotation=0|90|180|270;
 export const canTransformIcon=(token:string)=>isIcon(token)||token==='battery.time';
-export type Node=Padding & {fillGradient?:GradientSpec;strokeGradient?:GradientSpec;shape?:ShapeSpec;customText?:TextSpec;rotation?:number;skew?:number;free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
+export type TextOutline={color:string;width:number};
+export type Node=Padding & {backgroundGradient?:GradientSpec;fillGradient?:GradientSpec;strokeGradient?:GradientSpec;textOutline?:TextOutline;shape?:ShapeSpec;customText?:TextSpec;rotation?:number;skew?:number;free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
 export const LEGACY_REFERENCE_WIDTH=1920, LEGACY_REFERENCE_HEIGHT=1200;
-export type Layout=Padding & {autoScale?:boolean;referenceWidth?:number;referenceHeight?:number;schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
+export type Layout=Padding & {legacyRootBackground?:boolean;autoScale?:boolean;referenceWidth?:number;referenceHeight?:number;schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
 export const catalog:Record<string,string>={
  'custom.shape':'Custom shape','custom.text':'Custom text','fps.label':'FPS label','fps.value':'FPS value','fps.ms':'Frametime','fps.average':'Average FPS','fps.low1':'1% low',
@@ -65,6 +66,8 @@ export const catalog:Record<string,string>={
  'ram.label':'RAM label','ram.value':'RAM usage','ram.game':'Game RAM','ram.swap':'SWAP','vram.label':'VRAM label','vram.value':'VRAM usage','vram.temp':'VRAM temperature','vram.clock':'VRAM clock',
  'battery.label':'Battery label','battery.value':'Battery charge','battery.time':'Battery time','battery.power':'Power draw','time.value':'Clock','tdp.label':'TDP label','tdp.reading':'TDP reading','tdp.value':'TDP (legacy combined)','graph':'Frametime graph','separator':'Separator line',...iconCatalog,...indicatorCatalog};
 export const isGraph=(token:string)=>token==='graph'||token==='graph.framegen';
+export const isTextMetric=(token:string)=>Object.prototype.hasOwnProperty.call(catalog,token)&&!isGraph(token)&&!isIcon(token)&&!isIndicator(token)&&!isCustomShape(token)&&token!=='separator';
+export const defaultTextOutline=():TextOutline=>({color:'#000000',width:1});
 let serial=0;
 export const uid=()=>`n-${Date.now().toString(36)}-${++serial}`;
 export function node(kind:Node['kind'],name:string,extra:Partial<Node>={}):Node{return {id:uid(),kind,name,visible:true,axis:'row',gap:8,padding:0,align:'center',selfAlign:'auto',scale:100,color:'',background:'',opacity:85,outline:false,children:[],token:'fps.value',width:180,height:44,...extra}}
@@ -152,9 +155,9 @@ export function splitLegacyTdp(layout:Layout):Layout{
   for(let i=0;i<groupNode.children.length;i++){
    const child=groupNode.children[i];
    if(child.kind==='metric'&&child.token==='tdp.value'&&count+2<=96){
-    const label=metric('tdp.label',{id:child.id.slice(0,85)+'-tdp-label',color:child.color,visible:child.visible,fontFamily:child.fontFamily,fontStyle:child.fontStyle});
-    const reading=metric('tdp.reading',{id:child.id.slice(0,84)+'-tdp-value',color:child.color,visible:child.visible,fontWeight:child.fontWeight,fontFamily:child.fontFamily,fontStyle:child.fontStyle});
-    const container:Node={...child,kind:'group',name:'TDP',axis:'row',gap:4,children:[label,reading],fontWeight:undefined,fontFamily:undefined,fontStyle:undefined};
+    const label=metric('tdp.label',{id:child.id.slice(0,85)+'-tdp-label',color:child.color,visible:child.visible,fontFamily:child.fontFamily,fontStyle:child.fontStyle,fillGradient:child.fillGradient&&structuredClone(child.fillGradient),textOutline:child.textOutline&&{...child.textOutline}});
+    const reading=metric('tdp.reading',{id:child.id.slice(0,84)+'-tdp-value',color:child.color,visible:child.visible,fontWeight:child.fontWeight,fontFamily:child.fontFamily,fontStyle:child.fontStyle,fillGradient:child.fillGradient&&structuredClone(child.fillGradient),textOutline:child.textOutline&&{...child.textOutline}});
+    const container:Node={...child,kind:'group',name:'TDP',axis:'row',gap:4,children:[label,reading],fontWeight:undefined,fontFamily:undefined,fontStyle:undefined,fillGradient:undefined,textOutline:undefined};
     groupNode.children[i]=container;count+=2;
    }else if(child.kind==='group')visit(child);
   }
@@ -203,7 +206,9 @@ export function validate(input:any):Layout{
     extras.customText={content:t.content,size:number(t.size,1,300),spacing:number(t.spacing,-5,40),alignment:t.alignment,opacity:number(t.opacity,0,100)};
    }
   }else if(v.shape!==undefined||v.customText!==undefined||v.rotation!==undefined||v.skew!==undefined)throw new Error('Invalid custom element properties.');
-  if(v.fillGradient!==undefined){if(v.kind!=='metric'||(!isCustom(v.token)&&!isIndicator(v.token)))throw new Error('Invalid element gradient.');extras.fillGradient=validateGradient(v.fillGradient);}
+  if(v.backgroundGradient!==undefined){if(v.kind!=='group')throw new Error('Invalid group background gradient.');extras.backgroundGradient=validateGradient(v.backgroundGradient);}
+  if(v.fillGradient!==undefined){if(v.kind!=='metric'||(!isCustomShape(v.token)&&!isTextMetric(v.token)&&!isIndicator(v.token)))throw new Error('Invalid element gradient.');extras.fillGradient=validateGradient(v.fillGradient);}
+  if(v.textOutline!==undefined){const t=v.textOutline;if(v.kind!=='metric'||!isTextMetric(v.token)||!t||typeof t!=='object'||Array.isArray(t)||!color(t.color))throw new Error('Invalid text outline.');extras.textOutline={color:t.color,width:number(t.width,.25,6)};}
   if(v.strokeGradient!==undefined){if(v.kind!=='metric'||!isCustomShape(v.token))throw new Error('Invalid stroke gradient.');extras.strokeGradient=validateGradient(v.strokeGradient);}
   if(v.positionLocked!==undefined){if(typeof v.positionLocked!=='boolean')throw new Error('Invalid position lock.');if(v.positionLocked)extras.positionLocked=true;}
   if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
@@ -245,11 +250,12 @@ export function validate(input:any):Layout{
   return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,1,isCustom(v.token)?1000:240),children:v.children.map((c:any)=>visit(c,depth+1))};
  };
  const root=visit(input.root,0);if(root.kind!=='group')throw new Error('Root must be a group.');
+ if(input.legacyRootBackground!==undefined&&typeof input.legacyRootBackground!=='boolean')throw new Error('Invalid inherited background flag.');
  if(input.autoScale!==undefined&&typeof input.autoScale!=='boolean')throw new Error('Invalid auto scale flag.');
  if((input.referenceWidth===undefined)!==(input.referenceHeight===undefined))throw new Error('Reference width and height must be supplied together.');
  const resolution=input.referenceWidth===undefined?{}:{referenceWidth:number(input.referenceWidth,320,32768),referenceHeight:number(input.referenceHeight,200,32768)};
  if(input.referenceWidth!==undefined&&(!Number.isInteger(input.referenceWidth)||!Number.isInteger(input.referenceHeight)))throw new Error('Invalid design resolution.');
 
- return {schema:'claw-modular-layout',version:1,anchor:input.anchor,...(input.autoScale!==undefined?{autoScale:input.autoScale}:{}),...resolution,x:number(input.x,0,2000),y:number(input.y,input.anchor.startsWith('center-')?-2000:0,2000),...Object.fromEntries(['paddingX','paddingY',...paddingSides].filter(key=>input[key]!==undefined).map(key=>[key,number(input[key],0,160)])),root};
+ return {schema:'claw-modular-layout',version:1,anchor:input.anchor,...(input.legacyRootBackground===true?{legacyRootBackground:true}:{}),...(input.autoScale!==undefined?{autoScale:input.autoScale}:{}),...resolution,x:number(input.x,0,2000),y:number(input.y,input.anchor.startsWith('center-')?-2000:0,2000),...Object.fromEntries(['paddingX','paddingY',...paddingSides].filter(key=>input[key]!==undefined).map(key=>[key,number(input[key],0,160)])),root};
 }
 

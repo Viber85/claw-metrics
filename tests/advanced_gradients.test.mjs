@@ -22,7 +22,7 @@ for(const broken of [
  {colors:[{position:0,color:'#FF0000'},{position:0,color:'#FFFF00'},{position:100,color:'#0000FF'}]},
  {colors:[{position:0,color:'#FF0000',midpoint:0},{position:100,color:'#0000FF'}]},
  {opacity:[{position:0,opacity:100},{position:100,opacity:Infinity}]},{opacity:[{position:1,opacity:100},{position:100,opacity:0}]},
- {angle:361},{scale:0},{offsetX:-101},{reverse:1},{repeat:null},{dither:'true'},{interpolation:'bad'}
+ {angle:361},{scale:0},{aspect:24.9},{aspect:401},{aspect:null},{aspect:Infinity},{offsetX:-101},{reverse:1},{repeat:null},{dither:'true'},{interpolation:'bad'}
 ])assert.throws(()=>validateGradient({...base,...broken}));
 for(const type of gradientTypes){
  const g={...base,type,angle:35,repeat:true,offsetY:8,scale:70};
@@ -34,4 +34,13 @@ for(const type of gradientTypes){
  assert.equal(gradientCss(g,300,120),'url("'+gradientImage(g,300,120)+'")');
  assert.equal(gradientImage(g,300,120,7),url);
 }
+for(const type of ['radial','diamond']){
+ const original={...base,type,angle:0,scale:100},stretched={...original,aspect:200};
+ assert.equal(validateGradient(stretched).aspect,200);
+ const svg=decodeURIComponent(gradientImage(stretched,200,100));
+ assert.match(svg,/scale\(100 100\)/);
+ assert.match(decodeURIComponent(gradientImage(original,200,100)),/scale\(100 50\)/);
+ assert.equal(gradientImage({...original,aspect:100},200,100),gradientImage(original,200,100));
+}
+assert.equal(gradientImage({...base,aspect:200},200,100),gradientImage(base,200,100));
 console.log('PASS advanced gradient: strict stops, independent opacity, midpoint, reverse, all five geometries, safe image/cache');

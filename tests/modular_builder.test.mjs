@@ -22,6 +22,8 @@ const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  if(name==='./custom-shapes')return custom;
  if(name==='./gradient-spec')return gradient;
  if(name==='./GradientEditor')return {GradientEditor:'gradient-editor'};
+ if(name==='./AppearancePaint')return {TextPaint:'text-paint'};
+ if(name==='./FreeMigration')return {FreeMigration:'free-migration'};
  if(name==='./CustomShape')return {CustomShape:'custom-shape'};
  if(name==='./MetricIndicator')return {MetricIndicator:'metric-indicator'};
  if(name==='./CompactControls')return {};
@@ -37,8 +39,18 @@ const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  throw Error(name);
 });
 const initial=JSON.parse(readFileSync('assets/modular/two-rows.json'));
+// This mock tests the editor after the real measured migration (covered by
+// free_only_migration.test.cjs). Keep the original legacy document for model tests.
+const editorInitial=model.splitLegacyTdp(initial);
+function makeFree(n){
+ if(n.kind==='group'){
+  n.free=true;
+  n.children.forEach((c,i)=>{c.freeX=n.axis==='row'?i*80:0;c.freeY=n.axis==='column'?i*40:0;makeFree(c)});
+ }else if(model.isGraph(n.token)&&n.width===0)n.width=180;
+}
+makeFree(editorInitial.root);assert.equal(free.needsFreeMigration(editorInitial),false);
 function walk(v){if(!v||typeof v!=='object')return [];if(Array.isArray(v))return v.flatMap(walk);if(typeof v.type==='function')return walk(v.type(v.props));return[v,...walk(v.props.children)]}
-function renderTree(topSafeInset=0){cursor=0;return Builder({initial,settings:{rounding:10,opacity:80,graph_style:'line',...styleSettings},onSaveStyle:saveStyleHandler,onApply:(d,a,slot)=>{applied=d;appliedAppearance=a;appliedSlot=slot},closeModal:()=>closed=true,topSafeInset})}
+function renderTree(topSafeInset=0){cursor=0;return Builder({initial:editorInitial,settings:{rounding:10,opacity:80,graph_style:'line',...styleSettings},onSaveStyle:saveStyleHandler,onApply:(d,a,slot)=>{applied=d;appliedAppearance=a;appliedSlot=slot},closeModal:()=>closed=true,topSafeInset})}
 function render(){return walk(renderTree())}
 const text=v=>Array.isArray(v)?v.map(text).join(''):v&&typeof v==='object'?text(v.props?.children):String(v??'');
 const control=(type,label)=>{const found=render().find(n=>n.type===type&&(n.props.label===label||text(n.props.children)===label));assert(found,`${type}: ${label}`);return found.props};
@@ -132,9 +144,9 @@ function checkNavigation(orientation){
  assert.equal(treeButton.scopes.at(-2).props.className,'claw-builder-tree');
 }
 checkNavigation('horizontal');
-const horizontalDraft=state[1];
-state[1]=model.validate(JSON.parse(readFileSync('assets/modular/vertical.json')));
-checkNavigation('vertical');state[1]=horizontalDraft;
+const horizontalBounds=state[9];
+state[9]={width:100,height:300};
+checkNavigation('vertical');state[9]=horizontalBounds;
 const rootButton=navClass('claw-builder-tree-select').node;
 assert(walk(rootButton).some(n=>n.type==='strong'&&text(n.props.children)===initial.root.name),'root group name is bold');
 console.log('PASS editor navigation hierarchy: horizontal/vertical templates, left/right sibling panels and control rows; mock structure only.');
@@ -163,26 +175,16 @@ assert.equal(appliedAppearance,undefined);
 control('DialogButton','Undo').onClick();
 assert.equal(render().find(n=>n.type==='preview').props.settings.graph_style,'line');
 section('Selected element');
-control('DialogButton','Place graph below · left').onClick();
-assert.equal(draft().root.axis,'column');
-assert.equal(draft().root.children[0].axis,'row');
-assert.equal(draft().root.children.at(-1).id,graph.id);
-assert.equal(draft().root.children.at(-1).selfAlign,'start');
-assert.equal(model.flatten(draft().root).filter(n=>n.id===graph.id).length,1);
-assert(model.isHorizontalLayout(draft()));
-assert(render().some(n=>n.props?.['data-orientation']==='horizontal'),'horizontal preview stays wide after placement');
-render().find(n=>n.type==='preview').props.onSelect(graph.id);
+assert(!render().some(n=>n.type==='DialogButton'&&text(n.props.children)==='Place graph below · left'));
+const g0=model.find(draft().root,graph.id);
+const yBefore=g0.freeY;control('slider','Element Y (px)').onChange(-18);
+assert.equal(model.find(draft().root,graph.id).freeY,-18);
+control('DialogButton','Undo').onClick();assert.equal(model.find(draft().root,graph.id).freeY,yBefore);
 section('Appearance');
-const fitGraph=control('ToggleField','Match readings width');assert.equal(fitGraph.checked,true,'placing graph below enables content matching');fitGraph.onChange(false);
-assert.equal(model.find(draft().root,graph.id).width,180,'manual graph width remains editable');control('ToggleField','Match readings width').onChange(true);
-assert.equal(model.find(draft().root,graph.id).width,0,'auto graph width is represented explicitly in the layout');
-assert.equal(model.validate(draft()).root.children.at(-1).width,0,'auto width survives layout validation');
-control('DialogButton','Undo').onClick();
-assert.equal(model.find(draft().root,graph.id).width,180,'Undo restores the manual width setting');
-control('DialogButton','Undo').onClick();
-assert.equal(model.find(draft().root,graph.id).width,0,'Undo restores the placed graph fit mode');
-control('DialogButton','Undo').onClick();
-assert.equal(draft().root.axis,initial.root.axis);
+assert(!render().some(n=>n.props.label==='Match readings width'));
+const wBefore=model.find(draft().root,graph.id).width;
+control('slider','Graph width').onChange(250);assert.equal(model.find(draft().root,graph.id).width,250);
+control('DialogButton','Undo').onClick();assert.equal(model.find(draft().root,graph.id).width,wBefore);
 assert.equal(model.parent(draft().root,graph.id).id,model.parent(initial.root,graph.id).id);
 const firstGroup=initial.root.children.find(n=>n.kind==='group');
 assert(firstGroup);
@@ -203,14 +205,13 @@ assert(render().some(n=>n.props?.className==='claw-builder-tree-select'&&text(n.
 render().find(n=>n.props?.className==='claw-builder-tree-select'&&text(n.props.children).includes(initial.root.name)).props.onClick();
 render().find(n=>n.props?.className==='claw-builder-tree-select'&&text(n.props.children).includes(initial.root.name)).props.onClick();
 render().find(n=>n.props?.className==='claw-builder-tree-select'&&text(n.props.children).includes(firstGroup.name)).props.onClick();
-control('DropdownItem','Element vertical alignment').onChange({data:'end'});
-assert.equal(draft().root.children[0].selfAlign,'end');
+assert(!render().some(n=>n.props.label==='Element vertical alignment'));
+control('slider','Element X (px)').onChange(-31);
+assert.equal(model.find(draft().root,firstGroup.id).freeX,-31);
+control('DialogButton','Undo').onClick();
 render().find(n=>n.props?.className==='claw-builder-tree-select'&&text(n.props.children).includes(initial.root.name)).props.onClick();
-assert(render().some(n=>n.props?.['data-orientation']==='horizontal'));
-control('DropdownItem','Direction').onChange({data:'column'});
-assert(render().some(n=>n.props?.['data-orientation']==='vertical'));
+assert(!render().some(n=>n.props.label==='Direction'));
 assert(render().some(n=>n.props?.className==='claw-builder-stage'));
-control('DropdownItem','Direction').onChange({data:'row'});
 section('Appearance');
 assert(render().some(n=>n.props?.className==='claw-builder-stage'),'preview remains mounted while editing');
 control('slider','Corner radius').onChange(14);
@@ -223,15 +224,12 @@ units.onChange(true);
 assert.equal(render().find(n=>n.type==='preview').props.settings.unit_superscript,true);
 control('DialogButton','Undo').onClick();assert.equal(render().find(n=>n.type==='preview').props.settings.unit_superscript,false);
 control('DialogButton','Redo').onClick();assert.equal(render().find(n=>n.type==='preview').props.settings.unit_superscript,true);
-section('Group spacing');
-control('slider','Horizontal spacing between groups (px)').onChange(23);assert.equal(draft().root.gap,23);assert.equal(applied,undefined);assert.notEqual(initial.root.gap,23);
-control('DialogButton','Undo').onClick();assert.equal(draft().root.gap,initial.root.gap);
-control('DialogButton','Redo').onClick();assert.equal(draft().root.gap,23);
+assert(!render().some(n=>n.type==='DialogButton'&&text(n.props.children).includes('Group spacing')));
 control('DialogButton','+ Group').onClick();let newGroup=draft().root.children.at(-1);assert.equal(newGroup.name,'New group');
 assert(render().some(n=>n.props?.className==='claw-builder-stage'),'preview remains mounted after adding');
 assert(control('DialogButton','+ Reading'),'element list remains available while editing');control('DialogButton','+ Reading').onClick();assert.equal(model.find(draft().root,newGroup.id).children.length,1);
 control('DropdownItem','Move to group').onChange({data:initial.root.id});assert.equal(model.find(draft().root,newGroup.id).children.length,0);
-control('DialogButton','Move earlier').onClick();assert.equal(draft().root.children.at(-1).id,newGroup.id);
+control('DialogButton','Send backward').onClick();assert.equal(draft().root.children.at(-1).id,newGroup.id);
 control('DialogButton','Delete element').onClick();assert.equal(model.flatten(draft().root).length,model.flatten(model.splitLegacyTdp(initial).root).length+1);
 render().find(n=>n.type==='preview').props.onSelect(newGroup.id);
 control('DropdownItem','Reading').onChange({data:'separator'});
@@ -254,43 +252,33 @@ assert.equal(picker.props.strOKButtonText,'Apply layout');
 picker.props.onCancel();assert.equal(closed,false,'Keep editing must not exit');
 control('DialogButton','Cancel').onClick();picker.props.children.props.onClick();
 await new Promise(setImmediate);assert(closed,'Discard changes explicitly closes a dirty editor');
-closed=false;control('DialogButton','Apply layout').onClick();assert.equal(closed,false);assert.equal(applied.root.gap,23);assert.equal(applied.root.children.at(-1).name,'New group');
+closed=false;control('DialogButton','Apply layout').onClick();assert.equal(closed,false);assert.equal(applied.root.gap,initial.root.gap);assert.equal(applied.root.children.at(-1).name,'New group');
 assert.equal(appliedAppearance.rounding,14);assert.equal(appliedAppearance.opacity,52);
 assert.equal(appliedAppearance.unit_superscript,true);
 assert.throws(()=>model.validate({...initial,x:NaN}));
 console.log('PASS builder: draft isolation, undo/redo, add, move, reorder, delete, cycle protection, cancel and apply. Mock UI only.');
 
-// CPU/GPU separation edits the containing row/column, preserving internal gaps.
+// Free Layout moves the selected group on either axis and never exposes
+// obsolete flow controls. Legacy gap validation is still tested below.
 state.length=0;
 const cpu=model.flatten(initial.root).find(n=>n.name==='CPU');
 const container=model.parent(initial.root,cpu.id);
-render().find(n=>n.type==='preview').props.onSelect(cpu.id);section('Group spacing');
-control('slider',`Horizontal spacing · ${container.name} (px)`).onChange(31);
-assert.equal(model.find(draft().root,container.id).gap,31);
-assert.equal(model.find(draft().root,cpu.id).gap,cpu.gap);
-control('DialogButton','Undo').onClick();assert.equal(model.find(draft().root,container.id).gap,container.gap);
-control('DialogButton','Redo').onClick();assert.equal(model.find(draft().root,container.id).gap,31);
-render().find(n=>n.type==='preview').props.onSelect(container.id);
-control('DropdownItem','Direction').onChange({data:'column'});
-render().find(n=>n.type==='preview').props.onSelect(cpu.id);section('Group spacing');
-assert(!render().some(n=>n.type==='slider'&&n.props.label===`Horizontal spacing · ${container.name} (px)`));
-control('slider',`Vertical spacing · ${container.name} (px)`).onChange(27);
-assert.equal(model.find(draft().root,container.id).gap,27);
-assert.equal(model.find(draft().root,cpu.id).gap,cpu.gap);
-control('slider','Horizontal spacing inside group (px)').onChange(11);
-assert.equal(model.find(draft().root,cpu.id).gap,11);
-assert.equal(model.find(draft().root,container.id).gap,27);
-control('DialogButton','Apply layout').onClick();assert.equal(model.parent(applied.root,cpu.id).gap,27);
-// Editing CPU also exposes its grandparent column and outer FPS/readings row.
-const ancestors=model.spacingAncestors(draft().root,cpu.id);
-assert(ancestors.some(n=>n.axis==='row')&&ancestors.some(n=>n.axis==='column'));
-for(const ancestor of ancestors){
- const label=`${ancestor.axis==='row'?'Horizontal':'Vertical'} spacing · ${ancestor.name} (px)`;
- const field=control('slider',label);assert.equal(field.min,0);assert.equal(field.max,240);assert.equal(field.step,1);
- field.onChange(240);assert.equal(model.find(draft().root,ancestor.id).gap,240);
- field.onChange(0);assert.equal(model.find(draft().root,ancestor.id).gap,0);
- assert.equal(model.find(draft().root,cpu.id).gap,11,'outer gaps do not change reading spacing');
+render().find(n=>n.type==='preview').props.onSelect(cpu.id);
+const old=model.find(draft().root,cpu.id);const beforeX=old.freeX,beforeY=old.freeY;
+for(const axis of ['X','Y']){
+ const field=control('slider','Element '+axis+' (px)');assert.equal(field.min,-2000);assert.equal(field.max,2000);
+ field.onChange(axis==='X'?-31:27);
 }
+assert.equal(model.find(draft().root,cpu.id).freeX,-31);
+assert.equal(model.find(draft().root,cpu.id).freeY,27);
+assert.equal(model.find(draft().root,container.id).gap,container.gap);
+control('DialogButton','Undo').onClick();assert.equal(model.find(draft().root,cpu.id).freeY,beforeY);
+control('DialogButton','Undo').onClick();assert.equal(model.find(draft().root,cpu.id).freeX,beforeX);
+control('DialogButton','Redo').onClick();control('DialogButton','Redo').onClick();
+control('DialogButton','Apply layout').onClick();
+assert.equal(model.find(applied.root,cpu.id).freeX,-31);
+assert.equal(model.find(applied.root,cpu.id).freeY,27);
+assert(!render().some(n=>n.props.label==='Direction'||n.props.label==='Element vertical alignment'));
 section('Appearance');
 assert(!render().some(n=>n.type==='slider'&&n.props.label==='Group padding'));
 assert(model.flatten(draft().root).filter(n=>n.kind==='group').every(n=>n.padding===0));
@@ -300,7 +288,7 @@ assert.equal(padded.root.padding,67,'legacy migration does not mutate imported d
 assert.equal(model.group('Padded',[],{padding:50}).padding,0,'new groups have no padding');
 assert.throws(()=>model.validate({...initial,root:{...initial.root,gap:241}}));
 control('DialogButton','Apply layout').onClick();assert(model.flatten(applied.root).filter(n=>n.kind==='group').every(n=>n.padding===0));
-console.log('PASS group spacing: all row/column ancestors, independent internal gaps, 0–240 px, zero default insets, undo/redo and Apply.');
+console.log('PASS free group X/Y: signed coordinates, unchanged legacy gaps, no flow controls, zero default insets, undo/redo and Apply.');
 
 state.length=0;section('Position on screen');
 const anchorOptions=control('DropdownItem','Anchor').rgOptions;

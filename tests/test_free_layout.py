@@ -27,6 +27,20 @@ class FreeLayoutTests(unittest.TestCase):
         d=copy.deepcopy(self.layout);d['root']['free']='yes'
         with self.assertRaises(ValueError):claw_modular.validate_layout(d)
 
+    def test_legacy_background_flag_and_native_fallback(self):
+        d=copy.deepcopy(self.layout)
+        d['root']['free']=True
+        d['root']['background']='#112233'
+        d['legacyRootBackground']=True
+        parsed=claw_modular.validate_layout(d)
+        self.assertTrue(parsed['legacyRootBackground'])
+        self.assertEqual(main.normalize({'modular_layout':parsed})['modular_layout'],parsed)
+        self.assertEqual(claw_modular.load_layout(json.dumps(parsed)),parsed)
+        self.assertEqual(parsed['root']['background'],'#112233')
+        self.assertIn('112233',claw_modular.encode_native(parsed))
+        for bad in (1, 'yes', [], None):
+            with self.assertRaises(ValueError):claw_modular.validate_layout({**d,'legacyRootBackground':bad})
+
     def test_precision_scale_transport(self):
         d=copy.deepcopy(self.layout)
         d['root']['free']=True
@@ -66,3 +80,22 @@ class FreeLayoutTests(unittest.TestCase):
             self.assertTrue(claw_modular.encode_native(validated).startswith('CLAW_MODULAR_V14\n'))
         for bad in ({'autoScale':1},{'referenceWidth':1280},{'referenceHeight':800},{'referenceWidth':1280.1,'referenceHeight':800},{'referenceWidth':319,'referenceHeight':800}):
             with self.assertRaises(ValueError):claw_modular.validate_layout({**old,**bad})
+
+    def test_legacy_root_paint_is_persisted_without_native_geometry_change(self):
+        from experiments.modular import schema
+        base=copy.deepcopy(self.layout)
+        base['root'].update(free=True, background='#223344', opacity=63)
+        for i, child in enumerate(base['root']['children']):
+            child.update(freeX=i*40.25, freeY=-2.5)
+        doc={**base,'legacyRootBackground':True}
+        valid=claw_modular.validate_layout(doc)
+        self.assertEqual(valid,schema.validate_layout(doc))
+        self.assertTrue(valid['legacyRootBackground'])
+        self.assertEqual(main.normalize({'modular_layout':valid})['modular_layout'],valid)
+        self.assertEqual(claw_modular.load_layout(json.dumps(valid)),valid)
+        self.assertEqual(claw_modular.encode_native(base),claw_modular.encode_native(valid))
+        self.assertNotIn('legacyRootBackground',claw_modular.validate_layout({**doc,'legacyRootBackground':False}))
+        for invalid in (1, 'true', [], None):
+            for validate in (claw_modular.validate_layout,schema.validate_layout):
+                with self.assertRaises(ValueError):
+                    validate({**doc,'legacyRootBackground':invalid})

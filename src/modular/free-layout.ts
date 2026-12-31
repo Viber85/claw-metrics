@@ -33,26 +33,73 @@ export function enableFree(l:Layout,id:string,boxes:Record<string,Box>):Layout{
  if(n.id===next.root.id){next.anchor='top-left';next.y=Math.max(0,next.y)}
  return next;
 }
-/** Convert the visible group's measured geometry, not approximate row sizes.
- * Hidden groups are left unchanged until explicitly edited. An existing
- * structured style is never automatically overwritten by this draft operation.
- */
-export function convertMeasuredFree(l:Layout,boxes:Record<string,Box>,includeRoot:boolean):Layout{
- let next=l;
- const groups=flatten(l.root).filter(n=>n.kind==='group'&&!n.free&&(includeRoot||n.id!==l.root.id));
- for(const original of groups){
-  if(original.children.length>0&&(!boxes[original.id]||original.children.some(c=>c.visible&&!boxes[c.id])))continue;
-  const before=next;next=enableFree(next,original.id,boxes);
-  if(original.id===l.root.id){next={...next,anchor:before.anchor,x:before.x,y:before.y}}
-  const node=find(next.root,original.id)!;
-  // A graph fitted to a structured group's reading width must retain the
-  // measured width when separated from that flow.
-  for(const child of node.children){
-   if(child.kind==='metric'&&isGraph(child.token)&&child.width===0&&boxes[child.id]){
-    const left=child.paddingLeft??child.paddingX??0,right=child.paddingRight??child.paddingX??0;
-    child.width=Math.min(1000,Math.max(1,Math.round(boxes[child.id].width-left-right)));
-   }
+// A legacy mixed or structured document may be loaded, but every editable
+// group must have explicit child positions and every graph a fixed width.
+export function needsFreeMigration(l:Layout):boolean{
+ return flatten(l.root).some(n=>n.kind==='group'?!n.free:isGraph(n.token)&&n.width===0);
+}
+export function measurableLegacy(l:Layout,allVisible=false):Layout{
+ const out=structuredClone(l);out.anchor='top-left';out.x=0;out.y=0;
+ if(allVisible)for(const n of flatten(out.root))n.visible=true;
+ return out;
+}
+/** Capture each visible group from the actual original flow. Hidden nodes
+ * use a separately measured all-visible copy so they never displace visible
+ * siblings or lose their future editable geometry. Keep every appearance
+ * property and object ID; migration is a single detached draft operation. */
+export function convertMeasuredFree(l:Layout,boxes:Record<string,Box>,includeRoot:boolean,hiddenBoxes:Record<string,Box>={}):Layout{
+ const next=structuredClone(l);let changed=false;
+ // The measured browser coordinates are quantized only once, to the nearest
+ // editable physical pixel. Existing already-free coordinates remain intact.
+ const pos=bounded;
+ const visibleBox=(id:string)=>boxes[id]??hiddenBoxes[id];
+ const visit=(original:Node,node:Node)=>{
+  if(original.kind!=='group')return;
+  if(!original.free&&(includeRoot||original.id!==l.root.id)){
+   const host=visibleBox(original.id);
+   if(original.children.length&&(!host||original.children.some(c=>!visibleBox(c.id))))return;
+   const pad=insets(l,original);
+   node.children.forEach(c=>{
+    const real=boxes[c.id]&&boxes[original.id];
+    const b=real?boxes[c.id]:hiddenBoxes[c.id],p=real?boxes[original.id]:hiddenBoxes[original.id];
+    if(b&&p){c.freeX=pos(b.x-p.x-pad.left);c.freeY=pos(b.y-p.y-pad.top)}
+   });
+   node.free=true;changed=true;
   }
+  for(let i=0;i<original.children.length;i++){
+   const child=original.children[i],item=node.children[i];
+   if(node.free&&child.kind==='metric'&&isGraph(child.token)&&child.width===0){
+    // In a previously free group width zero already draws as 180; in a
+    // structured column, preserve the actual fitted graph content width.
+    const b=visibleBox(child.id);
+    if(b){
+     const left=child.paddingLeft??child.paddingX??0,right=child.paddingRight??child.paddingX??0;
+     item.width=Math.min(1000,Math.max(1,Math.round(b.width-left-right)));changed=true;
+    }
+   }
+   visit(child,item);
+  }
+ };
+ visit(l.root,next.root);
+ // An incomplete measurement must never leave a partially converted draft.
+ if(includeRoot&&needsFreeMigration(next))return l;
+ return changed?next:l;
+}
+/** Preserve old root fill/outline exactly in Advanced while supplying a
+ * solid fallback for the Native reader. Global legacy gradient settings
+ * remain in the saved appearance; changing the root fill clears the flag. */
+export function preserveLegacyRootPaint(original:Layout,next:Layout,s:any,transparentNew=false):Layout{
+ if(original.root.free||!next.root.free||transparentNew)return next;
+ const root=next.root,b=s.background;
+ if(!b)return next;
+ if(!root.background&&!root.backgroundGradient){
+  const color=/^[0-9a-f]{6}$/i.test(b.color)?'#'+b.color:'#161820';
+  root.background=color;root.opacity=s.opacity??80;
+  if(b.mode!=='solid')next.legacyRootBackground=true;
+ }
+ if(!root.outline&&b.outline_enabled){
+  root.outline=true;root.outlineColor=/^[0-9a-f]{6}$/i.test(b.outline_color)?'#'+b.outline_color:'#8FB8D9';
+  root.outlineWidth=b.outline_width;root.outlineOpacity=b.outline_opacity;
  }
  return next;
 }
@@ -79,10 +126,10 @@ export function snapFree(raw:Box,peers:Box[],threshold=6){
  const y=snap(raw.y,raw.height,[0,...peers.flatMap(b=>[b.y,b.y+b.height/2,b.y+b.height])]);
  return {x:x.pos,y:y.pos,guideX:x.guide,guideY:y.guide};
 }
-export function readFreeBoxes(element:HTMLElement|null,zoom:number):Record<string,Box>{
+export function readFreeBoxes(element:HTMLElement|null,zoom:number,includeZero=false):Record<string,Box>{
  const boxes:Record<string,Box>={};if(!element||zoom<=0)return boxes;
  for(const n of element.querySelectorAll<HTMLElement>('.hud-node[data-node-id]')){
-   const b=n.getBoundingClientRect();if(b.width||b.height)boxes[n.dataset.nodeId!]={x:b.left/zoom,y:b.top/zoom,width:b.width/zoom,height:b.height/zoom};
+   const b=n.getBoundingClientRect();if(includeZero||b.width||b.height)boxes[n.dataset.nodeId!]={x:b.left/zoom,y:b.top/zoom,width:b.width/zoom,height:b.height/zoom};
  }
  return boxes;
 }

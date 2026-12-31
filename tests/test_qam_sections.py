@@ -22,24 +22,20 @@ SOURCE = "\n".join(
 
 
 class GroupedQamTests(unittest.TestCase):
-    def test_vertical_orientation_control_and_safe_preview_limits(self):
+    def test_legacy_orientation_saved_but_not_exposed_in_qam(self):
         self.assertIn('export type HudOrientation = "horizontal" | "vertical"', SOURCE)
         self.assertIn('hud_orientation: HudOrientation', SOURCE)
         self.assertIn('hud_orientation:"horizontal"', SOURCE)
-        self.assertIn('label="Legacy orientation"', SOURCE)
-        self.assertIn('id:"vertical",label:"Vertical"', SOURCE)
-        self.assertIn('aria-pressed={settings.hud_orientation===choice.id}', SOURCE)
-        self.assertIn('onClick={()=>update({hud_orientation:choice.id})}', SOURCE)
-        self.assertIn('settings.hud_orientation==="vertical"', SOURCE)
-        self.assertIn('hud_orientation:defaults.hud_orientation', SOURCE)
-        self.assertIn('Vertical preview', SOURCE)
-        self.assertIn('FPS header expands',SOURCE)
-        self.assertIn('Automatic vertical width', SOURCE)
-        self.assertIn('Vertical HUD width (px)', SOURCE)
-        self.assertIn('vertical_width:defaults.vertical_width', SOURCE)
-        self.assertIn('settings.vertical_width===0', SOURCE)
-        self.assertIn('native Claw Stacked layout', SOURCE)
-        self.assertIn('FPS scaling and graph styles are available', SOURCE)
+        layout=(SRC/'pages/LayoutCard.tsx').read_text()
+        for label in ('Legacy orientation','Vertical preview','Automatic vertical width',
+                      'Vertical HUD width (px)','Vertical group spacing (px)'):
+            self.assertNotIn(label,layout)
+        builder=(SRC/'modular/Builder.tsx').read_text()
+        studio=(SRC/'modular/Studio.tsx').read_text()
+        for label in ('Switch to Structured Layout','Switch to Free Layout','Place graph below','Match readings width'):
+            self.assertNotIn(label,builder+studio)
+        self.assertIn('needsFreeMigration(layout)',builder)
+        self.assertIn('Snap / smart guides',studio)
 
     def test_six_independent_card_modules_keep_one_shared_controller(self):
         entry = (SRC / "index.tsx").read_text()
@@ -66,7 +62,7 @@ class GroupedQamTests(unittest.TestCase):
 
     def test_quick_access_and_fullscreen_sections(self):
         studio=(SRC/'modular/Studio.tsx').read_text()
-        for title in ('Elements','Edit','Overlay','Size & position','Style','Data','Typography','Appearance','Position','Preview','My overlays','Fit to view','Restore default colors','Switch to Free Layout','Add element'):
+        for title in ('Elements','Edit','Overlay','Size & position','Style','Data','Typography','Appearance','Position','Preview','My overlays','Fit to view','Restore default colors','Snap / smart guides','Add element'):
             self.assertIn(title,studio)
         self.assertIn('onSecondaryButton',studio)
         self.assertIn('GamepadButton.BUMPER_LEFT',studio)
@@ -81,10 +77,9 @@ class GroupedQamTests(unittest.TestCase):
         for option in (
             "Copy launch command", "Copy extended Vulkan command",
             "Copy stock launch command", "Backup launch commands",
-            "Within-group gap", "Frametime graph width",
             "Restore default colors", "OpaqueColorPicker",
             "SemiBold", "font_weight", "MangoHud",
-            "Reset layout to defaults", "Battery", "TDP limit (read-only)",
+            "Reset X / Y offsets", "Battery", "TDP limit (read-only)",
         ):
             self.assertIn(option, SOURCE, option)
         self.assertNotIn("ColorPickerModal", SOURCE)
@@ -107,7 +102,6 @@ class GroupedQamTests(unittest.TestCase):
         # Exactly the same behavior as Metrics and Appearance Editor:
         # one active subcard at a time, second press collapses to null.
         for id, prefix, options in (
-            ("LayoutPanel", "Layout", ("size","spacing","frametime")),
             ("AdvancedPanel", "Advanced", ("updates","diagnostics","backup")),
         ):
             self.assertIn(f"last{id}: {id} | null", controller)
@@ -159,7 +153,7 @@ class GroupedQamTests(unittest.TestCase):
         for name in ("custom_labels", "RenameMetricModal", "styleLayoutFrom",
                      "independentColors", "styleModified", "loaded-style-status",
                      "active_style", "Values", "DRAW", "Clock",
-                     "Reset layout to defaults", "groupIcons"):
+                     "Reset X / Y offsets", "groupIcons"):
             self.assertIn(name, SOURCE, name)
         self.assertIn("token_weights: {}", SOURCE)
         self.assertIn("token_colors: {}", SOURCE)
@@ -275,9 +269,8 @@ class GroupedQamTests(unittest.TestCase):
                       "draw->AddPolyline(trend,samples",
                       "draw->PushClipRect"):
             self.assertIn(token,patch)
-        self.assertIn('items={graphStyleChoices} columns={2}',layout)
-        self.assertIn('update({graph_style:choice.id})',layout)
-        self.assertIn('update({vertical_graph_style:choice.id})',layout)
+        self.assertNotIn('items={graphStyleChoices} columns={2}',layout)
+        self.assertIn("select('Graph style'",(SRC/'modular/Builder.tsx').read_text())
 
     def test_smooth_curve_and_dual_layer_have_independent_native_renderers(self):
         root=pathlib.Path(__file__).resolve().parents[1]
@@ -293,8 +286,8 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('id:"smooth",label:"Smooth Curve"',SOURCE)
         self.assertIn('id:"dual_layer",label:"Dual Layer"',SOURCE)
         self.assertIn('kind === "smooth" || kind === "dual_layer"',SOURCE)
-        self.assertIn("vertical_graph_style:choice.id",layout)
-        self.assertIn("max={120}",layout)
+        self.assertNotIn("vertical_graph_style:choice.id",layout)
+        self.assertIn("slider('Graph height'",(SRC/'modular/Builder.tsx').read_text())
 
     def test_vertical_category_gap_is_native_and_saved(self):
         root=pathlib.Path(__file__).resolve().parents[1]
@@ -306,9 +299,8 @@ class GroupedQamTests(unittest.TestCase):
         for token in ("claw_vertical_category_gap","ImGuiStyleVar_CellPadding",
                       "ImGui::PushStyleVar","ImGui::PopStyleVar"):
             self.assertIn(token,source)
-        self.assertIn('Vertical group spacing (px)',layout)
-        self.assertIn('value={settings.vertical_category_gap}',layout)
-        self.assertIn('vertical_category_gap:defaults.vertical_category_gap',layout)
+        self.assertNotIn('Vertical group spacing (px)',layout)
+        self.assertIn('vertical_category_gap',SOURCE)
 
     def test_vertical_value_wrap_is_real_native_build_step(self):
         root = pathlib.Path(__file__).resolve().parents[1]
@@ -323,7 +315,7 @@ class GroupedQamTests(unittest.TestCase):
         for token in ("token==6", "token==11", "token==21", "token==7",
                       "token==12", "token==17", "token==19"):
             self.assertIn(token, wrapper)
-        self.assertIn("automatic value wrapping", SOURCE)
+        self.assertNotIn("automatic value wrapping", (SRC/"pages/LayoutCard.tsx").read_text())
 
     def test_vertical_graph_dimensions_and_native_fps_center(self):
         root = pathlib.Path(__file__).resolve().parents[1]
@@ -334,7 +326,8 @@ class GroupedQamTests(unittest.TestCase):
             self.assertIn(token,patch)
         for label in ("Metric value gap (px)","Automatic graph width",
                       "Vertical graph width (px)","Vertical graph height (px)"):
-            self.assertIn(label,layout)
+            self.assertNotIn(label,layout)
+        self.assertIn("slider('Graph width'",(SRC/"modular/Builder.tsx").read_text())
 
     def test_vertical_exec_rows_and_fps_scaling_have_native_patch(self):
         root = pathlib.Path(__file__).resolve().parents[1]
@@ -344,21 +337,15 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('ImGui::TableSetColumnIndex(1);', patch)
         self.assertIn('item.value.find("tdp.txt")', patch)
         self.assertIn('if (HUDElements.params->claw_vertical_stack &&', patch)
-        fps_slider = layout.split('value={settings.fps_scale}',1)[1].split('onChange={(value:number)=>updateSlider({fps_scale:value})}',1)[0]
-        self.assertIn('disabled={!ready || !info?.layout_spacing_supported}', fps_slider)
-        self.assertNotIn('settings.hud_orientation', fps_slider)
-        self.assertIn('value={settings.fps_scale} min={100} max={200}', layout)
+        self.assertNotIn('value={settings.fps_scale}', layout)
+        self.assertIn("slider('Element scale (%)'", (SRC/'modular/Builder.tsx').read_text())
 
     def test_fps_size_preview_and_center_pill(self):
-        for item in ('label="FPS value scale"',
-                     'value={settings.fps_scale} min={100} max={200} step={10}',
-                     'fontSize:Math.round(18*settings.fps_scale/100)',
-                     'label="HUD position"',
+        for item in ('label="HUD position"',
                      'hudPositions.filter((anchor)=>anchor.id.startsWith(edge)).map((anchor)',
                      'settings.hud_position===anchor.id',
                      'anchor.id.endsWith("center")',
-                     'value={settings.offset_x} min={-1920} max={1920} step={1}',
-                     'center_horizontal:defaults.center_horizontal'):
+                     'value={settings.offset_x} min={-1920} max={1920} step={1}'):
             self.assertIn(item, SOURCE, item)
 
     def test_six_hud_position_buttons_are_edge_aligned(self):
@@ -435,8 +422,10 @@ class GroupedQamTests(unittest.TestCase):
                        "ImGui::GetIO().DisplaySize"):
             self.assertIn(marker, native)
 
-    def test_frametime_styles_are_2x2_gamepad_buttons(self):
-        self.assertIn('label="Frametime graph style"', SOURCE)
+    def test_frametime_styles_are_available_in_free_editor(self):
+        builder=(SRC/'modular/Builder.tsx').read_text()
+        self.assertIn("select('Graph style'",builder)
+        self.assertIn('graphStyleChoices.map',builder)
         self.assertNotIn('rgOptions={graphStyleOptions}', SOURCE)
         self.assertIn('function GraphStyleIcon({kind}', SOURCE)
         self.assertIn('const graphStyleChoices:', SOURCE)
@@ -447,19 +436,12 @@ class GroupedQamTests(unittest.TestCase):
             self.assertIn(f'id:"{kind}",label:"{label}"', SOURCE)
         self.assertNotIn('choice.letter', SOURCE)
         self.assertNotIn('letter:"A"', SOURCE)
-        self.assertIn('aria-label={"Graph style: "+choice.label}', SOURCE)
-        self.assertIn('<GraphStyleIcon kind={choice.id}/>', SOURCE)
         self.assertIn('width={46} height={35}', SOURCE)
-        self.assertIn('minHeight:84', SOURCE)
-        self.assertIn('items={graphStyleChoices} columns={2}', SOURCE)
         self.assertIn('aria-pressed={selected}', SOURCE)
-        self.assertIn('update({graph_style:choice.id})', SOURCE)
-        self.assertIn('update({vertical_graph_style:choice.id})', SOURCE)
         self.assertIn('disabled={!ready || !info?.layout_spacing_supported}', SOURCE)
         self.assertIn('kind === "bars"', SOURCE)
         self.assertIn('kind === "dual" ? 2.8 : 2.3', SOURCE)
         self.assertIn('fillOpacity={kind === "area" ? 0.88 : 0.19}', SOURCE)
-        self.assertIn('graph_style:defaults.graph_style', SOURCE)
         
     def test_colors_subactions_support_controller_focus(self):
         self.assertIn('<Focusable flow-children="column" className="claw-preset-list">', SOURCE)
@@ -522,7 +504,7 @@ class GroupedQamTests(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parents[1]
         patch = (root / "experiments/enable_zero_vertical_padding.py").read_text()
         native_build = (root / ".github/workflows/layout-experiment.yml").read_text()
-        self.assertIn('label="Vertical padding (px)"', SOURCE)
+        self.assertIn('paddingSides.map', (SRC/'modular/Builder.tsx').read_text())
         self.assertIn('padding_y: 0,', SOURCE)
         self.assertNotIn('"Dodatni padding gore/dolje (px)"', SOURCE)
         self.assertIn('python3 ../experiments/enable_zero_vertical_padding.py src', native_build)
@@ -633,8 +615,8 @@ class GroupedQamTests(unittest.TestCase):
             self.assertIn(marker, patcher, marker)
         # No telemetry, TDP, DRAW or HUD layout settings changed.
         self.assertNotIn("main.py", patcher)
-        self.assertIn('label="Frametime graph style"', SOURCE)
-        self.assertIn('value={settings.fps_scale} min={100} max={200}', SOURCE)
+        self.assertIn("select('Graph style'", (SRC/'modular/Builder.tsx').read_text())
+        self.assertIn("slider('Element scale (%)'", (SRC/'modular/Builder.tsx').read_text())
 
     def test_rename_modal_uses_steam_native_gamepad_textfield(self):
         # Raw HTML inputs do not reliably invoke the virtual keyboard in SteamOS Game Mode.
@@ -714,7 +696,7 @@ class GroupedQamTests(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parents[1]
         component = (root / "src/components/LayoutSliderField.tsx").read_text()
         layout = (root / "src/pages/LayoutCard.tsx").read_text()
-        self.assertGreaterEqual(layout.count('<LayoutSliderField'), 17)
+        self.assertEqual(layout.count('<LayoutSliderField'), 4)
         self.assertEqual(layout.count('className="claw-layout-slider"'), layout.count('<LayoutSliderField'))
         self.assertNotIn('<SliderField', layout)
         self.assertIn('<SliderField {...props} label="" showValue={false} layout="below" childrenContainerWidth="max"/>', component)
@@ -727,8 +709,8 @@ class GroupedQamTests(unittest.TestCase):
         self.assertNotIn('overflow: hidden;', (root / 'src/components/LayoutSliderField.tsx').read_text())
         self.assertIn('width: 100% !important; max-width: 100% !important;', SOURCE)
         self.assertNotIn('width: min(330px, calc(100% - 18px))', SOURCE)
-        self.assertIn('<LayoutSliderField label="Frametime graph width (px)"', SOURCE)
-        self.assertIn('<LayoutSliderField label="Vertical padding (px)"', SOURCE)
+        self.assertIn('<LayoutSliderField label="X offset (px)"', SOURCE)
+        self.assertIn('<LayoutSliderField label="Y offset (px)"', SOURCE)
 
     def test_appearance_editor_token_rows_are_compact_and_accessible(self):
         self.assertIn('className="claw-token-card"', SOURCE)
@@ -765,8 +747,9 @@ class GroupedQamTests(unittest.TestCase):
 
     def test_ux_refresh_keeps_all_six_cards_controller_and_settings(self):
         self.assertIn('<AccordionCard id="layout" title="Position"', SOURCE)
+        layout=(SRC/'pages/LayoutCard.tsx').read_text()
         for title in ('Size & appearance','Spacing','Frametime graph'):
-            self.assertIn('<ControlGroup title="'+title+'"', SOURCE)
+            self.assertNotIn('<ControlGroup title="'+title+'"', layout)
         for title in ('Updates','Diagnostics','Backup launch commands'):
             self.assertIn('<ControlGroup title="'+title+'"', SOURCE)
         self.assertIn('row.includes(expanded)', SOURCE)
@@ -779,7 +762,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertNotIn('font_weight:weight,token_weights:{}', SOURCE)
         self.assertIn('HEX color (#RRGGBB)', (SRC / 'components/OpaqueColorPicker.tsx').read_text())
         self.assertIn('showTechnical?"Hide technical details":"Show technical details"', SOURCE)
-        self.assertIn('Enable Frametime', SOURCE)
+        self.assertIn('graph_style', SOURCE)
         # The previous confusing legacy testing guidance is gone.
         self.assertNotIn('FPS*', SOURCE)
         self.assertNotIn('testnu Vulkan', SOURCE)
@@ -792,7 +775,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn("copyLaunchCommand(true)", SOURCE)
         self.assertIn('copyLaunchCommand("short")', SOURCE)
         self.assertIn("short_launcher_ready", SOURCE)
-        self.assertIn("onChange={(value: number) => updateSlider(", SOURCE)
+        self.assertIn("onChange={(value:number)=>updateSlider({offset_x:value})}", SOURCE)
         self.assertIn('Check TDP sensor', SOURCE)
         self.assertIn('get_tdp_status', SOURCE)
 

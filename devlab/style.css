@@ -31,7 +31,3 @@
 .lab-token-row>span{flex:1 1 100px;font-size:12px}
 .lab-token-row>button{padding:4px 8px}
 @media(max-width:700px){.lab-panels{padding:10px;display:block}.lab-panel{margin-bottom:8px}.lab-grid{grid-template-columns:1fr}.lab-body{max-height:65vh}}
-.classic-preview{max-height:360px;overflow:auto;padding:12px;border-radius:8px;background:#10253a}
-.classic-preview-hud{display:flex;box-sizing:border-box;padding:5px;gap:8px;font-family:ClawPreviewBarlow,system-ui,sans-serif}
-.classic-preview-reading{display:flex;justify-content:space-between;gap:6px;white-space:nowrap}
-.classic-preview-divider{flex:none;align-self:center}

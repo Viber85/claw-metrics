@@ -1,3 +1,20 @@
+## v0.4.26 — Touch gradients, text outlines and Free Layout
+
+Gradient preview handles have larger touch hit areas, direct center, angle
+and scale editing, and an independent aspect handle for Radial and Diamond.
+Move, Rotate, Size/Sweep and Shape gestures work across the preview. Precise
+numeric controls remain available. Edit → Style adds advanced background
+gradients to groups, advanced text gradients for metric text, and true
+glyph outlines for metrics and custom text (color and width, independent of
+the element box outline). The Advanced renderer draws the artwork; existing
+Native solid-color fallbacks remain available. Group opacity, corner radius,
+skew and style copying work with gradients.
+
+Free Layout is the only editing mode. Previously saved structured layouts
+remain readable and are converted in the editable draft, preserving placement.
+Existing overlays are not destructively overwritten during install.
+Older updaters may show test.156.
+
 ## v0.4.25 — Advanced gradients, unified shapes and Color Picker
 
 Custom Shapes now expose **Corner radius** for rectangles, triangles and
@@ -1252,7 +1269,10 @@ Validation: backend/style migration and strict JSON tests, mocked Decky callback
 
 Claw Metrics original code is GPL-3.0-only; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). Third-party licenses remain unchanged.
 
-In the fullscreen editor, open **Layout → Switch to Free Layout**. Existing groups retain their relative starting positions. Drag groups or individual readings in a free group; nested groups can independently use Free Layout or Structured Layout. Switch Snap / smart guides on or off; use element X/Y fields or Y → D-pad (1 px) → Y to confirm / B to cancel. Layers follow sibling order, Backward / Forward. Move to group and Add group preserve the tree. Root free placement uses a top-left anchor on conversion; Position still controls the entire overlay. The free canvas is transparent by default, with existing per-group backgrounds retained; the global background returns in Structured Layout. An explicit root fill is supported. Existing layouts remain structured by default. Apply layout saves the native V8 document, and older layouts use the previous format when possible. Restart the game after updating.
+Free placement is now the only editing mode. Open the fullscreen editor to edit groups and individual readings directly; every group uses explicit X/Y positions. Imported or previously saved structured layouts are measured with their actual bundled fonts and converted to free positions in the editor draft, including hidden nested groups and fitted graph widths. The original saved layout stays intact until Apply or Save. Existing active legacy layouts still render through the compatibility reader. The overlay anchor and appearance are preserved during migration; blank overlays start transparent, and factory templates retain their authored background.
+
+Use **Overlay → Position** for the anchor and overlay offset, and switch **Snap / smart guides** on or off. Select an element and use **Edit → Size & position** for element X/Y, or drag its move handle. Y → D-pad moves by 1 px, then Y confirms / B cancels. Layers follow sibling order, Backward / Forward; Move to group and Add group preserve the tree. The **Align** tool distributes selected free elements without changing the layout mode. Apply saves the editable document; restart the game after updating when required.
+
 
 ### Individual metric typography
 In the Overlay editor, choose a text metric → Edit → Style → Font family. Each bundled family is displayed at 24px in its actual selected regular, italic or slant cut. Use global font restores the overlay default; Font style independently selects Normal, Italic/Slant or Use global style. Barlow has only the bundled normal cut. Local weight remains independent. Saved layouts, styles and both renderers preserve the choice.
