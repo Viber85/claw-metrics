@@ -66,6 +66,25 @@ class ExternalFrameGen(unittest.TestCase):
         ])
         self.assertEqual(self.read(OTHER), [])
 
+    def test_fixed_mako_factor_from_applied_not_capacity_or_requested(self):
+        self.process(libraries=('libmako-render.so',))
+        base={'frame_generation_enabled':True,'frame_generation_model':'mako-fg',
+              'adaptive':False,'partitioned_real_fps':0,'multiplier':3}
+        path=self.state(applied=base, applied_generated_capacity=4,
+                        requested={'multiplier':5})
+        self.assertEqual(self.read()[0]['estimate_multiplier'],3)
+        self.assertEqual(self.read()[0]['estimate_mode'],'fixed')
+        data=json.loads(path.read_text())
+        data['applied']['adaptive']=True
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.read()[0]['estimate_mode'],'adaptive')
+        self.assertNotIn('estimate_multiplier',self.read()[0])
+        data['applied']['adaptive']=False
+        data['applied']['partitioned_real_fps']=40
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.read()[0]['estimate_mode'],'partitioned')
+        self.assertNotIn('estimate_multiplier',self.read()[0])
+
     def test_inactive_mako_and_legacy_lsfg_layer(self):
         self.process(libraries=('libmako-render.so', 'liblsfg-vk.so'))
         self.state(active=False)

@@ -104,20 +104,23 @@ function sampleFrametimes(game=false,output=false){
  return Array.from({length:120},(_,i)=>baseline+scale*(Math.sin(i*.27)*2.1+Math.cos(i*.59)*1.2+(i%2===0?2.9:-2.9)+(i===102?14:0)+(game ? .6 : 0)));
 }
 function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle='line'}:{width:number;height:number;color:string;kind:string;live?:Record<string,number[]>;presentation:GraphPresentation;overlayStyle?:string}){
- const framegen=kind==='framegen';
- const style=presentation.style==='inherit'?(framegen?overlayStyle:kind):presentation.style;
- const series=framegen?[
+ const framegen=kind==='framegen',estimated=kind==='estimated_fg';
+ const style=presentation.style==='inherit'?(framegen||estimated?overlayStyle:kind):presentation.style;
+ const series=estimated?[
+   {key:'estimated_fg',color,values:live?.['graph.estimated_fg']??(live?[]:Array.from({length:120},(_,i)=>48+Math.sin(i*.18)*10+Math.cos(i*.47)*4))}
+ ]:framegen?[
    {key:'generated',color,values:live?.['graph.generated']??(live?[]:sampleFrametimes(true))}
  ]:[{key:'frame',color,values:live?.graph??(live?[]:sampleFrametimes())}];
  const frames=series.map(s=>({...s,...graphDisplay(s.values,presentation)}));
- const targetMs=1000/presentation.targetFps;
- const range=presentation.axis==='fixed'?presentation.maxMs:Math.max(16.67,...frames.flatMap(s=>s.raw),presentation.target?targetMs:0);
- const y=(ms:number)=>78-Math.min(range,Math.max(0,ms))*72/range;
+ const targetMs=estimated?presentation.targetFps:1000/presentation.targetFps;
+ const range=presentation.axis==='fixed'?(estimated?presentation.maxFps??120:presentation.maxMs):Math.max(estimated?30:16.67,...frames.flatMap(s=>s.raw),presentation.target?targetMs:0);
+ const y=(ms:number)=>78-Math.min(range,Math.max(0,ms))*(estimated?58:72)/range;
  const x=(i:number,n:number)=>n===1?150:i*300/Math.max(1,n-1);
- const label=live?(framegen?'Live generated-frame intervals':'Live frametime graph'):(framegen?'Simulated generated-frame intervals':'Simulated frametime graph');
- if(!frames.some(s=>s.raw.length))return <svg width={width} height={height} viewBox="0 0 300 80" aria-label="No frame data"><text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
- return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={label} data-graph-style={style} data-graph-range-ms={range} data-graph-history={presentation.history}>
-  {presentation.target&&targetMs<=range&&<line data-graph-target-ms={targetMs} x1={0} x2={300} y1={y(targetMs)} y2={y(targetMs)} stroke={color} strokeOpacity={.6} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke"><title>{presentation.targetFps} FPS · {targetMs.toFixed(2)} ms target</title></line>}
+ const label=estimated?(live?'Estimated generated FPS history':'Simulated estimated FG FPS history'):live?(framegen?'Live generated-frame intervals':'Live frametime graph'):(framegen?'Simulated generated-frame intervals':'Simulated frametime graph');
+ if(!frames.some(s=>s.raw.length))return <svg width={width} height={height} viewBox="0 0 300 80" aria-label={estimated?"No estimated FG FPS data":"No frame data"}>{estimated&&<text x="4" y="17" fill={color} fontSize="18">~ FG FPS</text>}<text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
+ return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={label} data-graph-style={style} data-graph-range-ms={estimated?undefined:range} data-graph-range-fps={estimated?range:undefined} data-graph-history={presentation.history}>
+  {estimated&&<text x="4" y="17" fill={color} fontSize="18">~ FG FPS</text>}
+  {presentation.target&&targetMs<=range&&<line data-graph-target-ms={estimated?undefined:targetMs} data-graph-target-fps={estimated?targetMs:undefined} x1={0} x2={300} y1={y(targetMs)} y2={y(targetMs)} stroke={color} strokeOpacity={.6} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke"><title>{estimated?presentation.targetFps+" generated FPS target":presentation.targetFps+" FPS · "+targetMs.toFixed(2)+" ms target"}</title></line>}
   {frames.map(s=>{
     if(!s.raw.length)return null;
     const points=s.values.map((v,i)=>[x(i,s.values.length),y(v)]);
@@ -138,13 +141,17 @@ function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle
       <polyline data-graph-line points={curve.map(p=>p.join(',')).join(' ')} fill="none" stroke={s.color} strokeWidth={presentation.thickness} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
       {points.length===1&&<circle cx={points[0][0]} cy={points[0][1]} r={1.2} fill={s.color}/>}
      </>}
-     {s.raw.map((value,i)=>value>range||s.peaks.includes(i)?<circle key={i} data-graph-raw-peak-ms={value} data-graph-overflow={value>range?'true':undefined} cx={x(i,s.raw.length)} cy={y(value)} r={1.25} fill={s.color}><title>{value.toFixed(2)} ms{value>range?' (above range)':''}</title></circle>:null)}
+     {s.raw.map((value,i)=>value>range||s.peaks.includes(i)?<circle key={i} data-graph-raw-peak-ms={estimated?undefined:value} data-graph-raw-peak-fps={estimated?value:undefined} data-graph-overflow={value>range?'true':undefined} cx={x(i,s.raw.length)} cy={y(value)} r={1.25} fill={s.color}><title>{value.toFixed(2)} {estimated?'estimated FPS':'ms'}{value>range?' (above range)':''}</title></circle>:null)}
     </g>;
   })}
  </svg>;
 }
 export function Graph({width,height,color,kind,live,presentation,overlayStyle='line'}:{width:number;height:number;color:string;kind:string;live?:Record<string,number[]>;presentation?:GraphPresentation;overlayStyle?:string}){
- if(presentation||kind==='framegen')return <ConfiguredGraph width={width} height={height} color={color} kind={kind} live={live} presentation={presentation??graphDefault('graph.framegen')} overlayStyle={overlayStyle}/>;
+ // The same element chooses measured frame intervals first; estimated
+ // rates are a different unit and are explicitly labeled, never synthesized
+ // from a multiplier when there is no live estimate history.
+ const estimatedOnly=kind==='framegen'&&!!live&&!live['graph.generated']?.some(n=>Number.isFinite(n)&&n>=0)&&!!live['graph.estimated_fg']?.length;
+ if(presentation||kind==='framegen')return <ConfiguredGraph width={width} height={height} color={color} kind={estimatedOnly?'estimated_fg':kind} live={live} presentation={presentation??graphDefault('graph.framegen')} overlayStyle={overlayStyle}/>;
  const normal=live?.graph??[];
  const range=Math.max(16.67,...normal);
  const plot=(samples:number[])=>samples.map((v,i)=>[i*300/Math.max(1,samples.length-1),78-v*72/range]);

@@ -49,3 +49,27 @@ Sources:
 - https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-render/src/runtime_status.cpp
 - https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-common/src/configuration/config.cpp
 - https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/RUNTIME-TRANSITIONS.md#context-records
+
+
+## v0.4.23: optional nominal estimates (Advanced)
+
+External providers need not be modified; no new DLL or renderer installation is
+required. MAKO's public runtime record has active state and applied
+`multiplier`, `adaptive`, `partitioned_real_fps`, but no externally exposed
+classified timestamps. Only a sole active Fixed MAKO profile with an applied
+integer factor is eligible. LSFG's explicitly selected configuration factor is
+nominal; legacy LSFG_PROCESS/LSFG_LEGACY and v2 LSFGVK_PROFILE/LSFGVK_ENV
+are recognized when unambiguous. For unknown profiles the user supplies a
+Fixed factor; a loaded layer cannot prove delivery. Opt-in is per game and
+provider, with manual source/output counter interpretation because Vulkan
+layer order is not reliable. Derived counts are marked ~, and estimated rate
+history is separate from exact generated-frame intervals. On ambiguity, source
+change, stale telemetry, missing count or internal classified samples, estimates
+are unavailable or real data takes priority. No multiplier-based frametimes.
+
+Sources:
+- https://github.com/eugeniosegala/MAKO/blob/45ce953900bf34aab588b996b9c43ec20eeb3799/engine/mako-render/src/runtime_status.cpp
+- https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/LAYER-CHAINING.md
+- https://github.com/PancakeTAS/lsfg-vk/blob/v1.0.0/src/config/config.cpp
+- https://lsfg-vk.dev/docs/configuration/environment-variables/
+- https://lsfg-vk.dev/docs/troubleshooting/performance-overlays/

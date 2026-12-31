@@ -1,3 +1,23 @@
+## v0.4.23 — External FG estimates and automatic graph
+
+**Generated Frames → Estimate external FG** (Advanced only, off by default)
+stores a per-game and provider choice of whether the ordinary FPS counter is
+measuring game or output FPS. In Fixed MAKO mode the applied nominal factor is
+read from live status. Standalone LSFG-VK uses an explicitly selected
+configuration/profile when identifiable, or the user's Fixed factor otherwise.
+Because a loaded LSFG layer is not proof of generation, enabling estimates
+asserts that the selected Fixed profile is running. Adaptive and Partitioned
+MAKO are not estimated. Derived FPS values have a visible `~` prefix; actual
+internal FSR classification always wins and sources are never summed.
+
+The existing **Frame Gen graph** automatically chooses measured generated-frame
+intervals when available; otherwise it shows labeled `~ FG FPS` estimate
+history from fresh measured-counter samples. No estimated frametimes are
+fabricated. Fixed range has separate Maximum (ms) and Estimated max (FPS)
+settings; the estimated history is samples, not individual frames. Native
+fallback retains only its measured telemetry. Original MAKO and LSFG binaries
+and game files remain unchanged. Older updaters may show test.153.
+
 ## v0.4.22 — Generated-only graph and external FG detection
 
 The Frame Gen graph now shows measured intervals between consecutive generated

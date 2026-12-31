@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { callable } from "@decky/api";
-import { ButtonItem, Field, PanelSectionRow, Router } from "@decky/ui";
+import { ButtonItem, DropdownItem, Field, PanelSectionRow, Router } from "@decky/ui";
 
 type CurrentGame = { appid: string; name: string };
-type ExternalSource = {provider: "mako" | "lsfg-vk"; label: string; status: "active" | "inactive" | "detected"};
+type EstimateBasis = "off" | "game" | "output";
+type EstimatePolicy = {basis: EstimateBasis; multiplier: number};
+type ExternalSource = {provider: "mako" | "lsfg-vk"; label: string; status: "active" | "inactive" | "detected"; estimate_mode?: "fixed" | "adaptive" | "partitioned" | "disabled"; estimate_multiplier?: number};
 type FrameGenResult = {
   state?: "ready" | "enabled" | "setup" | "update" | "unavailable" | "waiting" | "checking" | "unsupported" | "restore_only";
   appid?: string;
@@ -14,6 +16,7 @@ type FrameGenResult = {
   pending?: "enable" | "disable" | null;
   message?: string;
   external_sources?: ExternalSource[];
+  estimate_policy?: EstimatePolicy;
 };
 
 const reportGame = callable<[string | null, string], {ok: boolean}>("report_current_framegen_game");
@@ -21,6 +24,7 @@ const getResult = callable<[], FrameGenResult>("get_current_framegen_result");
 const checkGame = callable<[string | null, string], FrameGenResult>("check_current_framegen");
 const applyChange = callable<[boolean, string], FrameGenResult>("change_current_framegen");
 const cancelChange = callable<[], FrameGenResult>("cancel_current_framegen");
+const saveEstimate = callable<[string, EstimateBasis, number], FrameGenResult>("set_external_fg_estimate");
 
 export function currentGame(): CurrentGame | undefined {
   try {
@@ -191,6 +195,17 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
   const external = result?.external_sources ?? [];
   const possibleExternal = external.filter(source => source.status !== "inactive");
   const overlapping = possibleExternal.length > 1 || (possibleExternal.length > 0 && state === "enabled");
+  const estimate = result?.estimate_policy ?? {basis: "off" as EstimateBasis, multiplier: 2};
+  const source = possibleExternal.length === 1 ? possibleExternal[0] : undefined;
+  const knownFactor = source?.estimate_mode === "fixed" && (source.estimate_multiplier ?? 0) >= 2
+    ? source.estimate_multiplier : undefined;
+  const canEstimate = !!source && (source.provider === "mako"
+    ? source.status === "active" && knownFactor !== undefined
+    : source.estimate_mode !== "disabled");
+  const changeEstimate = (basis: EstimateBasis, multiplier: number) => {
+    if (result?.appid && currentGame()?.appid === result.appid)
+      void run(() => saveEstimate(result.appid!, basis, multiplier));
+  };
 
 
   return <>
@@ -212,6 +227,24 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
           : "Vulkan layer detected. Activation and separate generated FPS/graph measurements are unverified."}/>
     </PanelSectionRow>)}
     {overlapping && <PanelSectionRow><Field label="Multiple potential FG sources" description="More than one frame generation provider may be active. External frame counts are not merged with internal FSR; disable unused providers for clear measurements."/></PanelSectionRow>}
+    {external.length > 0 && <>
+      {canEstimate
+        ? <><PanelSectionRow><DropdownItem label="Estimate external FG" description="Advanced only. Select what the regular FPS counter measures. Derived FPS displays ~."
+            selectedOption={estimate.basis} rgOptions={[
+              {label:"Off",data:"off"},{label:"Counter = Game FPS",data:"game"},{label:"Counter = Output FPS",data:"output"}]}
+            disabled={busy || !ready} onChange={option=>changeEstimate(option.data as EstimateBasis,estimate.multiplier)}/></PanelSectionRow>
+          {estimate.basis !== "off" && <>
+            {knownFactor
+              ? <PanelSectionRow><Field label="Configured factor" description={knownFactor+"× · Nominal Fixed estimate; delivered frames may differ."}/></PanelSectionRow>
+              : <PanelSectionRow><DropdownItem label="Fixed FG multiplier" description="Choose the active LSFG profile factor. Loaded does not guarantee frame generation."
+                selectedOption={estimate.multiplier} rgOptions={[2,3,4,5,6,7,8].map(n=>({label:n+"×",data:n}))}
+                disabled={busy || !ready} onChange={option=>changeEstimate(estimate.basis,Number(option.data))}/></PanelSectionRow>}
+            <PanelSectionRow><Field label="Estimate only" description="Keep internal FSR FG off. Assumes fixed, active generation; skipped frames make estimates inaccurate. Generated frametimes remain unavailable."/></PanelSectionRow>
+          </>}
+        </>
+        : <PanelSectionRow><Field label="External FG estimates unavailable" description="Use a single active Fixed provider. Adaptive, Partitioned or unverified MAKO factors are not estimated."/></PanelSectionRow>}
+      {!canEstimate && estimate.basis !== "off" && <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>changeEstimate("off",estimate.multiplier)}>Turn off estimates</ButtonItem></PanelSectionRow>}
+    </>}
     {canEnable && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !launchOption}
       onClick={() => change(true)}>Enable generated frame metrics</ButtonItem></PanelSectionRow>}
     {canRestore && <PanelSectionRow><ButtonItem layout="below" disabled={busy}

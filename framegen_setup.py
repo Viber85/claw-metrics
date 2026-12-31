@@ -25,6 +25,7 @@ SUPPORTED_DLLS = {DLL, COMBINED}
 DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
 BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    'b82830125193401ed3a9a4b7eb746ed5bfbc125be165d61cff4a59f3fba418bc',
     '1eb61c2bec7d183906add79cd6ca0150d41af670019dc4eef4d25ab875c5575f',
     '1a6db744c15fc10ca0ece88da8f89948da848ff494e24ced8b7f1558d1dfd20f',
     'c6008bf23388711555a954a2a3e33088abe891977218123e474a375e770953cc',
@@ -459,12 +460,75 @@ def mako_contexts(home, process, ticks, env, now_ms):
                 # or failed record.
                 status = 'active' if active and applied['frame_generation_enabled'] and data['phase'] == 'active' else (
                     'inactive' if not active else 'detected')
+                # Only a steady Fixed applied policy has a nominal integer factor.
+                # Allocated capacity, adaptive maximum and partitioned caps are NOT
+                # current generation ratios. Never read a requested profile instead.
+                mode = None
+                factor = None
+                if type(applied.get('adaptive')) is bool and type(applied.get('partitioned_real_fps')) in (int,float):
+                    mode = ('adaptive' if applied['adaptive'] else
+                            'partitioned' if applied['partitioned_real_fps'] > 0 else
+                            'fixed' if applied['partitioned_real_fps'] == 0 else None)
+                    if mode == 'fixed' and type(applied.get('multiplier')) is int and 2 <= applied['multiplier'] <= 5:
+                        factor = applied['multiplier']
                 if process_ticks(process) == ticks and process.stat().st_uid == os.geteuid():
-                    yield label, status
+                    yield label, status, mode, factor
             except (OSError, TypeError, ValueError, UnicodeError, RuntimeError):
                 continue
     except OSError:
         return
+
+
+def lsfg_nominal_factor(home, env):
+    """Read only an explicit environment/profile selection (not actual delivery).
+
+    Legacy Decky writes LSFG_PROCESS and a named game entry; v2 supports
+    LSFGVK_PROFILE. Unnamed executable matching, ambiguous profiles and unknown
+    config versions require an explicit user factor instead.
+    """
+    if (b'LSFGVK_ENV' in env and b'LSFG_LEGACY' in env) or (env.get(b'LSFGVK_PROFILE') and env.get(b'LSFG_PROCESS')):
+        return None
+    for flag, multiplier in ((b'LSFGVK_ENV', b'LSFGVK_MULTIPLIER'),
+                             (b'LSFG_LEGACY', b'LSFG_MULTIPLIER')):
+        if flag in env:
+            raw = env.get(multiplier, b'2')
+            return int(raw) if re.fullmatch(rb'[1-8]', raw) else None
+    profiles = [(2, b'LSFGVK_PROFILE', b'LSFGVK_CONFIG', 'profile', 'name'),
+                (1, b'LSFG_PROCESS', b'LSFG_CONFIG', 'game', 'exe')]
+    for schema, selector, config_var, section, field in profiles:
+        name = env.get(selector)
+        if not name or len(name) > 160:
+            continue
+        try:
+            import tomllib
+            config = env.get(config_var)
+            if config:
+                path = Path(os.fsdecode(config))
+                if not path.is_absolute():
+                    return None
+            else:
+                xdg = env.get(b'XDG_CONFIG_HOME')
+                process_home = Path(os.fsdecode(env.get(b'HOME', os.fsencode(home))))
+                if not process_home.is_absolute():
+                    process_home = home
+                root = Path(os.fsdecode(xdg)) if xdg and Path(os.fsdecode(xdg)).is_absolute() else process_home / '.config'
+                if schema == 2 and b'LSFGVK_FLATPAK' in env:
+                    root = process_home / '.config'
+                path = root / 'lsfg-vk/conf.toml'
+            data = tomllib.loads(external_read(path, MAX_EXTERNAL_JSON).decode('utf-8'))
+            if data.get('version') != schema:
+                return None
+            entries = data.get(section)
+            if not isinstance(entries, list):
+                return None
+            matches = [item for item in entries if isinstance(item, dict) and item.get(field) == os.fsdecode(name)]
+            if len(matches) != 1:
+                return None
+            factor = matches[0].get('multiplier', 2)
+            return factor if type(factor) is int and 1 <= factor <= 8 else None
+        except (OSError, ValueError, UnicodeError, ImportError, TypeError):
+            return None
+    return None
 
 
 def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
@@ -474,26 +538,43 @@ def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     mako_loaded = lsfg_loaded = False
     contexts = set()
+    lsfg_factors = set()
     for process, ticks, layers, env in islice(external_game_processes(appid, proc), MAX_EXTERNAL_PROCESSES):
         if 'mako' in layers:
             mako_loaded = True
             contexts.update(mako_contexts(home, process, ticks, env, now_ms))
         if 'lsfg-vk' in layers:
             lsfg_loaded = True
+            # Explicit configured profile only; loaded layer is not proof of
+            # active generation or that a live reload has finished.
+            factor = lsfg_nominal_factor(home, env)
+            lsfg_factors.add(factor)
     sources = []
     if mako_loaded:
         # Different live swapchain contexts can still coexist; enumerate
         # applied models rather than conflating MAKO's LSFG with standalone.
         if not contexts:
-            contexts.add(('MAKO', 'detected'))
-        for label in sorted({label for label, _ in contexts}):
-            states = {state for name, state in contexts if name == label}
+            contexts.add(('MAKO', 'detected', None, None))
+        for label in sorted({label for label, _, _, _ in contexts}):
+            entries = {(state, mode, factor) for name, state, mode, factor in contexts if name == label}
+            states = {state for state, _, _ in entries}
             state = 'active' if states == {'active'} else 'inactive' if states == {'inactive'} else 'detected'
-            sources.append({'provider': 'mako', 'label': label, 'status': state})
+            source = {'provider': 'mako', 'label': label, 'status': state}
+            if len(entries) == 1:
+                _, mode, factor = next(iter(entries))
+                if mode:
+                    source['estimate_mode'] = mode
+                if factor is not None:
+                    source['estimate_multiplier'] = factor
+            sources.append(source)
     if lsfg_loaded:
-        # A loaded layer is not proof of FG; versions differ in layer order,
-        # enablement, profiles and generated-frame counting support.
-        sources.append({'provider': 'lsfg-vk', 'label': 'LSFG-VK', 'status': 'detected'})
+        source = {'provider': 'lsfg-vk', 'label': 'LSFG-VK', 'status': 'detected'}
+        if len(lsfg_factors) == 1:
+            factor = next(iter(lsfg_factors))
+            if factor is not None:
+                source['estimate_mode'] = 'fixed' if factor > 1 else 'disabled'
+                source['estimate_multiplier'] = factor
+        sources.append(source)
     return sources
 
 

@@ -113,6 +113,8 @@ def validate_layout(value):
             out['graphPresentation'] = {'style':g['style'],'thickness':number(g.get('thickness'),.5,3),
                 'history':g['history'],'smoothing':g['smoothing'],'axis':g['axis'],'maxMs':number(g.get('maxMs'),5,1000),
                 'target':g['target'],'targetFps':g['targetFps']}
+            if v['token'] == 'graph.framegen' and 'maxFps' in g:
+                out['graphPresentation']['maxFps'] = number(g['maxFps'],1,8000)
         if indicator:
             i = v.get('indicator')
             if not isinstance(i, dict) or i.get('shape') not in INDICATOR_SHAPES or type(i.get('rounded')) is not bool or not isinstance(i.get('thresholds'), list) or len(i['thresholds']) > 2:

@@ -6,7 +6,7 @@ import {AdvancedOverlay} from './src/modular/AdvancedOverlay';
 import {defaults} from './src/controller';
 import {group,metric,graphRecommended} from './src/modular/model';
 window.settings={...defaults,font_family:'sciencegothic',font_italic:true,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph',{graphPresentation:{...graphRecommended(),axis:'fixed',maxMs:17,target:true}}),metric('graph.framegen',{graphPresentation:{...graphRecommended(),style:'bars',axis:'fixed',maxMs:40}}),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load'),metric('indicator.fps.ms',{width:128,height:16,indicator:{shape:'segmented',min:0,max:50,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[],segmentCount:12,segmentGap:3}}),metric('indicator.gpu.temp',{width:72,height:72,indicator:{shape:'radial-segments',min:0,max:100,thickness:8,rounded:false,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:60,color:'#FFAA00'}],segmentCount:16,segmentGap:2}})])}};
-window.active=true;window.calls=[];window.requests=[];
+window.active=true;window.estimated=false;window.calls=[];window.requests=[];
 window.SteamUIStore={WindowStore:{GamepadUIMainWindowInstance:{m_locationPathname:'/apprunning',BrowserWindow:window,CompositionStateStore:{
  AddMinimumCompositionStateRequest:(...x)=>window.requests.push(['add',...x]),
  RemoveMinimumCompositionStateRequest:(...x)=>window.requests.push(['remove',...x])
@@ -18,7 +18,7 @@ const root=createRoot(document.getElementById('root'));root.render(<AdvancedOver
 export * from './devlab/decky-ui';export const Router={MainRunningApp:{appid:123}};
 export const findSP=()=>window,findModuleChild=()=>null;
 export const ButtonItem=({children})=><button>{children}</button>,Field=({label})=><span>{label}</span>,PanelSectionRow=({children})=><div>{children}</div>,Navigation={};
-`:`export const callable=(name)=>async(app,source,revision)=>{if(name!=='get_advanced_snapshot')return {};window.calls.push([app,source,revision]);return window.active?{active:true,revision:'1',settings:window.settings,sample:{source:999,identity:'99-123',at:Date.now()/1000,readings:{'fps.value':'59','fps.ms':'16.9 ms','gpu.temp':'62°C'},graphs:{graph:[16,19,18],'graph.game':[3,4,5],'graph.output':[7,8,9],'graph.generated':[20,22,25]}}}:{active:false}};`}))
+`:`export const callable=(name)=>async(app,source,revision)=>{if(name!=='get_advanced_snapshot')return {};window.calls.push([app,source,revision]);return window.active?{active:true,revision:'1',settings:window.settings,sample:{source:999,identity:'99-123',at:Date.now()/1000,readings:{'fps.value':'59','fps.ms':'16.9 ms','gpu.temp':'62°C'},graphs:window.estimated?{graph:[16,19,18],'graph.generated':[],'graph.estimated_fg':[55,60,65]}:{graph:[16,19,18],'graph.game':[3,4,5],'graph.output':[7,8,9],'graph.generated':[20,22,25]}}}:{active:false}};`}))
  }}]});
  if(process.argv[2]){
   const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{execFileSync}=require('node:child_process');
@@ -48,6 +48,13 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       if(!liveGraph||liveGraph.getAttribute('data-graph-range-ms')!=='17'||liveGraph.querySelector('[data-graph-line]').getAttribute('stroke-width')!=='1'||!liveGraph.querySelector('[data-graph-overflow="true"][data-graph-raw-peak-ms="19"]')||+liveGraph.querySelector('[data-graph-target-ms]').getAttribute('data-graph-target-ms')!==1000/60)throw Error('Live Advanced graph controls ignored real telemetry');
       const fgGraph=host.querySelector('[aria-label="Live generated-frame intervals"]');
       if(!fgGraph||fgGraph.getAttribute('data-graph-style')!=='bars'||fgGraph.querySelectorAll('[data-graph-series]').length!==1||fgGraph.querySelector('[data-graph-series=generated]').getAttribute('data-graph-sample-count')!=='3'||fgGraph.querySelectorAll('rect').length!==3)throw Error('Live Advanced FG graph is not generated-only');
+      window.estimated=true;
+      for(let i=0;i<15&&!host.querySelector('[aria-label="Estimated generated FPS history"]');i++)await settle();
+      const est=host.querySelector('[aria-label="Estimated generated FPS history"]');
+      if(!est||!est.textContent.includes('~ FG FPS')||est.getAttribute('data-graph-range-fps')!=='120'||est.hasAttribute('data-graph-range-ms')||est.querySelector('[data-graph-series=estimated_fg]').getAttribute('data-graph-sample-count')!=='3')throw Error('Estimated FG graph must visibly switch to FPS units');
+      window.estimated=false;
+      for(let i=0;i<15&&!host.querySelector('[aria-label="Live generated-frame intervals"]');i++)await settle();
+      if(!host.querySelector('[aria-label="Live generated-frame intervals"]')||host.querySelector('[aria-label="Estimated generated FPS history"]'))throw Error('Measured FG graph did not take priority again');
       // Explicit authored template resolution and toggle apply through real
       // live React snapshot, and host resize is observed independently.
       const sourceLayout=window.settings.modular_layout;

@@ -63,3 +63,17 @@ assert.equal(rendered({...fgOpts,presentation:{...opts.presentation,style:'bars'
 assert.equal(rendered({...fgOpts,overlayStyle:'smooth'}).props['data-graph-style'],'smooth');
 assert.equal(rendered({...fgOpts,presentation:undefined}).props['aria-label'],'Live generated-frame intervals');
 console.log('PASS graph per-element validation, latest history, peak preservation, fixed/target plot, missing telemetry and generated-only stream');
+
+const estimated=rendered({...fgOpts,live:{'graph.estimated_fg':[40,55,80]},presentation:{...opts.presentation,maxFps:60}});
+assert.equal(estimated.props['aria-label'],'Estimated generated FPS history');
+assert.equal(estimated.props['data-graph-range-fps'],60);
+assert.equal(estimated.props['data-graph-range-ms'],undefined);
+assert(walk(estimated).some(n=>n.props['data-graph-series']==='estimated_fg'));
+assert(walk(estimated).some(n=>n.props.children==='~ FG FPS'));
+assert(walk(estimated).some(n=>n.props['data-graph-target-fps']===60));
+assert(walk(estimated).some(n=>n.props['data-graph-raw-peak-fps']===80&&n.props['data-graph-overflow']==='true'));
+const measured=rendered({...fgOpts,live:{'graph.generated':[15,18,19],'graph.estimated_fg':[40,55,80]}});
+assert.equal(measured.props['aria-label'],'Live generated-frame intervals');
+assert(!walk(measured).some(n=>n.props['data-graph-series']==='estimated_fg'));
+assert.equal(rendered({...fgOpts,live:{}}).props['aria-label'],'No frame data');
+console.log('PASS automatic generated graph switches to labeled estimated FPS units; actual intervals take precedence');

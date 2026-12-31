@@ -71,10 +71,12 @@ const graphRoot=createRoot(specimen);window.renderLive=(graph,live)=>graphRoot.r
    check(svg(framegen).getAttribute('data-graph-style')==='bars','FG bars style not rendered');
    await change('Graph style','Line');
    check([...svg(framegen).querySelectorAll('[data-graph-line]')].every(line=>line.getAttribute('stroke-width')==='0.5'),'Framegen thickness mismatch');
-   await change('History length','30 frames');
+   await change('History length','30 points');
    check([...svg(framegen).querySelectorAll('[data-graph-series]')].every(line=>line.getAttribute('data-graph-sample-count')==='30'),'Framegen history mismatch');
+   await change('Y-axis scale','Fixed');
+   await adjust('Estimated max (FPS)',140);
    await click('Save style');await click('Save new style');
-   check(get(window.saved.doc.root,first).graphPresentation.target&&get(window.saved.doc.root,framegen).graphPresentation.history===30,'Saved style lost graph controls');
+   check(get(window.saved.doc.root,first).graphPresentation.target&&get(window.saved.doc.root,framegen).graphPresentation.history===30&&get(window.saved.doc.root,framegen).graphPresentation.maxFps===140,'Saved style lost graph controls');
    const values=Array.from({length:120},(_,i)=>i===103?88:i%2===0?10:20);
    window.renderLive({...saved,history:30},{graph:values});await settle();
    let live=q('#live-graph-specimen svg');

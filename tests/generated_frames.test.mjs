@@ -50,6 +50,9 @@ const api = {
             ]}
           : {state:'unavailable',message:args[0] ? 'No FSR module found.' : 'Start a game in Steam and try again.'};
         return {...result};
+      case 'set_external_fg_estimate':
+        result={...result,estimate_policy:{basis:args[1],multiplier:args[2]}};
+        return {...result};
       case 'change_current_framegen':
         result = {...result,state:'waiting',pending:args[0] ? 'enable' : 'disable'};
         return {...result};
@@ -66,6 +69,10 @@ const ui = {
   PanelSectionRow: ({children}) => React.createElement('div', null, children),
   Field: ({label,description}) => React.createElement('p', null, label, ': ', description),
   ButtonItem: ({children,onClick,disabled}) => React.createElement('button', {onClick,disabled}, children),
+  DropdownItem: ({label,rgOptions,selectedOption,onChange,disabled}) => React.createElement('label',null,label,
+    React.createElement('select',{'aria-label':label,value:String(selectedOption),disabled,onChange:e=>onChange(rgOptions.find(o=>String(o.data)===e.target.value))},
+    rgOptions.map(o=>React.createElement('option',{key:String(o.data),value:String(o.data)},o.label)))),
+
 };
 const module = {exports:{}};
 const source = readFileSync('src/pages/GeneratedFrames.tsx','utf8');
@@ -148,5 +155,19 @@ result = {...result,external_sources:[{provider:'mako',label:'MAKO FG',status:'i
 await act(async()=>await new Promise(resolve=>setTimeout(resolve,2500)));
 assert.match(container.textContent, /MAKO FG: Renderer running; frame generation is inactive/);
 assert.doesNotMatch(container.textContent,/Multiple potential FG sources/);
+result = {...result,external_sources:[{provider:'mako',label:'MAKO FG',status:'active',estimate_mode:'fixed',estimate_multiplier:2}],estimate_policy:{basis:'off',multiplier:2}};
+await act(async()=>await new Promise(resolve=>setTimeout(resolve,2500)));
+const basis=()=>container.querySelector('select[aria-label="Estimate external FG"]');
+assert.ok(basis());
+await act(async()=>{basis().value='output';basis().dispatchEvent(new window.Event('change',{bubbles:true}));});
+assert.match(container.textContent,/Nominal Fixed estimate/);
+assert.match(container.textContent,/Generated frametimes remain unavailable/);
+assert.deepEqual(calls.filter(([method])=>method==='set_external_fg_estimate').at(-1),['set_external_fg_estimate','123','output',2]);
+result={...result,external_sources:[{provider:'lsfg-vk',label:'LSFG-VK',status:'detected'}]};
+await act(async()=>await new Promise(resolve=>setTimeout(resolve,2500)));
+const factor=container.querySelector('select[aria-label="Fixed FG multiplier"]');
+assert.ok(factor);
+await act(async()=>{factor.value='4';factor.dispatchEvent(new window.Event('change',{bubbles:true}));});
+assert.deepEqual(calls.filter(([method])=>method==='set_external_fg_estimate').at(-1),['set_external_fg_estimate','123','output',4]);
 await act(async()=>root.unmount());
 console.log('PASS manual and automatic current-game detection, combined API, shortcut identity, explicit activation after exit and Steam launch options with mocked Decky controls.');

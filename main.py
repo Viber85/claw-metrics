@@ -1483,15 +1483,64 @@ class Plugin:
             self._framegen_lock = asyncio.Lock()
         return self._framegen_lock
 
+    def _fresh_external_sources(self, appid):
+        if (appid and appid == getattr(self, "_external_fg_game", None)
+                and time.monotonic() - getattr(self, "_external_fg_checked", 0) <= EXTERNAL_FG_FRESH_SECONDS):
+            return getattr(self, "_external_fg_sources", [])
+        return []
+
+    def _external_estimate_policies(self):
+        from claw_advanced import estimate_policy
+        from framegen_setup import game_id
+        if not hasattr(self, "_external_estimates"):
+            try:
+                path = BASE / "external-fg-estimates.json"
+                if path.is_symlink() or path.stat().st_size > 65536:
+                    raise ValueError("Invalid estimate settings")
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                self._external_estimates = {k: estimate_policy(v) for k, v in raw.items()
+                                            if game_id(k)} if isinstance(raw, dict) else {}
+            except (OSError, ValueError, TypeError):
+                self._external_estimates = {}
+        return self._external_estimates
+
     async def get_current_framegen_result(self):
+        from claw_advanced import estimate_policy
         result = {key: value for key, value in getattr(self, "_framegen_result", {}).items()
                   if key not in ("folder", "module")}
-        if (result.get("appid") and result["appid"] == getattr(self, "_external_fg_game", None)
-                and time.monotonic() - getattr(self, "_external_fg_checked", 0) <= EXTERNAL_FG_FRESH_SECONDS):
-            sources = getattr(self, "_external_fg_sources", [])
-            if sources:
-                result["external_sources"] = sources
+        appid = result.get("appid")
+        sources = self._fresh_external_sources(appid)
+        if sources:
+            result["external_sources"] = sources
+            policy = estimate_policy(self._external_estimate_policies().get(appid))
+            available = {s["provider"] for s in sources if s.get("status") in ("active","detected")}
+            if policy.get("provider") and available != {policy["provider"]}:
+                policy = estimate_policy(None)
+            result["estimate_policy"] = policy
         return result
+
+    async def set_external_fg_estimate(self, appid, basis, multiplier):
+        from framegen_setup import game_id
+        if (not game_id(appid) or appid != getattr(self, "_external_fg_game", None)
+                or basis not in ("off", "game", "output")
+                or type(multiplier) is not int or not 2 <= multiplier <= 8):
+            return await self.get_current_framegen_result()
+        policies = dict(self._external_estimate_policies())
+        if basis == "off":
+            policies.pop(appid, None)
+        elif self._fresh_external_sources(appid):
+            from claw_advanced import external_estimate_factor
+            chosen = external_estimate_factor(self._fresh_external_sources(appid), {"basis":basis,"multiplier":multiplier})
+            if not chosen or (appid not in policies and len(policies) >= 512):
+                return await self.get_current_framegen_result()
+            policies[appid] = {"basis": basis, "multiplier": multiplier, "provider": chosen[0]["provider"]}
+        else:
+            return await self.get_current_framegen_result()
+        write_atomic(BASE / "external-fg-estimates.json", json.dumps(policies, indent=2) + "\n")
+        self._external_estimates = policies
+        if getattr(self,"_estimated_fps_history",None) is not None:
+            self._estimated_fps_history.clear()
+        return await self.get_current_framegen_result()
 
     def _queue_external_framegen(self, appid, *, force=False):
         task = getattr(self, "_external_fg_task", None)
@@ -1499,6 +1548,8 @@ class Plugin:
             if task and not task.done():
                 task.cancel()
             self._external_fg_game = appid
+            if getattr(self,"_estimated_fps_history",None) is not None:
+                self._estimated_fps_history.clear()
             self._external_fg_sources = []
             self._external_fg_checked = 0
             self._external_fg_generation = getattr(self, "_external_fg_generation", 0) + 1
@@ -1534,6 +1585,19 @@ class Plugin:
             and source.get("label") in ("MAKO", "MAKO FG", "MAKO LSFG", "MAKO LSFG 3.1", "MAKO LSFG 4.0", "LSFG-VK")
             and source.get("status") in ("active", "inactive", "detected")
         ]
+        # Retain only the known nominal-policy metadata; it is not measured
+        # FPS and is never sufficient to prove that a generated frame arrived.
+        for entry in self._external_fg_sources:
+            matching = [source for source in sources if isinstance(source, dict)
+                        and source.get("provider") == entry["provider"] and source.get("label") == entry["label"]]
+            if len(matching) != 1:
+                continue
+            source = matching[0]
+            mode, factor = source.get("estimate_mode"), source.get("estimate_multiplier")
+            if mode in ("fixed", "adaptive", "partitioned", "disabled"):
+                entry["estimate_mode"] = mode
+            if type(factor) is int and 1 <= factor <= 8:
+                entry["estimate_multiplier"] = factor
         self._external_fg_checked = time.monotonic()
 
     async def report_current_framegen_game(self, appid=None, name=""):
@@ -1877,7 +1941,20 @@ class Plugin:
                 self._advanced_receiver = Receiver(BASE / "modular.layout.sock", user_home().stat().st_uid)
             sample = self._advanced_receiver.sample(appid)
             if not sample:
+                if getattr(self,"_estimated_fps_history",None) is not None:
+                    self._estimated_fps_history.clear()
                 return {"active": False}
+            # Only Advanced renders nominal external estimates, when the
+            # current game's user explicitly selected the counter's basis.
+            sources = self._fresh_external_sources(appid)
+            if sources:
+                from claw_advanced import estimate_external_framegen
+                sample = estimate_external_framegen(sample, sources,
+                            self._external_estimate_policies().get(appid))
+            from claw_advanced import EstimatedFpsHistory
+            if getattr(self, "_estimated_fps_history", None) is None:
+                self._estimated_fps_history = EstimatedFpsHistory()
+            sample = self._estimated_fps_history.update(appid, sample)
             key = str(getattr(self, "_advanced_revision", 0))
             # Suppress native drawing only after UI reports a mounted frame
             # from this exact sender. On crash/unload the lease expires.

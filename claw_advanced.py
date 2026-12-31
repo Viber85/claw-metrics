@@ -100,3 +100,127 @@ class Receiver:
             return None
         pid, sample = max(candidates, key=lambda x: x[1]["at"])
         return {**sample, "source": pid}
+
+
+def estimate_policy(value):
+    """Per-game explicit, opt-in interpretation of the measured HUD counter."""
+    if not isinstance(value, dict):
+        return {"basis": "off", "multiplier": 2}
+    basis = value.get("basis")
+    multiplier = value.get("multiplier")
+    if basis not in ("off", "game", "output"):
+        basis = "off"
+    if type(multiplier) is not int or not 2 <= multiplier <= 8:
+        multiplier = 2
+    return {"basis": basis, "multiplier": multiplier,
+            **({"provider": value["provider"]} if value.get("provider") in ("mako","lsfg-vk") else {})}
+
+
+def external_estimate_factor(sources, policy):
+    """Only one current source and a nominal fixed factor; never infer activation."""
+    possible = [s for s in sources if s.get("status") in ("active", "detected")]
+    if len(possible) != 1:
+        return None
+    source = possible[0]
+    mode = source.get("estimate_mode")
+    factor = source.get("estimate_multiplier")
+    if source.get("provider") == "mako":
+        # Public MAKO state verifies active configuration, not each output.
+        if source.get("status") != "active" or mode != "fixed" or type(factor) is not int or not 2 <= factor <= 5:
+            return None
+    elif source.get("provider") == "lsfg-vk":
+        # Loaded only, not verified active. Opting in is the user's explicit
+        # assertion of a running Fixed profile; detected legacy factor wins.
+        if mode == "disabled":
+            return None
+        if mode == "fixed" and type(factor) is int and 2 <= factor <= 8:
+            pass
+        else:
+            factor = estimate_policy(policy)["multiplier"]
+    else:
+        return None
+    return source, factor
+
+
+def estimate_external_framegen(sample, sources, policy):
+    """Compute nominal FPS estimates, never synthesize per-frame timestamps.
+
+    The native HUD counter may represent source or output depending on layer
+    order, so its interpretation must be chosen by the user for this game.
+    Classified internal FG always takes priority; do not combine providers.
+    """
+    policy = estimate_policy(policy)
+    if policy["basis"] == "off":
+        return sample
+    chosen = external_estimate_factor(sources, policy)
+    if not chosen:
+        return sample
+    source, factor = chosen
+    if policy.get("provider") and policy["provider"] != source["provider"]:
+        return sample  # switching providers changes the layer interpretation
+    readings = sample.get("readings", {})
+    internal = re.fullmatch(r"FG\s+([0-9]+(?:\.[0-9]+)?)", str(readings.get("fps.generated", "")))
+    if internal and float(internal[1]) > 0:
+        return sample  # preserve observed classified internal FSR, no merging
+    if sample.get("graphs", {}).get("graph.generated"):
+        return sample  # real classified history still available
+    raw = str(readings.get("fps.value", ""))
+    if not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,2})?", raw):
+        return sample
+    counter = float(raw)
+    if not 0 < counter <= 1000:
+        return sample
+    # Round totals first, then use subtraction so the displayed numbers add up.
+    if policy["basis"] == "game":
+        game = round(counter)
+        output = round(counter * factor)
+        if output > 9999:
+            return sample
+        game_text, output_text = f"GAME {game}", f"OUT ~{output}"
+    else:
+        output = round(counter)
+        game = round(counter / factor)
+        game_text, output_text = f"GAME ~{game}", f"OUT {output}"
+    generated = max(0, output - game)
+    return {**sample,
+            "readings": {**readings, "fps.game": game_text,
+                         "fps.generated": f"FG ~{generated}", "fps.output": output_text},
+            "graphs": {**sample.get("graphs", {}), "graph.generated": [],
+                       "graph.game": [], "graph.output": []},
+            "external_estimate": {"provider": source["provider"], "label": source["label"],
+                                  "multiplier": factor, "basis": policy["basis"], "generated_fps": generated}}
+
+
+class EstimatedFpsHistory:
+    """One bounded nominal-FPS sample per fresh native telemetry sample.
+
+    Unlike a frametime graph, this is a time series of estimated rates sampled
+    by the overlay; it cannot represent generated-frame pacing or stutters.
+    """
+    def __init__(self):
+        self.key = None
+        self.points = []
+
+    def clear(self):
+        self.key = None
+        self.points = []
+
+    def update(self, appid, sample):
+        estimate = sample.get("external_estimate")
+        if not estimate:
+            self.clear()
+            return sample
+        key = (appid, sample.get("source"), sample.get("identity"),
+               estimate["provider"], estimate["label"], estimate["basis"], estimate["multiplier"])
+        stamp = sample.get("at")
+        if type(stamp) not in (int, float) or not math.isfinite(stamp):
+            self.clear()
+            return sample
+        if key != self.key or (self.points and (stamp < self.points[-1][0] or stamp-self.points[-1][0] > STALE)):
+            self.points = []
+            self.key = key
+        if not self.points or stamp > self.points[-1][0]:
+            self.points.append((stamp, estimate["generated_fps"]))
+            self.points = self.points[-120:]
+        return {**sample, "graphs": {**sample.get("graphs", {}),
+                  "graph.estimated_fg": [fps for _, fps in self.points]}}

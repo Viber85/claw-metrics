@@ -46,9 +46,9 @@ export type GraphNodeStyle=typeof graphStyles[number];
 export const graphHistories=[30,60,120] as const;
 export const graphSmoothing=['off','low','medium','high'] as const;
 export const graphTargets=[30,40,45,50,60,72,80,90,120,144,165,240] as const;
-export type GraphPresentation={style:GraphNodeStyle;thickness:number;history:typeof graphHistories[number];smoothing:typeof graphSmoothing[number];axis:'auto'|'fixed';maxMs:number;target:boolean;targetFps:typeof graphTargets[number]};
-export const graphDefault=(token:string):GraphPresentation=>({style:'inherit',thickness:token==='graph.framegen'?1.5:2,history:120,smoothing:'off',axis:'auto',maxMs:33.3,target:false,targetFps:60});
-export const graphRecommended=():GraphPresentation=>({...graphDefault('graph'),thickness:1,history:60,smoothing:'low'});
+export type GraphPresentation={style:GraphNodeStyle;thickness:number;history:typeof graphHistories[number];smoothing:typeof graphSmoothing[number];axis:'auto'|'fixed';maxMs:number;maxFps?:number;target:boolean;targetFps:typeof graphTargets[number]};
+export const graphDefault=(token:string):GraphPresentation=>({style:'inherit',thickness:token==='graph.framegen'?1.5:2,history:120,smoothing:'off',axis:'auto',maxMs:33.3,target:false,targetFps:60,...(token==='graph.framegen'?{maxFps:120}:{})});
+export const graphRecommended=(token='graph'):GraphPresentation=>({...graphDefault(token),thickness:1,history:60,smoothing:'low'});
 export type IconRotation=0|90|180|270;
 export const canTransformIcon=(token:string)=>isIcon(token)||token==='battery.time';
 export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
@@ -201,7 +201,7 @@ export function validate(input:any):Layout{
   if(v.graphPresentation!==undefined){
    const g=v.graphPresentation;
    if(v.kind!=='metric'||!isGraph(v.token)||!g||!graphStyles.includes(g.style)||!graphHistories.includes(g.history)||!graphSmoothing.includes(g.smoothing)||!['auto','fixed'].includes(g.axis)||typeof g.target!=='boolean'||!graphTargets.includes(g.targetFps))throw new Error('Invalid graph presentation.');
-   extras.graphPresentation={style:g.style,thickness:number(g.thickness,.5,3),history:g.history,smoothing:g.smoothing,axis:g.axis,maxMs:number(g.maxMs,5,1000),target:g.target,targetFps:g.targetFps};
+   extras.graphPresentation={style:g.style,thickness:number(g.thickness,.5,3),history:g.history,smoothing:g.smoothing,axis:g.axis,maxMs:number(g.maxMs,5,1000),target:g.target,targetFps:g.targetFps,...(v.token==='graph.framegen'&&g.maxFps!==undefined?{maxFps:number(g.maxFps,1,8000)}:{})};
   }
   const indicator=v.kind==='metric'&&isIndicator(v.token);
   if(indicator){
