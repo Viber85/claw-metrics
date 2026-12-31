@@ -31,7 +31,7 @@ window.rpc=async(name,...args)=>{
  if(name==='get_settings')return structuredClone(settings);
  if(name==='get_info')return {config_readable:true,layout_spacing_supported:true};
  if(name==='get_modular_info')return {home:'/home'};
- if(name==='get_installed_version')return {version:'0.4.28'};
+ if(name==='get_installed_version')return {version:'0.4.29'};
  if(name==='get_restart_offer')return {pending:false};
  return {ok:true};
 };

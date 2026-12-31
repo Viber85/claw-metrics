@@ -1,3 +1,15 @@
+## v0.4.29 — Bazzite library and thumbnail hotfix
+
+The desktop home alias (e.g. /home/claw → /var/home/claw on Bazzite)
+is verified and resolved before creating the overlay/template library.
+Symbolic links inside the library path remain blocked. Folder errors now
+include an actionable reason. Existing settings and styles are retained.
+
+Template and My Overlays editor cards keep the Decky focus button in a
+separate 44px header above the actual thumbnail so an opaque Steam button
+cannot conceal the preview. The named header is the single touch and
+controller focus target. Older updaters may show test.159.
+
 ## v0.4.28 — Overlay library, template folders and gaming previews
 
 Overlay editor → New → Templates separates horizontal and vertical previews.

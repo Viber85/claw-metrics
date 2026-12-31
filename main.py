@@ -17,6 +17,7 @@ import stat
 import subprocess
 import time
 import secrets
+import errno
 from contextlib import contextmanager
 # The optional GitHub updater is loaded only when requested. A missing updater
 # must NEVER prevent Decky from loading Metrics, Layout or Colors & Font.
@@ -1108,27 +1109,100 @@ SAVED_STYLE_KEY = "claw_metrics_saved_style"
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
-def library_owner():
+class LibraryPathError(ValueError):
+    """Safe, path-free diagnostics for an unavailable library directory."""
+
+
+def library_owner(home):
     # Decky runs as root, but this library belongs to the desktop user.
     if os.geteuid() != 0:
         return os.geteuid(), os.getegid()
-    info = user_home().stat()
+    import pwd
+    for variable in ("DECKY_USER", "SUDO_USER"):
+        username = os.environ.get(variable, "")
+        if username and username != "root":
+            try:
+                account = pwd.getpwnam(username)
+                return account.pw_uid, account.pw_gid
+            except KeyError:
+                pass
+    info = home.stat()
     return info.st_uid, info.st_gid
+
+
+def library_base(base, home, uid):
+    """Resolve the configured desktop home, never the library path itself.
+
+    Bazzite and other immutable Linux systems commonly expose /home as an
+    alias for /var/home. Only the exact configured desktop home prefix can
+    resolve such an alias; .config and all child directories stay no-follow.
+    """
+    if base != home / ".config" / "ClawMetrics":
+        # No verified desktop home prefix: retain strict no-follow behavior.
+        return base, None, None
+    try:
+        home_info = home.stat()
+        resolved = home.resolve(strict=True)
+    except RuntimeError as error:
+        raise LibraryPathError("desktop home alias is invalid") from error
+    if not stat.S_ISDIR(home_info.st_mode) or home_info.st_uid != uid:
+        raise LibraryPathError("desktop home has unexpected owner or is not a directory")
+    if os.geteuid() == 0 and resolved != home:
+        # The privileged Decky backend may follow a system-managed home alias,
+        # not a user-controlled symlink to a different location. Confirm its
+        # target is the home directory registered to the desktop account.
+        import pwd
+        try:
+            registered = pathlib.Path(pwd.getpwuid(uid).pw_dir).resolve(strict=True)
+        except (KeyError, OSError, RuntimeError) as error:
+            raise LibraryPathError("desktop home alias cannot be verified") from error
+        if registered != resolved:
+            raise LibraryPathError("desktop home alias does not match the desktop account")
+        component = pathlib.Path("/")
+        for name in home.parts[1:]:
+            parent = component
+            component /= name
+            info = component.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                parent_info = parent.stat()
+                if info.st_uid != 0 or parent_info.st_uid != 0 or parent_info.st_mode & 0o022:
+                    raise LibraryPathError("desktop home alias is not system-managed")
+    return resolved / ".config" / "ClawMetrics", resolved, home_info
+
+
+def library_folder_reason(error):
+    # Do not expose absolute paths (including refused symlink targets) or raw
+    # filesystem error messages to the gallery. These reasons are sufficient
+    # to distinguish an inaccessible home, unsafe link and owner/permission.
+    if isinstance(error, LibraryPathError):
+        return str(error)
+    if isinstance(error, PermissionError):
+        return "permission denied or unexpected folder owner"
+    if isinstance(error, OSError):
+        return {
+            errno.ENOENT: "desktop home or folder is missing",
+            errno.ELOOP: "folder symlink is not allowed",
+            errno.ENOTDIR: "folder is not a directory or is a symlink",
+            errno.EROFS: "filesystem is read-only",
+            errno.ENOSPC: "filesystem is full",
+        }.get(error.errno, "filesystem error")
+    return "invalid folder path"
 
 
 @contextmanager
 def library_directory(*parts):
-    """Open known directories with no symlink traversal, also when Decky is root.
+    """Open known directories with no symlink traversal below the desktop home.
 
     Existing settings directories may be root-owned; the new library trees
     themselves must be writable by the desktop user for drag-and-drop copies.
     """
-    base = BASE.absolute()
-    uid, gid = library_owner()
+    home = user_home().absolute()
+    uid, gid = library_owner(home)
+    base, resolved_home, home_info = library_base(BASE.absolute(), home, uid)
     fd = os.open("/", _DIRECTORY_FLAGS)
     try:
-        # Open each ancestor separately; never follow a redirected .config,
-        # ClawMetrics, overlays or templates directory in a root service.
+        # Open each canonical ancestor separately; never follow a redirected
+        # .config, ClawMetrics, overlays or templates directory in a root service.
         for index, name in enumerate((*base.parts[1:], *parts)):
             if not name or name in (".", "..") or "/" in name:
                 raise ValueError("Invalid library directory")
@@ -1140,6 +1214,8 @@ def library_directory(*parts):
             try:
                 child = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
             except FileNotFoundError:
+                if resolved_home is not None and index < len(resolved_home.parts) - 1:
+                    raise LibraryPathError("desktop home disappeared during access")
                 try:
                     os.mkdir(name, mode=0o755, dir_fd=fd)
                     created = True
@@ -1148,6 +1224,11 @@ def library_directory(*parts):
                 child = os.open(name, _DIRECTORY_FLAGS, dir_fd=fd)
             try:
                 info = os.fstat(child)
+                # Pin the previously verified existing home before opening
+                # any library children (including against alias retargeting).
+                if resolved_home is not None and pathlib.Path(*owned_parent) == resolved_home:
+                    if (info.st_uid, info.st_dev, info.st_ino) != (uid, home_info.st_dev, home_info.st_ino):
+                        raise LibraryPathError("desktop home changed during access")
                 if is_library and info.st_uid not in (uid, os.geteuid()):
                     raise PermissionError("Library directory has unexpected owner")
                 if os.geteuid() == 0 and (is_library or
@@ -1348,7 +1429,7 @@ def use_saved_overlay_files(settings):
                 else:
                     data["style_names"][slot] = name
     except (OSError, ValueError) as error:
-        print("Claw Metrics: overlay folder unavailable; keeping settings mirror: " + str(error))
+        print("Claw Metrics: overlay folder unavailable; keeping settings mirror: " + library_folder_reason(error))
         return settings
     if data["active_style"] not in data["style_presets"]:
         data["active_style"] = None
@@ -1417,7 +1498,7 @@ def create_template_directories():
             with library_directory("templates", category):
                 pass
         except (OSError, ValueError) as error:
-            print("Claw Metrics: template directory unavailable: " + str(error))
+            print("Claw Metrics: template directory unavailable: " + library_folder_reason(error))
 
 
 def scan_overlay_templates():
@@ -1470,8 +1551,8 @@ def scan_overlay_templates():
                     except (OSError, ValueError, OverflowError):
                         # Keep messages independent of untrusted parser text.
                         error(category + "/" + clean_name(name) + ": invalid or unreadable JSON")
-        except (OSError, ValueError):
-            error(category + ": template folder unavailable")
+        except (OSError, ValueError) as exc:
+            error(category + ": template folder unavailable (" + library_folder_reason(exc) + ")")
     return result
 
 def mango_config(settings, native_spacing=False, show_framegen=False):

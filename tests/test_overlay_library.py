@@ -232,3 +232,138 @@ class OverlayLibraryTests(unittest.IsolatedAsyncioTestCase):
             found = await main.Plugin().list_overlay_templates()
         self.assertEqual(len(found["errors"]), 2)
         self.assertFalse(list(redirect.iterdir()))
+
+    async def test_bazzite_system_home_alias_can_scan_and_migrate_saved_styles(self):
+        # Fedora ostree/Bazzite layouts expose /home as a symlink to
+        # /var/home. All children of the actual desktop home remain real
+        # directories; only the configured desktop home prefix can resolve.
+        system = self.home / "ostree"
+        real_home = system / "var" / "home" / "claw"
+        real_home.mkdir(parents=True)
+        alias = system / "home"
+        alias.symlink_to("var/home", target_is_directory=True)
+        desktop_home = alias / "claw"
+        base = desktop_home / ".config" / "ClawMetrics"
+        real_base = real_home / ".config" / "ClawMetrics"
+        real_base.mkdir(parents=True)
+        config = real_base / "settings.json"
+        config.write_text(json.dumps(self.current, indent=2) + "\n")
+        before = config.read_bytes()
+        with patch.object(main, "user_home", return_value=desktop_home), \
+                patch.multiple(main, BASE=base, CONFIG=base / "settings.json", HUD=base / "MangoHud.conf"):
+            plugin = main.Plugin()
+            self.assertEqual(await plugin.get_settings(), self.current)
+            self.assertEqual(config.read_bytes(), before)
+            slots = real_base / "overlays"
+            self.assertEqual(main.parse_saved_style("1", (slots / "overlay-01.json").read_bytes()),
+                             (self.current["style_presets"]["1"], "Apex"))
+            self.assertEqual(main.parse_saved_style("12", (slots / "overlay-12.json").read_bytes()),
+                             (self.current["style_presets"]["12"], "Old style"))
+            main.create_template_directories()
+            for orientation in ("horizontal", "vertical"):
+                folder = real_base / "templates" / orientation
+                self.assertTrue(folder.is_dir())
+                layout = copy.deepcopy(self.doc)
+                layout["root"]["name"] = "Example " + orientation
+                (folder / "example.json").write_text(json.dumps(export_design({**main.DEFAULTS, "modular_layout": layout})))
+            found = await plugin.list_overlay_templates()
+            self.assertEqual([x["name"] for x in found["horizontal"]], ["Example horizontal"])
+            self.assertEqual([x["name"] for x in found["vertical"]], ["Example vertical"])
+            self.assertEqual(found["errors"], [])
+            self.assertEqual(config.read_bytes(), before)
+            # Merely pointing BASE at another alias is not authorized by the
+            # desktop home alias; that path must still fail closed.
+            unknown_alias = system / "other-home"
+            unknown_alias.symlink_to(real_home, target_is_directory=True)
+            with patch.object(main, "BASE", unknown_alias / ".config" / "ClawMetrics"):
+                refused = await plugin.list_overlay_templates()
+            self.assertEqual(len(refused["errors"]), 2)
+            self.assertFalse(refused["horizontal"] or refused["vertical"])
+            self.assertTrue(all("symlink" in x for x in refused["errors"]))
+            self.assertTrue(all(str(system) not in x for x in refused["errors"]))
+
+    async def test_home_alias_does_not_authorize_symlinked_config_or_child_folders(self):
+        system = self.home / "ostree"
+        real_home = system / "var" / "home" / "claw"
+        real_home.mkdir(parents=True)
+        alias = system / "home"
+        alias.symlink_to("var/home", target_is_directory=True)
+        home = alias / "claw"
+        base = home / ".config" / "ClawMetrics"
+        real_base = real_home / ".config" / "ClawMetrics"
+        outside = self.home / "external"
+        outside.mkdir()
+        plugin = main.Plugin()
+        with patch.object(main, "user_home", return_value=home), patch.object(main, "BASE", base):
+            # Neither a linked .config nor a linked ClawMetrics is below an
+            # authorized system home alias. No migration or scan writes there.
+            for linked in (real_home / ".config", real_base):
+                with self.subTest(linked=linked.name):
+                    linked.parent.mkdir(parents=True, exist_ok=True)
+                    linked.symlink_to(outside, target_is_directory=True)
+                    found = await plugin.list_overlay_templates()
+                    self.assertFalse(found["horizontal"] or found["vertical"])
+                    self.assertEqual(len(found["errors"]), 2)
+                    self.assertTrue(all("symlink" in x and str(outside) not in x for x in found["errors"]))
+                    self.assertEqual(main.use_saved_overlay_files(self.current), self.current)
+                    self.assertEqual(list(outside.iterdir()), [])
+                    linked.unlink()
+            real_base.mkdir()
+            (real_base / "overlays").symlink_to(outside, target_is_directory=True)
+            (real_base / "templates").mkdir()
+            (real_base / "templates" / "horizontal").symlink_to(outside, target_is_directory=True)
+            scanned = await plugin.list_overlay_templates()
+            self.assertEqual(len(scanned["errors"]), 1)
+            self.assertIn("horizontal", scanned["errors"][0])
+            self.assertIn("symlink", scanned["errors"][0])
+            self.assertTrue((real_base / "templates" / "vertical").is_dir())
+            self.assertEqual(main.use_saved_overlay_files(self.current), self.current)
+            self.assertEqual(list(outside.iterdir()), [])
+
+    def test_privileged_alias_requires_registered_owner_and_system_managed_link(self):
+        # Simulate the root-only validation independently of privileged writes.
+        import pwd
+        from types import SimpleNamespace
+        system = self.home / "ostree"
+        real_home = system / "var" / "home" / "claw"
+        real_home.mkdir(parents=True)
+        alias = system / "home"
+        alias.symlink_to("var/home", target_is_directory=True)
+        home = alias / "claw"
+        base = home / ".config" / "ClawMetrics"
+        uid = real_home.stat().st_uid
+        native_stat = pathlib.Path.stat
+        native_lstat = pathlib.Path.lstat
+        account = SimpleNamespace(pw_dir=str(real_home))
+
+        def as_system(path, *args, **kwargs):
+            info = native_stat(path, *args, **kwargs)
+            if path == system or (path == alias and not kwargs.get("follow_symlinks", True)):
+                # Model /home owned by root with a protected root parent.
+                return SimpleNamespace(st_uid=0, st_mode=info.st_mode)
+            return info
+
+        def link_as_system(path):
+            if path == alias:
+                info = native_lstat(path)
+                return SimpleNamespace(st_uid=0, st_mode=info.st_mode)
+            return native_lstat(path)
+
+        with patch.object(main.os, "geteuid", return_value=0), patch.object(pwd, "getpwuid", return_value=account):
+            # The real temporary alias is desktop-user-owned in an ordinary
+            # CI run and must not be trusted by a simulated root backend.
+            if native_lstat(alias).st_uid != 0:
+                with self.assertRaisesRegex(main.LibraryPathError, "not system-managed"):
+                    main.library_base(base, home, uid)
+            # Only the trusted alias itself and its root parent are simulated;
+            # actual uid/inode validation uses the temporary desktop home.
+            with patch.object(pathlib.Path, "stat", as_system), patch.object(pathlib.Path, "lstat", link_as_system):
+                resolved_base, resolved_home, info = main.library_base(base, home, uid)
+                self.assertEqual(resolved_home, real_home)
+                self.assertEqual(resolved_base, real_home / ".config" / "ClawMetrics")
+                self.assertEqual(info.st_ino, native_stat(real_home).st_ino)
+                with self.assertRaisesRegex(main.LibraryPathError, "unexpected owner"):
+                    main.library_base(base, home, uid + 1)
+                with patch.object(pwd, "getpwuid", return_value=SimpleNamespace(pw_dir=str(system))):
+                    with self.assertRaisesRegex(main.LibraryPathError, "does not match"):
+                        main.library_base(base, home, uid)

@@ -121,8 +121,12 @@ export const studioCSS=`
 .cm-fields{padding:4px 0 8px;gap:4px;font-size:inherit}
 .cm-graph-section{color:var(--ink)!important;font-size:13px!important;font-weight:650!important;margin-top:8px}
 .cm-studio .cm-fields button{width:100%!important;min-height:var(--studio-hit)!important;overflow-wrap:anywhere}
-.cm-saved-card{position:relative;padding:44px 4px 4px;background:var(--raised);border:1px solid var(--studio-border);border-radius:8px;overflow:hidden}
-.cm-studio .cm-fields .cm-saved-card-select{position:absolute;inset:0;height:100%!important;align-items:flex-start!important;justify-content:flex-start!important;text-align:left!important;padding:12px!important;background:transparent!important;border:0!important;z-index:1}
+.cm-saved-card{display:flex;flex-direction:column;gap:4px;padding:4px;background:var(--raised);border:1px solid var(--studio-border);border-radius:8px;overflow:hidden}
+.cm-saved-card:is(:focus-within,:has(.gpfocus)){border-color:var(--focus)}
+.cm-saved-card-header{position:relative;display:grid;min-width:0;height:44px;min-height:44px;max-height:44px;flex:none;overflow:hidden;isolation:isolate;border-radius:4px}
+.cm-saved-card-header>*{max-width:100%;max-height:44px}
+.cm-studio .cm-fields .cm-saved-card-select{width:100%!important;height:44px!important;min-height:44px!important;max-height:44px!important;justify-content:flex-start!important;text-align:left!important;padding:8px!important;overflow:hidden}
+.cm-saved-card>.cm-saved-preview{width:100%;flex:none;isolation:isolate}
 .cm-studio .cm-template-tabs button,.cm-studio .cm-fields .cm-template-blank{min-height:44px!important}
 .cm-template-actions{display:flex;align-items:center;gap:8px;padding:4px 0}
 .cm-template-actions small{flex:1}

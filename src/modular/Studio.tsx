@@ -69,6 +69,18 @@ import { styleSlotIds, styleMetricUpdatesFrom } from '../style-presets';
 function GroupSelectionIcon(){
   return <FiFolder aria-hidden="true" data-group-icon="true"/>;
 }
+// Steam's DialogButton owns its focus/paint layers. Keep the button in a
+// bounded header separate from the preview so even an opaque native button
+// or focus pseudo-element can never cover the thumbnail. The header is the
+// single semantic selection control for both pointer and controller input.
+function SavedOverlayCard({name,templateId,disabled=false,onSelect,children}:{name:string;templateId?:string;disabled?:boolean;onSelect:()=>void;children:ReactNode}){
+  return <div className="cm-saved-card" data-template-id={templateId}>
+    <div className="cm-saved-card-header">
+      <DialogButton className="cm-saved-card-select" aria-label={name} disabled={disabled} onClick={onSelect}><span>{name}</span></DialogButton>
+    </div>
+    {children}
+  </div>;
+}
 type Size = { width: number; height: number };
 export type StudioProps = {
   layout: Layout;
@@ -455,10 +467,9 @@ export function Studio(p: StudioProps) {
     const columns=templateCategory==='vertical'?2:1;
     return <Focusable flow-children="column" className="cm-template-gallery" data-orientation={templateCategory}>
       {Array.from({length:Math.ceil(cards.length/columns)},(_,index)=><Focusable flow-children="row" className="cm-template-row" key={cards[index*columns].id}>
-        {cards.slice(index*columns,(index+1)*columns).map(card=><div className="cm-saved-card" data-template-id={card.id} key={card.id}>
-          <DialogButton className="cm-saved-card-select" aria-label={card.name} onClick={()=>{const design=card.create();load(design.layout,design.appearance,undefined,true)}}><span>{card.name}</span></DialogButton>
+        {cards.slice(index*columns,(index+1)*columns).map(card=><SavedOverlayCard name={card.name} templateId={card.id} key={card.id} onSelect={()=>{const design=card.create();load(design.layout,design.appearance,undefined,true)}}>
           <SavedOverlayPreview layout={card.preview.layout} settings={{...s,...card.preview.appearance}} maxHeight={templateCategory==='vertical'?164:128} minHeight={templateCategory==='vertical'?164:64}/>
-        </div>)}
+        </SavedOverlayCard>)}
       </Focusable>)}
     </Focusable>;
   };
@@ -998,10 +1009,9 @@ export function Studio(p: StudioProps) {
                         const name=p.styleStore.names[id] || 'Style '+id;
                         let saved:ReturnType<typeof savedOverlay>|undefined;
                         try{saved=savedOverlay(id)}catch{/* Keep the slot visible even if its layout is invalid. */}
-                        return <div className="cm-saved-card" key={id}>
-                          <DialogButton className="cm-saved-card-select" aria-label={name} disabled={!saved} onClick={()=>loadStyle(id)}><span>{name}</span></DialogButton>
+                        return <SavedOverlayCard name={name} key={id} disabled={!saved} onSelect={()=>loadStyle(id)}>
                           {saved?<SavedOverlayPreview layout={saved.doc} settings={saved.data}/>:<div className="cm-saved-preview"><small>Preview unavailable</small></div>}
-                        </div>;
+                        </SavedOverlayCard>;
                       })}
                     </>
                   ) : (

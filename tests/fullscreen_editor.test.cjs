@@ -60,7 +60,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
           b.onLoad({ filter: /.*/, namespace: 'mock' }, (a) => ({
             contents:
               a.path === '@decky/ui'
-                ? `export * from './devlab/decky-ui';export const GamepadButton={DIR_UP:9,DIR_DOWN:10};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>, PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};`
+                ? `import {DialogButton as WebDialogButton} from './devlab/decky-ui';export * from './devlab/decky-ui';export const DialogButton=({className,...props})=>className==='cm-saved-card-select'?<div className={className+' steam-opaque-dialog'}><WebDialogButton className="steam-opaque-button" {...props}/></div>:<WebDialogButton className={className} {...props}/>;export const GamepadButton={DIR_UP:9,DIR_DOWN:10};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>, PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};`
                 : `export const callable=(name)=>async()=>name==='list_overlay_templates'?window.templateRpc():({}),openFilePicker=()=>{},FileSelectionType={};`,
             loader: 'tsx',
             resolveDir: process.cwd(),
@@ -89,6 +89,35 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
           await settle();
         }
         throw Error('Control unavailable: '+text+' ('+(el?'disabled':'missing')+')');
+      };
+      // Model Steam's opaque DialogButton wrapper and internal focus layers:
+      // even with a full-width/high positioned, blue button the thumbnail
+      // must occupy a disjoint layout slot with no layer covering it.
+      const expose=(card)=>{
+        const frame=card.querySelector('.cm-saved-preview'),header=card.querySelector('.cm-saved-card-header'),button=card.querySelector('button');
+        const wrapper=card.querySelector('.steam-opaque-dialog');
+        if(!frame||!header||!button||!wrapper)throw Error('Missing isolated thumbnail/button regions');
+        const f=frame.getBoundingClientRect(),h=header.getBoundingClientRect(),b=button.getBoundingClientRect(),w=wrapper.getBoundingClientRect();
+        if(Math.abs(h.height-44)>.5||Math.abs(b.height-44)>.5||h.bottom>f.top||b.bottom>f.top||w.bottom>f.top)throw Error('Opaque Steam button covers thumbnail');
+        if(getComputedStyle(wrapper).backgroundColor!=='rgb(36, 82, 120)')throw Error('Opaque Steam button regression fixture inactive');
+        if(getComputedStyle(header).overflow!=='hidden'||getComputedStyle(header).isolation!=='isolate')throw Error('Native button paint not confined to header');
+        frame.scrollIntoView({block:'center'});
+        const r=frame.getBoundingClientRect(),scroll=q('.cm-scroll').getBoundingClientRect();
+        const left=Math.max(r.left,scroll.left),right=Math.min(r.right,scroll.right);
+        const top=Math.max(r.top,scroll.top),bottom=Math.min(r.bottom,scroll.bottom);
+        if(right<=left||bottom<=top)throw Error('Preview cannot be scrolled into view');
+        const x=(left+right)/2,y=(top+bottom)/2;
+        // Thumbnail is intentionally pointer-events:none; temporarily enable
+        // hit-testing on the frame itself to verify no native layers paint over
+        // it, then restore and check the preview remains noninteractive so the
+        // header is the one accessible selection action.
+        frame.style.pointerEvents='auto';
+        const paintTarget=document.elementFromPoint(x,y);
+        frame.style.pointerEvents='';
+        if(!paintTarget||!frame.contains(paintTarget))throw Error('Preview hidden beneath another UI layer');
+        const pointerTarget=document.elementFromPoint(x,y);
+        if(!pointerTarget||!card.contains(pointerTarget)||header.contains(pointerTarget)||pointerTarget.closest('button'))throw Error('Hidden or duplicate button covers preview');
+        if(card.querySelectorAll('button').length!==1||card.querySelector('.cm-saved-card-header button')!==button)throw Error('Header is not the sole selection control');
       };
       try{
         for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
@@ -144,6 +173,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
           }
           if(card.querySelectorAll('button').length!==1)throw Error('Thumbnail introduces extra focus targets');
           if(card.querySelector('button').getBoundingClientRect().height<44)throw Error('Thumbnail touch target too small');
+          expose(card);
         }
         const wideHud=cards[0].querySelector('.hud-group-node'),tallHud=cards[1].querySelector('.hud-group-node');
         if(wideHud.getBoundingClientRect().width<wideHud.getBoundingClientRect().height*3)throw Error('Wide thumbnail shape lost');
@@ -187,12 +217,14 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
             if(card.querySelectorAll('button').length!==1||card.querySelector('button').getBoundingClientRect().height<44)throw Error('Template card focus/touch target invalid');
             const cardRect=card.getBoundingClientRect(),scrollRect=scroll.getBoundingClientRect();
             if(cardRect.right>scrollRect.right+.5||cardRect.left<scrollRect.left-.5)throw Error('Template card exceeds scrollable width');
+            expose(card);
           }
           if(orientation==='vertical'){
             const a=templateCards[0].getBoundingClientRect(),b=templateCards[1].getBoundingClientRect();
             if(a.top!==b.top||a.right>b.left)throw Error('Vertical template grid did not produce two side-by-side previews');
           }else if(templateCards[0].getBoundingClientRect().bottom>templateCards[1].getBoundingClientRect().top)throw Error('Horizontal template cards are not stacked');
           const last=templateCards.at(-1);
+          scroll.scrollTop=0;
           last.querySelector('button').focus();await settle();
           if(scroll.scrollHeight>scroll.clientHeight&&scroll.scrollTop===0)throw Error('Cannot reach bottom of template gallery');
           totalCards+=templateCards.length;
@@ -216,10 +248,10 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
         await click(window.templateFixtures.at(-1).name);
         await click('Apply layout');
         if(window.applied.doc.root.name!==window.templateFixtures.at(-1).name||window.applied.appearance.font_family!==window.templateFixtures.at(-1).font||!window.applied.doc.root.free)throw Error('Built-in template selected incorrect design or appearance');
-        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews; '+totalCards+' fitted local and built-in template previews; refresh and reopen scan';
+        document.body.dataset.result='PASS '+Math.round(cr.width)+'x'+Math.round(cr.height)+' '+readings.length+' visible readings; 3 fitted slot previews; '+totalCards+' fitted local and built-in template previews; isolated opaque Steam paint and header selection; refresh and reopen scan';
       }catch(e){document.body.dataset.result='FAIL '+e.message}
     };
-    fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}});</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
+    fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}html body .steam-opaque-dialog{position:absolute!important;inset:0!important;height:100%!important;max-height:none!important;background:rgb(36,82,120)!important;z-index:20!important}html body .steam-opaque-dialog .steam-opaque-button{position:absolute!important;inset:0!important;height:100%!important;background:rgb(36,82,120)!important;border-radius:4px!important;z-index:21!important}</style><div id="root"></div><script>Object.defineProperties(screen,{width:{value:1},height:{value:1}});</script><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');
     if(process.argv[2]==='--emit'){console.log(html);return}
     try{
       const browser=process.argv[2];
