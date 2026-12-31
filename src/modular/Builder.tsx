@@ -5,7 +5,8 @@ import {TextPaint} from './AppearancePaint';
 import {gradientCss,gradientDefault,sampleGradient,type GradientSpec} from './gradient-spec';
 import {isCustom,isCustomShape,isCustomText,shapeDefault,textDefault,creatableShapes,canRoundCorners,shapeCornerRadius,shapeNames,type ShapeKind,type ShapeSpec,type TextSpec} from './custom-shapes';
 import type {StudioProps} from './Studio';
-import {useEffect,useRef,useState, type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState, type ReactNode} from 'react';
+import {viewScroll,type PreviewView} from './preview-touch';
 import {ConfirmModal,DialogButton,DropdownItem,Focusable,TextField,ToggleField,showModal} from '@decky/ui';
 import {OpaqueColorPicker,graphStyleChoices,type GraphStyle} from '../controller';
 import {LayoutSliderField} from '../components/LayoutSliderField';
@@ -34,6 +35,27 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
  const migrating=needsFreeMigration(layout);
  const migrationNew=useRef(preferFree);
  const stage=useRef<HTMLDivElement>(null),[zoom,Z]=useState(Workspace?1:.5);
+ // A pinch request is anchored in game coordinates. Apply it only after
+ // React updates the canvas dimensions; ordinary +/- and Fit retain the
+ // previous overlay-anchor scrolling behavior.
+ const pendingView=useRef<PreviewView|null>(null);
+ const applyView=(view:PreviewView)=>{
+   const element=stage.current,game=element?.querySelector<HTMLElement>('.claw-builder-game-screen');
+   if(!element||!game)return;
+   const box=game.getBoundingClientRect();
+   const scroll=viewScroll({x:element.scrollLeft,y:element.scrollTop},{x:box.left,y:box.top},view);
+   element.scrollLeft=scroll.x;element.scrollTop=scroll.y;
+ };
+ const zoomView=(view:PreviewView)=>{
+   pendingView.current=view;
+   if(view.zoom===zoom){
+     // Parallel finger motion at a fixed scale is pure scrolling.
+     applyView(view);pendingView.current=null;
+   }
+   Z(view.zoom);
+ };
+ const setZoom=(value:number)=>{pendingView.current=null;Z(value)};
+
  const [previewViewport,PV]=useState({width:760,height:100}),[overlaySize,OS]=useState({width:0,height:0});
  const [deviceScreenSize,SScreen]=useState(()=>resolvePreviewScreen(typeof window!=='undefined'?window:null));
  const screenSize=Workspace&&layout.autoScale!==false?{width:layout.referenceWidth??1920,height:layout.referenceHeight??1200}:deviceScreenSize;
@@ -71,8 +93,10 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
  const previewContent=freeCanvas?{width:Math.max(1,screenSize.width*zoom)+2*PREVIEW_SAFE_MARGIN,height:Math.max(1,screenSize.height*zoom)+2*PREVIEW_SAFE_MARGIN}:previewCanvasSize(previewViewport,{width:overlaySize.width*zoom,height:overlaySize.height*zoom},zoom,Workspace?{
    x:layout.x*(layout.anchor.endsWith('center')?2:1),y:layout.y*(layout.anchor.startsWith('center-')?2:1)
  }:layout);
- useEffect(()=>{
+ useLayoutEffect(()=>{
    const element=stage.current;if(!element)return;
+   const view=pendingView.current;
+   if(view){if(view.zoom===zoom){applyView(view);pendingView.current=null}return}
    const maxX=Math.max(0,element.scrollWidth-element.clientWidth),maxY=Math.max(0,element.scrollHeight-element.clientHeight);
    element.scrollLeft=layout.anchor.endsWith('right')?maxX:layout.anchor.endsWith('center')?maxX/2:0;
    element.scrollTop=layout.anchor.startsWith('bottom')?maxY:layout.anchor.startsWith('center-')?maxY/2:0;
@@ -90,11 +114,16 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
      base={id:active.id,doc:layout,boxes:readFreeBoxes(stage.current,zoom),expected:snapshot};scaleBaseline.current=base;
    }
    const initial=find(base.doc.root,active.id)!;const factor=scale/initial.scale;
-   const next=validate(resizeElement(base.doc,active.id,{x:factor,y:factor},base.boxes));
+   const resized=resizeElement(base.doc,active.id,{x:factor,y:factor},base.boxes);
+   const next=validate(resized);
+   // Once stretched, the existing percentage slider still scales both axes
+   // proportionally; its font baseline value remains editable and responsive.
+   const changed=find(next.root,active.id)!;
+   if(changed.textSize&&isTextMetric(changed.token))changed.scale=scale;
    base.expected=JSON.stringify(next);commit(next);
  };
  const patchAppearance=(values:Partial<BuilderAppearance>)=>{const next={...appearance,...values};if(JSON.stringify(next)===JSON.stringify(appearance))return;P([...past.slice(-39),layout]);AP([...appearancePast.slice(-39),appearance]);F([]);AF([]);A(next)};
- const patch=(values:Partial<Node>)=>{if(active.positionLocked&&Object.keys(values).some(k=>['freeX','freeY','free','axis','align','selfAlign','scale','width','height','minWidth','gap','paddingX','paddingY','paddingLeft','paddingRight','paddingTop','paddingBottom'].includes(k)))return;const next=structuredClone(layout);Object.assign(find(next.root,active.id)!,values);if(active.id===layout.root.id&&('background' in values||'backgroundGradient' in values))delete next.legacyRootBackground;commit(next)};
+ const patch=(values:Partial<Node>)=>{if(active.positionLocked&&Object.keys(values).some(k=>['freeX','freeY','free','axis','align','selfAlign','scale','width','height','minWidth','textSize','gap','paddingX','paddingY','paddingLeft','paddingRight','paddingTop','paddingBottom'].includes(k)))return;const next=structuredClone(layout);Object.assign(find(next.root,active.id)!,values);if(active.id===layout.root.id&&('background' in values||'backgroundGradient' in values))delete next.legacyRootBackground;commit(next)};
 
  const [inspect,Inspect]=useState(false);
  const [thresholdDisclosure,setThresholdDisclosure]=useState<string|null>(null),[appearanceDisclosure,setAppearanceDisclosure]=useState<string|null>(null),[paddingDisclosure,setPaddingDisclosure]=useState<string|null>(null);
@@ -182,14 +211,14 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
   const dims=family(token)===family(active.token)?{}:(({width,height})=>({width,height}))(metric(token));
   const i=isIndicator(token)?indicatorSettings(token):undefined;
   const config=i&&indicatorSelected?{...indicator,...{min:i.min,max:i.max,thresholds:[]}}:i;
-  patch({token,name:catalog[token],...dims,indicator:config,...((isIndicator(token)&&indicatorSelected)||(isTextMetric(token)&&metricTextSelected)?{}:{fillGradient:undefined}),...(!isTextMetric(token)?{textOutline:undefined}:{}),graphPresentation:isGraph(token)?active.graphPresentation??(Workspace?graphRecommended(token):undefined):undefined,...(canTransformIcon(token)?{}:{iconRotation:undefined,iconFlipX:undefined,iconFlipY:undefined}),minWidth:isIcon(token)||isGraph(token)||isIndicator(token)||token==='separator'||token==='tdp.value'?undefined:active.minWidth});
+  patch({token,name:catalog[token],...dims,indicator:config,...((isIndicator(token)&&indicatorSelected)||(isTextMetric(token)&&metricTextSelected)?{}:{fillGradient:undefined}),...(!isTextMetric(token)?{textOutline:undefined,textSize:undefined}:{}),graphPresentation:isGraph(token)?active.graphPresentation??(Workspace?graphRecommended(token):undefined):undefined,...(canTransformIcon(token)?{}:{iconRotation:undefined,iconFlipX:undefined,iconFlipY:undefined}),minWidth:isIcon(token)||isGraph(token)||isIndicator(token)||token==='separator'||token==='tdp.value'?undefined:active.minWidth});
  };
- const canSetMinimumWidth=active.kind==='metric'&&!graphSelected&&!iconSelected&&!indicatorSelected&&!customSelected&&!['separator','tdp.value'].includes(active.token);
+ const canSetMinimumWidth=active.kind==='metric'&&!active.textSize&&!graphSelected&&!iconSelected&&!indicatorSelected&&!customSelected&&!['separator','tdp.value'].includes(active.token);
  const setAnchor=(anchor:string)=>commit({...layout,anchor,y:anchor.startsWith('center-')?(layout.anchor.startsWith('center-')?layout.y:0):Math.max(0,layout.y)});
 
  const patchIndicator=(values:Partial<IndicatorSettings>)=>patch({indicator:{...indicator,...values}});
  const beginGradient=(key:'fillGradient'|'strokeGradient'|'backgroundGradient',title:string,kind:'fill'|'stroke'|'text'|'indicator'|'background',value:GradientSpec)=>{
-  const measured=kind==='background'||(kind==='text'&&!textSelected)?readFreeBoxes(stage.current,zoom)[active.id]:undefined;
+  const measured=kind==='background'||(kind==='text'&&(!textSelected||active.textSize))?readFreeBoxes(stage.current,zoom)[active.id]:undefined;
   setGradientEdit({key,title,kind,value,width:Math.max(1,measured?.width??active.width),height:Math.max(1,measured?.height??active.height)});
  };
  const solidBase=active.color||'#5E6AD2';
@@ -218,7 +247,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
     const source=indicatorSources[active.token],sample=indicator.min+(indicator.max-indicator.min)*.75;
     return <MetricIndicator node={{...active,width:w,height:h,indicator:{...indicator,thickness:indicator.thickness*factor,thresholds:[]},fillGradient:draft}} reading={sample.toFixed(1)+(source?.unit?' '+source.unit:'')} color={solidBase}/>;
    }
-   if(gradientEdit.kind==='background'||!textSelected){
+   if(gradientEdit.kind==='background'||!textSelected||active.textSize){
     const previewNode={...active,freeX:0,freeY:0,[gradientEdit.key]:draft,...(active.id===layout.root.id?{paddingLeft:layout.paddingLeft??layout.paddingX??0,paddingRight:layout.paddingRight??layout.paddingX??0,paddingTop:layout.paddingTop??layout.paddingY??0,paddingBottom:layout.paddingBottom??layout.paddingY??0,cornerRadius:appearance.rounding}:{} )};
     const root=group('Gradient preview',[previewNode],{id:'gradient-preview-'+active.id,free:true});
     const preview:Layout={schema:'claw-modular-layout',version:1,anchor:'top-left',x:0,y:0,root};
@@ -280,7 +309,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
  const placementFields=<>{active.kind==='group'&&<small>Drag an element or use X/Y. Layers are drawn back to front.</small>}{owner&&<>{slider('Element X (px)',active.freeX??0,-2000,2000,freeX=>patch({freeX}))}{slider('Element Y (px)',active.freeY??0,-2000,2000,freeY=>patch({freeY}))}{!Workspace&&<Focusable flow-children="row" className="claw-builder-tools">{button('Send backward',()=>shift(-1),owner.children[0].id===active.id||!!active.positionLocked)}{button('Bring forward',()=>shift(1),owner.children[owner.children.length-1].id===active.id||!!active.positionLocked)}</Focusable>}</>}</>;
  const dataFields=<>{owner&&select('Move to group',owner.id,all.filter(n=>n.kind==='group'&&!find(active,n.id)).map(n=>({data:n.id,label:n.name})),id=>commit(move(layout,active.id,id)))}<Focusable flow-children="row" className="claw-builder-fields">{Workspace?<CompactText label="Name" value={active.name} onChange={name=>patch({name})}/>:<TextField label="Name" value={active.name} onChange={e=>patch({name:e.target.value.slice(0,80)})}/>}<Toggle label="Visible" checked={active.visible} onChange={visible=>patch({visible})}/></Focusable>{active.kind==='metric'&&!customSelected&&select(indicatorSelected?'Indicator source':'Reading',active.token,Object.entries(indicatorSelected?indicatorCatalog:catalog).filter(([token])=>!isCustom(token)).map(([data,label])=>({data,label})),switchReading)}{indicatorSelected&&<>{numberSlider('Minimum value',indicator.min,Math.min(-boundRange,indicator.min),Math.max(indicator.min,indicator.max-.01),low=>changeRange(low,indicator.max))}{numberSlider('Maximum value',indicator.max,Math.min(indicator.max,indicator.min+.01),boundRange,high=>changeRange(indicator.min,high))}<small>{indicatorSources[active.token]?.unit==='°C'?'Temperature limits use °C, including when display uses °F.':('Units: '+(indicatorSources[active.token]?.unit||'FPS'))} · No data shows an empty track with dashes.</small></>}</>;
  const actionFields=owner&&<>{Workspace&&<Focusable flow-children="row" className="claw-builder-tools">{button('Send to back',()=>commit(move(layout,active.id,owner.id,0)),owner.children[0].id===active.id||!!active.positionLocked)}{button('Bring to front',()=>commit(move(layout,active.id,owner.id,owner.children.length-1)),owner.children[owner.children.length-1].id===active.id||!!active.positionLocked)}</Focusable>}{Workspace&&<Focusable flow-children="row" className="claw-builder-tools">{button('Send backward',()=>shift(-1),owner.children[0].id===active.id||!!active.positionLocked)}{button('Bring forward',()=>shift(1),owner.children[owner.children.length-1].id===active.id||!!active.positionLocked)}</Focusable>}<Focusable flow-children="row" className="claw-builder-tools">{button(active.kind==='group'?'Duplicate group':customSelected?'Duplicate element':'Duplicate reading',duplicate,all.length+flatten(active).length>96)}{button(active.kind==='group'?'Delete group & contents':'Delete element',()=>{const next=structuredClone(layout),p=parent(next.root,active.id)!;p.children=p.children.filter(c=>c.id!==active.id);commit(next);S(p.id)})}</Focusable></>;
- const sizeFields=<>{customSelected&&<>{slider('Width (px)',active.width,1,1000,width=>patch({width}))}{slider('Height (px)',active.height,1,1000,height=>patch({height}))}</>}{canSetMinimumWidth&&slider('Minimum width (px, 0 = auto)',active.minWidth??0,0,240,minWidth=>patch({minWidth:minWidth||undefined}))}{active.kind==='metric'&&<>{iconSelected&&<>{slider('Icon size (px)',Math.min(active.width,active.height),1,240,size=>patch({width:size,height:size}))}<small>Use Scale element for independent box width and height. Icon proportions are preserved.</small></>}{graphSelected&&<><Focusable flow-children="row" className="claw-builder-fields">{slider('Graph width',active.width||180,1,1000,width=>patch({width}))}{slider('Graph height',active.height,1,240,height=>patch({height}))}</Focusable></>}{indicatorSelected&&<>{select('Indicator style',indicator.shape,indicatorShapes.map(data=>({data,label:shapeLabels[data]})),value=>changeShape(value as IndicatorShape))}<Focusable flow-children="row" className="claw-builder-fields">{slider('Indicator width (px)',active.width,1,1000,width=>patch({width}))}{slider('Indicator height (px)',active.height,1,240,height=>patch({height}))}</Focusable></>}</>}{!(active.kind==='metric'&&(graphSelected||iconSelected||indicatorSelected||customSelected||active.token==='separator'))&&slider('Element scale (%)',active.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE,scaleActive)}{Workspace?<><DialogButton aria-expanded={paddingDisclosure===active.id} onClick={()=>setPaddingDisclosure(paddingDisclosure===active.id?null:active.id)}>Padding {paddingDisclosure===active.id?'▾':'›'}</DialogButton>{paddingDisclosure===active.id&&paddingControls}</>:paddingControls}</>;
+ const sizeFields=<>{customSelected&&(!textSelected||!Workspace)&&<>{slider('Width (px)',active.textSize?.width??active.width,1,active.textSize?2000:1000,width=>patch(active.textSize?{textSize:{...active.textSize,width}}:{width}))}{slider('Height (px)',active.textSize?.height??active.height,1,active.textSize?2000:1000,height=>patch(active.textSize?{textSize:{...active.textSize,height}}:{height}))}</>}{canSetMinimumWidth&&slider('Minimum width (px, 0 = auto)',active.minWidth??0,0,240,minWidth=>patch({minWidth:minWidth||undefined}))}{active.kind==='metric'&&<>{iconSelected&&<>{slider('Icon size (px)',Math.min(active.width,active.height),1,240,size=>patch({width:size,height:size}))}<small>Use Width and Height for the independent icon box. Icon proportions are preserved.</small></>}{graphSelected&&<><Focusable flow-children="row" className="claw-builder-fields">{slider('Graph width',active.width||180,1,1000,width=>patch({width}))}{slider('Graph height',active.height,1,240,height=>patch({height}))}</Focusable></>}{indicatorSelected&&<>{select('Indicator style',indicator.shape,indicatorShapes.map(data=>({data,label:shapeLabels[data]})),value=>changeShape(value as IndicatorShape))}<Focusable flow-children="row" className="claw-builder-fields">{slider('Indicator width (px)',active.width,1,1000,width=>patch({width}))}{slider('Indicator height (px)',active.height,1,240,height=>patch({height}))}</Focusable></>}</>}{!(active.kind==='metric'&&(graphSelected||iconSelected||indicatorSelected||customSelected||active.token==='separator'))&&slider('Element scale (%)',active.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE,scaleActive)}{Workspace?<><DialogButton aria-expanded={paddingDisclosure===active.id} onClick={()=>setPaddingDisclosure(paddingDisclosure===active.id?null:active.id)}>Padding {paddingDisclosure===active.id?'▾':'›'}</DialogButton>{paddingDisclosure===active.id&&paddingControls}</>:paddingControls}</>;
  const elementFields=<>{indicatorSelected?sizeFields:placementFields}{indicatorSelected?placementFields:sizeFields}</>;
  const graphControls=Workspace&&graphSelected&&<>
    <small className="cm-graph-section">Graph behaviour · Advanced renderer</small>
@@ -358,7 +387,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
  {active.fillGradient&&<small>Advanced gradient; active thresholds override it. Native uses the two endpoint colors.</small>}
  {indicatorColor('Track color',indicator.trackColor,trackColor=>patchIndicator({trackColor}))}{slider('Thickness (px)',indicator.thickness,1,120,thickness=>patchIndicator({thickness}))}{isSegmentedIndicator(indicator.shape)&&<>{slider('Segments',indicator.segmentCount??DEFAULT_SEGMENT_COUNT,2,32,segmentCount=>patchIndicator({segmentCount}))}{slider('Segment gap (px)',indicator.segmentGap??DEFAULT_SEGMENT_GAP,0,24,segmentGap=>patchIndicator({segmentGap}))}<small>Filled segments approximate the reading. Gaps and rounded radial ends adapt to small sizes.</small></>}<Toggle label="Rounded ends" checked={indicator.rounded} onChange={rounded=>patchIndicator({rounded})}/>{slider('Fill opacity (%)',indicator.fillOpacity,0,100,fillOpacity=>patchIndicator({fillOpacity}))}{slider('Track opacity (%)',indicator.trackOpacity,0,100,trackOpacity=>patchIndicator({trackOpacity}))}{thresholdFields}</>}</>}{indicatorSelected&&<DialogButton aria-label="Background & outline" aria-expanded={appearanceDisclosure===active.id} onClick={()=>setAppearanceDisclosure(appearanceDisclosure===active.id?null:active.id)}>Background & outline {appearanceDisclosure===active.id?'▾':'›'}</DialogButton>}{!textSelected&&(!indicatorSelected||appearanceDisclosure===active.id)&&<>{active.kind==='group'?groupPaintFields:colors('Group / element background','background')}{(active.background||active.backgroundGradient)&&active.id!==layout.root.id&&slider('Background opacity (%)',active.opacity,0,100,opacity=>patch({opacity}))}<Toggle label={metricTextSelected?'Box outline':'Outline'} checked={active.outline} onChange={outline=>patch({outline})}/>{active.kind==='group'&&active.outline&&<>{colors('Outline color','outlineColor')}<Focusable flow-children="row" className="claw-builder-fields">{slider('Outline thickness (px)',active.outlineWidth??1,0,12,outlineWidth=>patch({outlineWidth}))}{slider('Outline opacity (%)',active.outlineOpacity??100,0,100,outlineOpacity=>patch({outlineOpacity}))}</Focusable></>}</>}</>;
  const positionFields=<>{select('Anchor',layout.anchor,anchors.map(data=>({data,label:data==='center-left'?'Center left':data==='center-right'?'Center right':data})),setAnchor)}<Focusable flow-children="row" className="claw-builder-fields">{slider('Horizontal offset',layout.x,0,2000,x=>commit({...layout,x}))}{slider(layout.anchor.startsWith('center-')?'Vertical offset from center':'Vertical offset',layout.y,layout.anchor.startsWith('center-')?-2000:0,2000,y=>commit({...layout,y}))}</Focusable></>;
- const preview=(highlight='',view=layout)=><div ref={stage} className="claw-builder-stage" data-free={!!view.root.free} tabIndex={0} role="region" aria-label="Scrollable overlay preview" title="Scroll only when the overlay exceeds this view" onKeyDown={event=>{if(event.target!==event.currentTarget)return;const directions:Record<string,[number,number]>={ArrowLeft:[-60,0],ArrowRight:[60,0],ArrowUp:[0,-60],ArrowDown:[0,60]};const delta=directions[event.key];if(delta&&(event.currentTarget.scrollWidth>event.currentTarget.clientWidth||event.currentTarget.scrollHeight>event.currentTarget.clientHeight)){event.preventDefault();event.stopPropagation();event.currentTarget.scrollBy({left:delta[0],top:delta[1],behavior:'auto'})}}}><div className="claw-builder-screen" style={{width:previewContent.width,height:previewContent.height,padding:PREVIEW_SAFE_MARGIN}}><div className="claw-builder-game-screen" style={{position:'relative',width:previewContent.width-PREVIEW_SAFE_MARGIN*2,height:previewContent.height-PREVIEW_SAFE_MARGIN*2,overflow:'hidden'}}><div style={{position:'relative',width:(previewContent.width-PREVIEW_SAFE_MARGIN*2)/zoom,height:(previewContent.height-PREVIEW_SAFE_MARGIN*2)/zoom,transform:`scale(${zoom})`,transformOrigin:'top left'}}><ModularHud layout={view} settings={{...settings,...appearance,enabled:true}} data={initialData} selected={highlight||(Workspace&&!inspect?'':active.id)} onSelect={choose}/></div></div></div></div>;
+ const preview=(highlight='',view=layout)=><div ref={stage} className="claw-builder-stage" data-free={!!view.root.free} tabIndex={0} role="region" aria-label="Scrollable overlay preview" title={Workspace?"Pinch to zoom. Drag to pan the preview.":"Scroll only when the overlay exceeds this view"} onKeyDown={event=>{if(event.target!==event.currentTarget)return;const directions:Record<string,[number,number]>={ArrowLeft:[-60,0],ArrowRight:[60,0],ArrowUp:[0,-60],ArrowDown:[0,60]};const delta=directions[event.key];if(delta&&(event.currentTarget.scrollWidth>event.currentTarget.clientWidth||event.currentTarget.scrollHeight>event.currentTarget.clientHeight)){event.preventDefault();event.stopPropagation();event.currentTarget.scrollBy({left:delta[0],top:delta[1],behavior:'auto'})}}}><div className="claw-builder-screen" style={{width:previewContent.width,height:previewContent.height,padding:PREVIEW_SAFE_MARGIN}}><div className="claw-builder-game-screen" style={{position:'relative',width:previewContent.width-PREVIEW_SAFE_MARGIN*2,height:previewContent.height-PREVIEW_SAFE_MARGIN*2,overflow:'hidden'}}><div style={{position:'relative',width:(previewContent.width-PREVIEW_SAFE_MARGIN*2)/zoom,height:(previewContent.height-PREVIEW_SAFE_MARGIN*2)/zoom,transform:`scale(${zoom})`,transformOrigin:'top left'}}><ModularHud layout={view} settings={{...settings,...appearance,enabled:true}} data={initialData} selected={highlight||(Workspace&&!inspect?'':active.id)} onSelect={choose}/></div></div></div></div>;
  const saveForm=saveOpen&&<Focusable flow-children="column" className="claw-builder-save-style" style={{padding:'5px 7px',borderTop:'1px solid #2b3643'}}>
  {select('Style slot',saveSlot,[...(freeSlot?[{data:'new',label:'+ New style'}]:[]),...styleSlotIds.filter(id=>styleStore.presets[id]).map(id=>({data:id,label:styleStore.names[id]||'Style '+id}))],slot=>{SaveSlot(slot);StyleName(slot==='new'?'':styleStore.names[slot]||'');SaveMessage('')})}
  <TextField label="Style name" value={styleName} disabled={saving} onChange={event=>StyleName(event.target.value.slice(0,24))}/>
@@ -391,7 +420,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,onMigrate
  const currentSlot=saved?.snapshot===snapshot()?saved.slot:unchanged?settings.active_style:null;
  if(Workspace)return <Workspace {...{gradientPanel,dirty:!unchanged,currentSlot,layout,active,owner,choose,inspect,Inspect,commit,patch,add,appearance,patchAppearance,
    settings:{...settings,...appearance},elementFields,appearanceFields,dataFields,actionFields,positionFields,preview,
-   undo,redo,canUndo:!!past.length,canRedo:!!future.length,zoom,setZoom:Z,previewViewport,overlaySize,screenSize,
+   undo,redo,canUndo:!!past.length,canRedo:!!future.length,zoom,setZoom,setZoomView:zoomView,previewViewport,overlaySize,screenSize,
    styleStore,saveForm,toggleSave,saveOpen,saving,replaceDraft,apply,close,error,topSafeInset,preferFree,guardTextEnter}}/>;
  if(gradientPanel)return gradientPanel;
  // SteamOS draws the status/navigation row over routed plugin pages. Reserve

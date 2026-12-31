@@ -2,7 +2,7 @@ import {isCustom,isCustomText} from './custom-shapes';
 // SPDX-License-Identifier: GPL-3.0-only
 // Resize the saved geometry, not a raster or CSS transform. The same v1
 // document continues to be rendered by both Native and Advanced.
-import {MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE,find,flatten,isGraph,isIcon,isIndicator,parent,type Layout,type Node} from './model';
+import {MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE,MAX_TEXT_DIMENSION,find,flatten,isTextMetric,isGraph,isIcon,isIndicator,parent,type Layout,type Node} from './model';
 import type {Box} from './free-layout';
 
 export type Handle='nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w';
@@ -18,7 +18,7 @@ export function touchHandlePositions(box:Box,viewport:{width:number;height:numbe
 export type Boxes=Record<string,Box>;
 export type ResizeFactors={x:number;y:number};
 const bounded=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(value)));
-const factor=(v:number)=>Number.isFinite(v)?Math.max(.001,Math.min(1000,v)):1;
+const factor=(v:number)=>Number.isFinite(v)?Math.max(.000001,Math.min(1000000,v)):1;
 const graphical=(n:Node)=>n.kind==='metric'&&(isGraph(n.token)||isIcon(n.token)||isIndicator(n.token)||isCustom(n.token)||n.token==='separator');
 const text=(n:Node)=>n.kind==='metric'&&!graphical(n);
 const hasText=(n:Node)=>flatten(n).some(text);
@@ -78,8 +78,38 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    :bounded(v*x,min,max);
  let x=factor(factors.x),y=factor(factors.y);
  const proportional=nearly(x,y);
- // A font is always uniformly scaled. Keep the existing transport's
- // validated 50–300% per-node range; nested group scaling still works.
+ if(nearly(x,1)&&nearly(y,1))return layout;
+ // Direct text resize can stretch glyphs, not just increase its surrounding
+ // minimum width. Capture the existing real content box once; this also lets
+ // proportional resize go beyond the native font-size range when requested.
+ const directText=original.kind==='metric'&&isTextMetric(original.token);
+ const customText=directText&&isCustomText(original.token);
+ const outsideFontRange=customText
+   ?(original.customText!.size*y<1||original.customText!.size*y>300||original.width*x>1000||original.height*y>1000||original.width*x<1||original.height*y<1)
+   :original.scale*y<MIN_ELEMENT_SCALE||original.scale*y>MAX_ELEMENT_SCALE;
+ const measured=boxes[original.id];
+ const useExplicitText=directText&&(original.textSize!==undefined||!proportional||outsideFontRange);
+ if(useExplicitText&&(measured||original.textSize||customText)){
+  const next=structuredClone(layout),changed=find(next.root,id)!;
+  // Existing node padding resizes independently, and the final total box is
+  // exactly the user's Width/Height request (up to the documented bounds).
+  const oldWidth=measured?.width??((original.textSize?.width??original.width)+pad(original,0)+pad(original,1));
+  const oldHeight=measured?.height??((original.textSize?.height??original.height)+pad(original,2)+pad(original,3));
+  if(proportional){
+   const cw=Math.max(1,oldWidth-pad(original,0)-pad(original,1)),ch=Math.max(1,oldHeight-pad(original,2)-pad(original,3));
+   x=y=Math.max(Math.max(1/cw,1/ch),Math.min(Math.min(MAX_TEXT_DIMENSION/cw,MAX_TEXT_DIMENSION/ch),y));
+  }
+  for(let i=0;i<4;i++){const f=i<2?x:y,k=sides[i];if(!nearly(f,1)&&original[k]!==undefined)changed[k]=scaled(original[k]!,f,0,160)}
+  for(const [k,f] of [['paddingX',x],['paddingY',y]] as const)if(original[k]!==undefined&&!nearly(f,1))changed[k]=scaled(original[k]!,f,0,160);
+  changed.textSize={
+   width:bounded(oldWidth*x-pad(changed,0)-pad(changed,1),1,MAX_TEXT_DIMENSION),
+   height:bounded(oldHeight*y-pad(changed,2)-pad(changed,3),1,MAX_TEXT_DIMENSION)
+  };
+  if(original.outlineWidth!==undefined&&!nearly(Math.min(x,y),1))changed.outlineWidth=scaled(original.outlineWidth,Math.min(x,y),0,12);
+  return next;
+ }
+ // Only the native-compatible intrinsic font path and whole-group scale have
+ // the old font-size bounds. Explicit text boxes above are independent.
  if((original.kind==='group'||hasText(original))){
   y=Math.max(MIN_ELEMENT_SCALE/original.scale,Math.min(MAX_ELEMENT_SCALE/original.scale,y));
   if(proportional)x=y;
@@ -93,6 +123,7 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    for(let i=0;i<4;i++)bound(pad(insets,i),0,160);
    if(n.id!==id){bound(Math.abs(n.freeX??0),0,2000);bound(Math.abs(n.freeY??0),0,2000)}
    if(n.kind==='group')bound(n.gap,0,240);
+   else if(n.textSize){bound(n.textSize.width,1,MAX_TEXT_DIMENSION);bound(n.textSize.height,1,MAX_TEXT_DIMENSION)}
    else if(graphical(n)){
     if(n.width!==0)bound(n.width,1,isIcon(n.token)?240:1000);
     else if(n.id===id||parent(layout.root,n.id)?.free)bound(Math.max(1,(boxes[n.id]?.width??180)-pad(n,0)-pad(n,1)),1,1000);
@@ -118,6 +149,8 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    const f=source.axis==='row'?x:y;
    if(!nearly(f,1))n.gap=scaled(source.gap,f,0,240);
    source.children.forEach((c,i)=>walk(n.children[i],c,false));
+  }else if(source.textSize){
+   n.textSize={width:scaled(source.textSize.width,x,1,MAX_TEXT_DIMENSION),height:scaled(source.textSize.height,y,1,MAX_TEXT_DIMENSION)};
   }else if(graphical(source)){
    const graph=isGraph(source.token),icon=isIcon(source.token),indicator=isIndicator(source.token),vertical=!graph&&!icon&&!indicator&&!isCustom(source.token)&&source.axis==='column';
    const wx=vertical?y:x,hy=vertical?x:y;
@@ -137,8 +170,8 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    if(uniform){
     if(source.minWidth!==undefined&&!nearly(x,1))n.minWidth=scaled(source.minWidth,x,0,240);
    }else{
-    // Side handles resize the reading BOX, never stretch type. Width can
-    // be enlarged through minimum width/padding; it cannot squeeze glyphs.
+    // Group-only legacy width behavior. Direct text resizing is handled
+    // above, while legacy non-deformed group geometry stays compatible.
     const b=boxes[source.id];
     const canMin=source.token!=='tdp.value';
     if(b&&(!nearly(x,1)||!nearly(y,1))){

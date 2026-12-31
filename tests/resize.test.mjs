@@ -19,7 +19,7 @@ assert.equal(f(doc,graph.id).width,100,'immutable baseline');
 assert.deepEqual(validate(d),validate(JSON.parse(JSON.stringify(d))));
 d=resizeElement(doc,graph.id,{x:2,y:1},boxes);assert.deepEqual([f(d,graph.id).width,f(d,graph.id).height],[200,32]);
 d=resizeElement(doc,line.id,{x:3,y:2},boxes);assert.deepEqual([f(d,line.id).width,f(d,line.id).height],[120,6]);
-d=resizeElement(doc,fps.id,{x:2,y:1},boxes);assert.equal(f(d,fps.id).scale,100);assert.ok(f(d,fps.id).minWidth>20);
+d=resizeElement(doc,fps.id,{x:2,y:1},boxes);assert.equal(f(d,fps.id).scale,100);assert.equal(f(d,fps.id).minWidth,20);assert.deepEqual(f(d,fps.id).textSize,{width:40,height:22});
 d=resizeElement(doc,fps.id,{x:3,y:3},boxes);assert.equal(f(d,fps.id).scale,300);
 assert.equal(validate(d).root.children[0].children[0].scale,300);
 assert.throws(()=>validate({...d,root:{...d.root,scale:301}}));

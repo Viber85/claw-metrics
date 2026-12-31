@@ -14,8 +14,9 @@ const free=load('src/modular/free-layout.ts',name=>name==='./model'?model:{});
 const resize=load('src/modular/resize.ts',name=>name==='./model'?model:name==='./custom-shapes'?custom:{});
 const styles=load('src/style-presets.ts');
 const fonts=load('src/modular/font-options.ts');
+const previewTouch=load('src/modular/preview-touch.ts');
 const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
- if(name==='react')return {useEffect:()=>{},useRef:initial=>({current:initial??null}),useState:initial=>{const i=cursor++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return[state[i],next=>state[i]=typeof next==='function'?next(state[i]):next]}};
+ if(name==='react')return {useEffect:()=>{},useLayoutEffect:()=>{},useRef:initial=>({current:initial??null}),useState:initial=>{const i=cursor++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return[state[i],next=>state[i]=typeof next==='function'?next(state[i]):next]}};
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
  if(name==='@decky/ui')return ui;
  if(name==='./model')return model;
@@ -29,6 +30,7 @@ const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  if(name==='./CompactControls')return {};
  if(name==='./free-layout')return free;
  if(name==='./resize')return resize;
+ if(name==='./preview-touch')return previewTouch;
  if(name==='../style-presets')return styles;
  if(name==='./Hud')return {ModularHud:'preview',initialData:{}};
  if(name==='./font-options')return fonts;

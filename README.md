@@ -1,3 +1,20 @@
+## v0.4.27 — Text transform, touch canvas and layers
+
+In Free Layout, text metrics and custom text can be stretched independently
+in width and height with existing size controls and the canvas scale handle.
+Lock proportions preserves the aspect ratio. The Advanced renderer supports
+deformation, including gradient and outline, without altering the readings.
+Pinch to zoom (up to 500%) and pan with two fingers; these gestures change
+only the editor view, not the overlay. Existing zoom buttons and Fit to view remain.
+
+Layers show distinct group rows, child counts, expandable groups, indentation
+and tree connectors with independent elements retaining their stacking order.
+Controller Move mode supports D-pad positioning and layer reordering. The
+editor uses more vertical space and smaller controller hints. Duplicate
+Add to group and Scale element buttons are removed; Data → Move to group,
+the existing controls, and controller shortcuts remain.
+Older updaters may show test.157.
+
 ## v0.4.26 — Touch gradients, text outlines and Free Layout
 
 Gradient preview handles have larger touch hit areas, direct center, angle

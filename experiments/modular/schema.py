@@ -124,6 +124,10 @@ def validate_layout(value):
             t=v['textOutline']
             if not text_metric or not isinstance(t,dict) or not color(t.get('color')): raise ValueError('Invalid text outline')
             out['textOutline']={'color':t['color'],'width':number(t.get('width'),.25,6)}
+        if 'textSize' in v:
+            t=v['textSize']
+            if not text_metric or not isinstance(t,dict): raise ValueError('Invalid text dimensions')
+            out['textSize']={'width':number(t.get('width'),1,2000),'height':number(t.get('height'),1,2000)}
         if 'strokeGradient' in v:
             if v['kind']!='metric' or v['token']!='custom.shape': raise ValueError('Invalid stroke gradient')
             out['strokeGradient']=gradient(v['strokeGradient'])

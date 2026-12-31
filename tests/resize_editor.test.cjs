@@ -65,14 +65,14 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Apply layout');check(get(window.applied.root,row).freeX>70,'Parent did not move');check(get(window.applied.root,graph).freeX===30&&get(window.applied.root,graph).positionLocked,'Locked child did not preserve relative position');
    await click('Undo');node(graph).click();await settle();await checkToggle('Lock position & size');check(q('[data-move-handle]')&&q('[data-resize-handle]'),'Unlock did not restore handles');
    // Group size scales fonts and graph dimensions without CSS scaling the HUD.
-   node(row).click();await settle();await click('Scale element · Y');
+   node(row).click();await settle();await click('Y Scale');
    setField('Scale from start (%)',150);await click('Set scale');await settle();
    check(Number.parseFloat(getComputedStyle(node(fps)).fontSize)>font0*1.45,'Group font not raster-independent');
    await click('Confirm scale');await click('Apply layout');
    saved=get(window.applied.root,row);
    check(saved.scale===150&&get(saved,graph).width===180&&get(saved,graph).height===60,'Group dimensions not persisted');
    check(get(saved,fps).freeX===30&&get(saved,fps).freeY===30,'Group offsets not scaled');
-   await click('Undo');node(graph).click();await settle();await click('Scale element · Y');
+   await click('Undo');node(graph).click();await settle();await click('Y Scale');
    const before=bounds(graph);
    // Real keyboard capture uses the same step function as Decky D-pad.
    q('.cm-studio').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await settle();

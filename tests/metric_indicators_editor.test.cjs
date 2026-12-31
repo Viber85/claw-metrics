@@ -35,7 +35,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));el.dispatchEvent(new Event('input',{bubbles:true}));await settle();
     await click('Set');
    };
-   await click('Readings');await click('Add to group');await click('Indicators');
+   await click('Readings');await click('X Add element');await click('Indicators');
    await change('Metric','CPU load indicator');await click('Add indicator');
    const gauge=()=>q('.claw-builder-stage [data-metric-indicator="indicator.cpu.load"]');
    check(gauge()?.getAttribute('width')==='96'&&gauge()?.getAttribute('height')==='16','Missing default bar');

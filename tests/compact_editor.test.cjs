@@ -26,6 +26,11 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    const findDoc=(n,id)=>n.id===id?n:n.children.map(c=>findDoc(c,id)).find(Boolean);
    check(q('.modular-hud > .hud-group-node')?.dataset.free==='true','New preset did not default to Free');
    check(findNode(window.ids.row)?.dataset.free==='true','Nested group did not convert to Free');
+   const studio=q('.cm-studio').getBoundingClientRect(),footer=q('.cm-footer').getBoundingClientRect();
+   check(Math.abs(studio.bottom-(innerHeight-40))<=1,'Studio does not use reclaimed vertical space: '+studio.bottom+' / '+innerHeight);
+   check(footer.bottom<=innerHeight-39&&footer.bottom>=studio.bottom-1,'Footer overlaps reserved Steam bottom row');
+   const hints=[...q('.cm-footer').querySelectorAll('b')];check(hints.length>1&&hints.every(b=>b.getBoundingClientRect().width<=19&&b.getBoundingClientRect().height<=19),'Controller icons too large');
+
    // The original document stays structured until the user applies.
    check(!window.original.root.free&&!window.original.root.children[0].free,'Original mutated');
    await click('Apply layout');
@@ -33,6 +38,9 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    const before=findDoc(window.applied.root,window.ids.frame);
    findNode(window.ids.frame).click();await settle();
    check(q('.cm-section-head').textContent.includes('Frametime'),'Preview selection did not open Framerate inspector');
+   check(!buttons().some(b=>b.textContent.trim()==='Scale element · Y'||b.textContent.trim()==='Add to group'),'Duplicate action exposed');
+   check(buttons().some(b=>b.textContent.trim()==='Y Scale'),'Controller scale shortcut removed');
+
    check(!buttons().some(b=>b.getAttribute('aria-label')==='Element vertical alignment'),'Structured alignment shown in Free');
    const entries=[...document.querySelectorAll('.cm-scroll .cm-compact-row:not(.cm-compact-color-value)')];
    check(entries.length>=3,'Missing flat controls');

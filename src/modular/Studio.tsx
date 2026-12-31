@@ -53,6 +53,8 @@ import { arrangeGroups, type Alignment, type Arrange } from './align';
 import { selectableElement, toggleSelection, selectionFrame, translateSelection } from './selection';
 import { copyGroupStyle, canPasteGroupStyle, pasteGroupStyle, groupStyleFields, groupStyleValue, type GroupStyleClipboard, type GroupStyleKey } from './group-style';
 import { useResizeEditor } from './ResizeEditor';
+import { usePreviewTouch } from './usePreviewTouch';
+import type {PreviewView} from './preview-touch';
 import { previewFontCSS } from './preview-fonts';
 import {fontPreviewChoices} from "./font-preview";
 import {fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
@@ -63,6 +65,9 @@ import { OpaqueColorPicker, defaultColors, colorRows, type Settings, type ColorK
 import type { BuilderStyleStore, BuilderAppearance } from './Builder';
 import { styleSlotIds, styleMetricUpdatesFrom } from '../style-presets';
 
+function GroupSelectionIcon(){
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" data-group-icon="true"><rect x="2.5" y="2.5" width="19" height="19" rx="1"/><rect x="6" y="6" width="5" height="5"/><rect x="14" y="6" width="4" height="5"/><rect x="6" y="14" width="12" height="4"/></svg>;
+}
 type Size = { width: number; height: number };
 export type StudioProps = {
   layout: Layout;
@@ -93,6 +98,7 @@ export type StudioProps = {
   canRedo: boolean;
   zoom: number;
   setZoom: (n: number) => void;
+  setZoomView: (view:PreviewView) => void;
   previewViewport: Size;
   overlaySize: Size;
   screenSize: Size;
@@ -196,7 +202,13 @@ export function Studio(p: StudioProps) {
   },[inspect,active.id,layout.root]);
   const [fit, fitMode] = useState(true);
   // Reordering is a draft within the draft. Confirming creates one undo step.
-  const [previewOrder, stageOrder] = useState<Layout | null>(null);
+  const [previewOrder, setPreviewOrder] = useState<Layout | null>(null);
+  const moveDraft = useRef<Layout|null>(null);
+  const stageOrder=(value:Layout|null)=>{moveDraft.current=value;setPreviewOrder(value)};
+  const [moveMode,setMoveMode]=useState<'position'|'layers'>('position');
+  const moveModeRef=useRef<'position'|'layers'>('position');
+  const switchMoveMode=()=>{const next=moveModeRef.current==='position'?'layers':'position';moveModeRef.current=next;setMoveMode(next)};
+
   const previewRef=useRef<HTMLDivElement>(null);
   const [dragDoc,setDragDoc]=useState<Layout|null>(null);
   const [guides,setGuides]=useState<{x?:number;y?:number}>({});
@@ -289,10 +301,10 @@ export function Studio(p: StudioProps) {
   },[grid,p.zoom,draft,inspect,active.id,highlight]);
   const gridStep=8*p.zoom*(p.zoom<.5?Math.ceil(.5/p.zoom):1);
 
-  const movePrecise=(id:string,dx:number,dy:number)=>stageOrder(nudgeFree(draft,id,dx,dy));
+
   const root = draft.root;
   const finishMove = (accept: boolean) => {
-    if (accept && previewOrder) p.commit(previewOrder);
+    if (accept && moveDraft.current) p.commit(moveDraft.current);
     stageOrder(null);
     grip('');
   };
@@ -312,9 +324,15 @@ export function Studio(p: StudioProps) {
     }
     if(multi||find(layout.root,id)?.positionLocked)return;
     focusMetric(id);
+    moveModeRef.current='position';setMoveMode('position');
     stageOrder(null);
     grip(id);
   };
+  useLayoutEffect(()=>{
+    if(!reorder)return;
+    const target=Array.from(scroll.current?.querySelectorAll<HTMLElement>('[data-layer-id]')||[]).find(el=>el.dataset.layerId===reorder);
+    if(target&&(!target.closest('.cm-row')?.contains(target.ownerDocument.activeElement)||!target.ownerDocument.activeElement?.isConnected))target.focus({preventScroll:true});
+  },[reorder,previewOrder]);
   const moveFocus = () => {
     const n =
       (highlight && find(root, highlight)) ||
@@ -502,11 +520,46 @@ export function Studio(p: StudioProps) {
     if(accept&&d.next)p.commit(d.next)
     event.preventDefault();event.stopPropagation();
   };
-  const shift = (n: Node, delta: number) => {
-    const container = parent(root, n.id);
-    if (!container) return;
-    const index = container.children.indexOf(n) + delta;
-    if (index >= 0 && index < container.children.length) stageOrder(move(draft, n.id, container.id, index));
+  const previewTouch=usePreviewTouch({
+    zoom:p.zoom,setView:p.setZoomView,freezeFit:()=>fitMode(false),
+    suppressClick:()=>{suppressCanvasClick.current=true},
+    elementActive:()=>!!drag.current||resize.isActive(),
+    cancelEdits:()=>{
+      if(drag.current){drag.current=null;setDragDoc(null);setGuides({})}
+      if(resize.isActive())resize.finish(false);
+    },
+    previewHidden:!!p.gradientPanel,
+  });
+  const previewDown=(e:React.PointerEvent<HTMLDivElement>)=>{if(!previewTouch.down(e))beginDrag(e)};
+  const previewMove=(e:React.PointerEvent<HTMLDivElement>)=>{if(!previewTouch.move(e))dragMove(e)};
+  const previewEnd=(e:React.PointerEvent<HTMLDivElement>,accept:boolean,lost=false)=>{
+    if(!previewTouch.end(e,accept,lost))endDrag(e,accept);
+  };
+  const shift = (id: string, delta: number) => {
+    const current=moveDraft.current||layout;
+    const container=parent(current.root,id),n=find(current.root,id);
+    if(!container||!n||n.positionLocked)return;
+    const index=container.children.indexOf(n)+delta;
+    if(index>=0&&index<container.children.length)stageOrder(move(current,id,container.id,index));
+  };
+  const applyMoveDirection=(dx:number,dy:number)=>{
+    if(!reorder||(!dx&&!dy))return false;
+    if(moveModeRef.current==='layers'){
+      // Layers are displayed front-to-back, opposite to their paint order.
+      if(dy)shift(reorder,-dy);
+    }else stageOrder(nudgeFree(moveDraft.current||layout,reorder,dx,dy));
+    return true;
+  };
+  // Steam sends native GamepadButton events, not browser keydown, and
+  // onGamepadDirection is only the navigation phase. Handle the actual press
+  // before navigation, including repeats, even if focus is outside the row.
+  const moveButtonDown=(event:{detail:{button:GamepadButton};preventDefault:()=>void;stopPropagation:()=>void})=>{
+    if(!reorder)return false;
+    const key=event.detail.button;
+    const dx=key===GamepadButton.DIR_LEFT?-1:key===GamepadButton.DIR_RIGHT?1:0;
+    const dy=key===GamepadButton.DIR_UP?-1:key===GamepadButton.DIR_DOWN?1:0;
+    if(!applyMoveDirection(dx,dy))return false;
+    event.preventDefault();event.stopPropagation();return true;
   };
   const row = (n: Node, depth = 0, tree = false): ReactNode => {
     const category =
@@ -516,11 +569,12 @@ export function Studio(p: StudioProps) {
     const Icon = isCustomShape(n.token)?FiSquare:isCustomText(n.token)?FiType:n.kind==='metric'&&n.token.startsWith('indicator.')?FaChartBar:icons[category] || FaLayerGroup;
     const spread = tree && expanded.has(n.id);
     return (
-      <div key={n.id}>
+      <div key={n.id} className="cm-layer-branch" data-layer-kind={n.kind}>
         <Focusable
           flow-children="row"
           className="cm-row"
           style={{ paddingLeft: Math.min(depth, 4) * 8 }}
+          data-kind={n.kind}
           data-selected={multi?selectedElements.includes(n.id):active.id===n.id || highlight===n.id}
           data-muted={!n.visible}
           data-moving={reorder === n.id}
@@ -532,20 +586,8 @@ export function Studio(p: StudioProps) {
             if(!multi)toggleMove(n.id);
           }}
           onOptionsActionDescription="Move"
-          onGamepadDirection={(event) => {
-            if (reorder !== n.id) return;
-            const key = event.detail.button;
-                        const dx=key===GamepadButton.DIR_LEFT?-1:key===GamepadButton.DIR_RIGHT?1:0;
-            const dy=key===GamepadButton.DIR_UP?-1:key===GamepadButton.DIR_DOWN?1:0;
-            if(!dy&&!dx)return;
-            event.preventDefault();event.stopPropagation();
-            movePrecise(n.id,dx,dy);
-          }}
-          onKeyDown={(event) => {
-            if (reorder !== n.id) return;
-            const dx=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0,dy=event.key==='ArrowUp'?-1:event.key==='ArrowDown'?1:0;
-            if(dy||dx){event.preventDefault();event.stopPropagation();movePrecise(n.id,dx,dy);}
-          }}
+          onButtonDown={event=>{moveButtonDown(event)}}
+
         >
           {(clipboard?n.kind==='group':parent(root,n.id)?.free)&&<DialogButton
             className="cm-group-check" {...{role:"checkbox"}} aria-label={'Select '+(n.kind==='group'?'group ':'element ')+n.name}
@@ -562,9 +604,10 @@ export function Studio(p: StudioProps) {
             <FaGripVertical />
           </DialogButton>
           <DialogButton className="cm-name" data-layer-id={n.id} onClick={() => (reorder ? finishMove(true) : multi ? toggleElement(n.id) : reveal(n.id))}>
-            {n.kind==='metric'&&isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color="currentColor"/>:<Icon />}
+            {n.kind==='group'?<GroupSelectionIcon/>:isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color="currentColor"/>:<Icon />}
             <span>{n.name}</span>{n.positionLocked&&<FiLock aria-label="Locked"/>}{clipboard?.sourceId===n.id&&<small className="cm-style-source">Source</small>}
           </DialogButton>
+          {n.kind==='group'&&<small className="cm-child-count" aria-label={n.children.length+' children'}>{n.children.length} {n.children.length===1?'item':'items'}</small>}
           <DialogButton
             disabled={multi}
             aria-label={(n.visible ? 'Hide ' : 'Show ') + n.name}
@@ -593,21 +636,26 @@ export function Studio(p: StudioProps) {
           </DialogButton>
         </Focusable>
         {reorder === n.id && (
-          <Focusable flow-children="row" className="claw-builder-tools">
-            {parent(root,n.id)?.free&&<span className="cm-free-coords">{n.freeX??0}, {n.freeY??0} px · D-pad 1 px</span>}
-            <DialogButton disabled={parent(root, n.id)?.children[0] === n} onClick={() => shift(n, -1)}>
+          <Focusable flow-children="column" className="cm-layer-move">
+            <Focusable flow-children="row" className="cm-layer-move-head">
+              <small className="cm-free-coords">{moveMode==='position'? 'X '+(n.freeX??0)+' · Y '+(n.freeY??0)+' px · D-pad 1 px':'D-pad ↑ Front / ↓ Back'}</small>
+              <DialogButton onClick={switchMoveMode} aria-label="Toggle position or layer movement">X · {moveMode==='position'?'Layers':'Position'}</DialogButton>
+            </Focusable>
+            <Focusable flow-children="row" className="claw-builder-tools">
+            <DialogButton disabled={parent(root, n.id)?.children[0] === n} onClick={() => shift(n.id, -1)}>
               Backward
             </DialogButton>
             <DialogButton
               disabled={parent(root, n.id)?.children.slice(-1)[0] === n}
-              onClick={() => shift(n, 1)}
+              onClick={() => shift(n.id, 1)}
             >
               Forward
             </DialogButton>
             <DialogButton onClick={() => finishMove(true)}>Done</DialogButton>
+            </Focusable>
           </Focusable>
         )}
-        {spread && [...n.children].reverse().map((child) => row(child, depth + 1, true))}
+        {spread && <div className="cm-layer-children">{[...n.children].reverse().map((child) => row(child, depth + 1, true))}</div>}
       </div>
     );
   };
@@ -741,12 +789,20 @@ export function Studio(p: StudioProps) {
       flow-children="column"
       style={{ paddingTop: p.topSafeInset }}
       onKeyDownCapture={e=>{
+        if(reorder){
+          const dx=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0,dy=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;
+          if(applyMoveDirection(dx,dy)){e.preventDefault();e.stopPropagation();return}
+        }
         if(resize.key(e))return;
         if(e.altKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')&&!tabBlocked&&!transient){e.preventDefault();e.stopPropagation();cycleTab(e.key==='ArrowLeft'?-1:1);return}
         p.guardTextEnter(e)
       }}
-      onGamepadDirection={resize.direction}
+      onGamepadDirection={event=>{
+        if(reorder){event.preventDefault();event.stopPropagation();return}
+        resize.direction(event);
+      }}
       onButtonDown={event=>{
+        if(moveButtonDown(event))return;
         if(tabBlocked||transient||event.detail.is_repeat)return;
         if(event.detail.button===GamepadButton.BUMPER_LEFT||event.detail.button===GamepadButton.BUMPER_RIGHT){
           event.preventDefault();event.stopPropagation();
@@ -762,11 +818,13 @@ export function Studio(p: StudioProps) {
       onSecondaryButton={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if(resize.mode)resize.togglePad();
+        if(reorder)switchMoveMode();
+        else if(resize.mode)resize.togglePad();
         else if(multi){if(editingSelection)return;if(pasteAvailable&&!pasting)startPaste();else if(alignAvailable&&!pasting)setAlignOpen(true)}
         else if (!p.saving && !reorder && !resize.active) add();
       }}
-      onSecondaryActionDescription={resize.mode?'Toggle resize / navigation':multi?(pasting||editingSelection?undefined:pasteAvailable?'Paste style':alignAvailable&&!aligning?'Align':undefined):'Add element'}
+      onSecondaryActionDescription={reorder?'Position / layers':resize.mode?'Toggle resize / navigation':multi?(pasting||editingSelection?undefined:pasteAvailable?'Paste style':alignAvailable&&!aligning?'Align':undefined):'Add element'}
+      onOKButton={event=>{if(reorder){event.preventDefault();event.stopPropagation();finishMove(true)}}}
       onOptionsButton={(event) => {
         if(multi){event.preventDefault();event.stopPropagation();return}
         if(resize.mode){event.preventDefault();event.stopPropagation();resize.finish(true);return}
@@ -876,7 +934,6 @@ export function Studio(p: StudioProps) {
                     </>:<>
                       {p.owner&&<CompactToggle label="Lock position & size" checked={!!active.positionLocked} onChange={positionLocked=>stamp(active,{positionLocked})}/>}
                       {active.positionLocked?<small>Locked. This element still moves with its parent group.</small>:<>
-                       {active.kind==='group'&&<DialogButton onClick={add}>Add to group</DialogButton>}
                        {p.elementFields}
                        {isCustomShape(active.token)&&<DialogButton onClick={()=>setPathEditor({node:active,creating:false})}><FiEdit2/>Edit nodes</DialogButton>}
                        {resize.preciseFields}
@@ -953,7 +1010,7 @@ export function Studio(p: StudioProps) {
                 <>
                   {clipboard&&<Focusable flow-children="row" className="cm-style-clipboard"><FiClipboard/><span>Style copied from {clipboard.sourceName}</span><DialogButton aria-label="Clear copied style" onClick={clearClipboard}><FiX/></DialogButton></Focusable>}
                   <Focusable flow-children="row" className="cm-root-row">
-                    <DialogButton disabled={multi} className="cm-name" data-layer-id={root.id} onClick={()=>reveal(root.id)}><FiLayers/><span>{root.name}</span></DialogButton>
+                    <DialogButton disabled={multi} className="cm-name" data-layer-id={root.id} onClick={()=>reveal(root.id)}><GroupSelectionIcon/><span>{root.name}</span></DialogButton>
                     <small>Group</small>
                   </Focusable>
                   <Focusable flow-children="column" className="cm-list">{controls('metrics')}</Focusable>
@@ -963,7 +1020,7 @@ export function Studio(p: StudioProps) {
           </div>
           {!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-panel-actions">
             {pasting?<><DialogButton onClick={()=>setPasteOpen(false)}>Cancel</DialogButton><DialogButton className="cm-primary cm-style-paste-action" disabled={!styleKeys.length} onClick={commitPaste}>Apply to {selectedElements.length} {selectedElements.length===1?'group':'groups'}</DialogButton></>:aligning?<DialogButton className="cm-primary" onClick={()=>{setAlignOpen(false);setAlignError('')}}>Done</DialogButton>:editingSelection?<DialogButton className="cm-primary" onClick={()=>setMultiEdit(false)}>Done</DialogButton>:screenTab==='Elements'&&multi?<><DialogButton onClick={clearSelection}>Clear</DialogButton>{frame&&!clipboard&&<DialogButton className={!alignAvailable?"cm-primary":undefined} onClick={editSelection}>Move selection</DialogButton>}{alignAvailable&&<DialogButton className={pasteAvailable?undefined:"cm-primary"} onClick={()=>setAlignOpen(true)}>Align</DialogButton>}{pasteAvailable&&<DialogButton className="cm-primary cm-style-paste-action" onClick={startPaste}>Paste style</DialogButton>}</>:screenTab==='Elements'?<><DialogButton className="cm-primary" disabled={tabBlocked} onClick={add}><FiPlus/>Add element</DialogButton></>:
-             screenTab==='Edit'?<>{editSection==='Style'&&active.kind==='group'&&active.id!==layout.root.id&&!more?<DialogButton className="cm-primary" disabled={tabBlocked} onClick={copyStyle}><FiCopy/>Copy style</DialogButton>:<DialogButton disabled={tabBlocked||!active.visible||!!active.positionLocked} onClick={()=>resize.open(active.id)}><FiMaximize/> Scale element · Y</DialogButton>}{p.actionFields&&<DialogButton aria-pressed={more} onClick={()=>setMore(!more)}><FiMoreHorizontal/>{more?'Done':'More'}</DialogButton>}</>:
+             screenTab==='Edit'?<>{editSection==='Style'&&active.kind==='group'&&active.id!==layout.root.id&&!more?<DialogButton className="cm-primary" disabled={tabBlocked} onClick={copyStyle}><FiCopy/>Copy style</DialogButton>:null}{p.actionFields&&<DialogButton aria-pressed={more} onClick={()=>setMore(!more)}><FiMoreHorizontal/>{more?'Done':'More'}</DialogButton>}</>:
              <DialogButton onClick={()=>{fitMode(true);p.setZoom(fitZoom)}}><FiMaximize/>Fit to screen</DialogButton>}
           </Focusable>}
         </Focusable>
@@ -990,12 +1047,12 @@ export function Studio(p: StudioProps) {
           <div
             className="cm-preview"
             ref={previewRef}
-            onClickCapture={e=>{if(multi&&(e.target as Element).closest('.hud-node')){e.preventDefault();e.stopPropagation();if(!editingSelection&&!pasting&&!aligning){const node=(e.target as Element).closest<HTMLElement>('.hud-node[data-node-id]');if(node?.dataset.nodeId)toggleElement(node.dataset.nodeId)}return}if(suppressCanvasClick.current&&e.detail>0){suppressCanvasClick.current=false;e.preventDefault();e.stopPropagation()}}}
-            onPointerDownCapture={beginDrag}
-            onPointerMoveCapture={dragMove}
-            onPointerUpCapture={e=>endDrag(e,true)}
-            onPointerCancelCapture={e=>endDrag(e,false)}
-            onLostPointerCapture={e=>endDrag(e,false)}
+            onClickCapture={e=>{if(suppressCanvasClick.current&&e.detail>0){suppressCanvasClick.current=false;e.preventDefault();e.stopPropagation();return}if(multi&&(e.target as Element).closest('.hud-node')){e.preventDefault();e.stopPropagation();if(!editingSelection&&!pasting&&!aligning){const node=(e.target as Element).closest<HTMLElement>('.hud-node[data-node-id]');if(node?.dataset.nodeId)toggleElement(node.dataset.nodeId)}return}}}
+            onPointerDownCapture={previewDown}
+            onPointerMoveCapture={previewMove}
+            onPointerUpCapture={e=>previewEnd(e,true)}
+            onPointerCancelCapture={e=>previewEnd(e,false)}
+            onLostPointerCapture={e=>previewEnd(e,false,true)}
             data-scene={scenes[backdrop]}
             data-free-root={!!draft.root.free}
             style={{ '--cm-game-bg': backdrop===0?'url('+scene+')':undefined } as React.CSSProperties}
@@ -1039,8 +1096,8 @@ export function Studio(p: StudioProps) {
         <DialogButton onClick={back}>
           <b>B</b> {reorder || resize.mode ? 'Cancel' : 'Back'}
         </DialogButton>
-        {(!multi||!pasting&&!editingSelection&&(pasteAvailable||alignAvailable&&!aligning))&&<DialogButton onClick={resize.mode?resize.togglePad:multi?(pasteAvailable?startPaste:()=>setAlignOpen(true)):add} disabled={p.saving || !!reorder || (multi&&!alignAvailable&&!pasteAvailable)}>
-          <b>X</b> {resize.mode?(resize.padMode?'Navigate':'Resize'):multi?(pasteAvailable?'Paste style':'Align'):'Add element'}
+        {(!multi||!pasting&&!editingSelection&&(pasteAvailable||alignAvailable&&!aligning))&&<DialogButton onClick={reorder?switchMoveMode:resize.mode?resize.togglePad:multi?(pasteAvailable?startPaste:()=>setAlignOpen(true)):add} disabled={p.saving || (multi&&!alignAvailable&&!pasteAvailable)}>
+          <b>X</b> {reorder?(moveMode==='position'?'Layers':'Position'):resize.mode?(resize.padMode?'Navigate':'Resize'):multi?(pasteAvailable?'Paste style':'Align'):'Add element'}
         </DialogButton>}
         {!multi&&(inspect || panel === 'metrics') &&
           !p.saveOpen &&

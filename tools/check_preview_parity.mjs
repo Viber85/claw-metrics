@@ -36,6 +36,7 @@ const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./CustomShape')return customComponent;
  if(name==='./gradient-spec')return gradient;
  if(name==='./AppearancePaint')return appearancePaint;
+ if(name==='./TextSizeBox')return {TextSizeBox:'text-size'};
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
  if(name==='react')return {useLayoutEffect:()=>{},useRef:()=>({current:null}),useState:init=>[typeof init==='function'?init():init,()=>{}]};
  throw Error(name);

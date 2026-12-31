@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {DialogButton,Focusable,TextField,ToggleField,GamepadButton} from '@decky/ui';
-import {find,parent,type Layout} from './model';
+import {find,isTextMetric,parent,type Layout} from './model';
 import {readFreeBoxes,type Box} from './free-layout';
 import {anchorResize,dimensionFactors,handleFactors,touchHandlePositions,resizeElement,snapResize,type Handle,type Boxes} from './resize';
 import {FiMove,FiLock} from 'react-icons/fi';
@@ -13,7 +13,8 @@ export function useResizeEditor(p:Props){
  const [draft,setDraft]=useState<Layout|null>(null),[mode,setMode]=useState('');
  const [box,setBox]=useState<Box|null>(null),[guides,setGuides]=useState<{x?:number;y?:number}>({});
  const [padMode,setPadMode]=useState(true);
- const [locked,setLocked]=useState(true),[pointerLocked,setPointerLocked]=useState(false),[manual,setManual]=useState({width:'',height:'',percent:'100'});
+ const [pointerLocked,setPointerLocked]=useState(false),[manual,setManual]=useState({width:'',height:'',percent:'100'});
+ const locked=pointerLocked,setLocked=setPointerLocked;
  const id=session.current?.id||p.id;
  const read=()=>readFreeBoxes(p.preview.current,p.zoom);
  const begin=(handle:Handle,id:string):Session|null=>{
@@ -29,7 +30,7 @@ export function useResizeEditor(p:Props){
  const open=(id:string)=>{
   if(session.current){finish(true);return}
   const d=begin('se',id);if(!d)return;session.current=d;
-  setMode(id);setLocked(true);setPadMode(true);setManual({width:String(Math.round(d.width)),height:String(Math.round(d.height)),percent:'100'});
+  setMode(id);setPadMode(true);setManual({width:String(Math.round(d.width)),height:String(Math.round(d.height)),percent:'100'});
  };
  const update=(d:Session,w:number|undefined,h:number|undefined,ratio:boolean)=>{
   if((w!==undefined&&(!Number.isFinite(w)||w<=0))||(h!==undefined&&(!Number.isFinite(h)||h<=0)))return;
@@ -113,7 +114,9 @@ export function useResizeEditor(p:Props){
   if(step(dx,dy)){e.preventDefault();e.stopPropagation()}
  };
  const positions=box&&p.preview.current?touchHandlePositions(box,{width:p.preview.current.clientWidth,height:p.preview.current.clientHeight}):null;
- const elementLocked=!!find(p.layout.root,id)?.positionLocked;
+ const selected=find(p.layout.root,id);
+ const textElement=selected?.kind==='metric'&&isTextMetric(selected.token);
+ const elementLocked=!!selected?.positionLocked;
  const movable=!!parent(p.layout.root,id)?.free&&!elementLocked;
  const chrome=box&&positions&&p.enabled&&!mode&&<div className="cm-resize-selection" style={{left:box.x,top:box.y,width:box.width,height:box.height}}>
   {movable&&<span role="presentation" title="Move element" data-move-handle={id} className="cm-transform-handle cm-move-handle" style={{left:positions.move.x-box.x,top:positions.move.y-box.y}}><FiMove/></span>}
@@ -131,19 +134,19 @@ export function useResizeEditor(p:Props){
  };
  const preciseFields=box&&id&&!elementLocked&&<><CompactNumber key={id+':width'} label="Width (px)" value={Math.round(box.width/p.zoom)} min={1} max={Math.max(2000,Math.round(box.width/p.zoom))} onChange={v=>exactSize(v,undefined)}/>
   <CompactNumber key={id+':height'} label="Height (px)" value={Math.round(box.height/p.zoom)} min={1} max={Math.max(2000,Math.round(box.height/p.zoom))} onChange={v=>exactSize(undefined,v)}/>
-  {proportionControl}</>;
+  {proportionControl}{textElement&&<small>Unlock to stretch text horizontally or vertically. Advanced only.</small>}</>;
 
  const fields=mode&&<div className="cm-transform">
   <strong>Scale · {find(p.layout.root,mode)?.name}</strong>
   <small>Actual: {box?Math.round(box.width/p.zoom)+' × '+Math.round(box.height/p.zoom)+' px':'—'}</small>
-  <ToggleField label="Lock aspect ratio" checked={locked} onChange={setLocked}/>
+  <CompactToggle label="Lock proportions" checked={locked} onChange={setLocked}/>
   <TextField label="Width (px)" value={manual.width} onChange={e=>setManual(v=>({...v,width:e.target.value}))}/>
   <TextField label="Height (px)" value={manual.height} onChange={e=>setManual(v=>({...v,height:e.target.value}))}/>
   {locked?<Focusable flow-children="row" className="claw-builder-tools"><DialogButton onClick={()=>{const d=session.current;if(d)update(d,Number(manual.width),undefined,true)}}>Set width</DialogButton><DialogButton onClick={()=>{const d=session.current;if(d)update(d,undefined,Number(manual.height),true)}}>Set height</DialogButton></Focusable>:<DialogButton onClick={()=>{const d=session.current;if(d)update(d,Number(manual.width),Number(manual.height),false)}}>Set size</DialogButton>}
   <TextField label="Scale from start (%)" value={manual.percent} onChange={e=>setManual(v=>({...v,percent:e.target.value}))}/>
   <DialogButton onClick={()=>{const d=session.current;if(d)update(d,d.box.width*Number(manual.percent)/100,undefined,true)}}>Set scale</DialogButton>
   <DialogButton onClick={()=>setPadMode(v=>!v)}>{padMode?'D-pad: resize · X':'D-pad: navigate · X'}</DialogButton>
-  <small>Y confirms, B cancels. X switches D-pad between 1 px resizing and field navigation. Text stays proportional; intrinsic sizes may limit dimensions.</small>
+  <small>Y confirms, B cancels. X switches D-pad between 1 px resizing and field navigation. Unlocked width and height resize independently; lock to keep proportions.</small>
   <CompactNumber label="Fine width (px)" value={Math.round(session.current?.width??0)} min={1} max={Math.max(2000,Math.round(session.current?.width??0))} onChange={v=>{const d=session.current;if(d){update(d,v,locked?undefined:d.height,locked);setManual(m=>({...m,width:String(Math.round(d.width)),height:String(Math.round(d.height))}))}}}/>
   <CompactNumber label="Fine height (px)" value={Math.round(session.current?.height??0)} min={1} max={Math.max(2000,Math.round(session.current?.height??0))} onChange={v=>{const d=session.current;if(d){update(d,locked?undefined:d.width,v,locked);setManual(m=>({...m,width:String(Math.round(d.width)),height:String(Math.round(d.height))}))}}}/>
   <Focusable flow-children="row" className="claw-builder-tools"><DialogButton onClick={()=>finish(false)}>Cancel</DialogButton><DialogButton onClick={()=>finish(true)}>Confirm scale</DialogButton></Focusable>
