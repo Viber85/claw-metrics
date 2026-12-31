@@ -21,7 +21,10 @@ export function TextSizeBox({size,naturalSize,style,children,contain=false,align
   if(!Observer)return;
   const observer=new Observer(read);observer.observe(el);
   return()=>observer.disconnect();
- },[fixedWidth,fixedHeight]);
+ // Reading content can change its intrinsic width on the same React commit.
+ // Measure immediately rather than leaving a stale transform until the next
+ // asynchronous ResizeObserver delivery (not guaranteed before the next paint).
+ },[fixedWidth,fixedHeight,children]);
  const source=naturalSize??natural;
  const x=size.width/Math.max(.001,source.width),y=size.height/Math.max(.001,source.height);
  const sx=contain?Math.min(x,y):x,sy=contain?Math.min(x,y):y;
