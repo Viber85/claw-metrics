@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {GradientPaintDef} from './GradientPaint';
 import {indicatorSources,indicatorSettings,DEFAULT_SEGMENT_COUNT,DEFAULT_SEGMENT_GAP,type Node} from './model';
 
 // Matching native code in claw_modular_imgui.h uses the same units, range,
@@ -29,14 +30,14 @@ export function indicatorVisual(node:Node,reading:unknown,baseColor:string){
  const settings=node.indicator??indicatorSettings(node.token);
  const value=indicatorValue(node.token,reading);
  const fraction=value===null?null:Math.max(0,Math.min(1,(value-settings.min)/(settings.max-settings.min)));
- let color=baseColor,gradient=settings.gradient;
- if(value!==null)for(const threshold of settings.thresholds)if(value>=threshold.value){color=threshold.color;gradient=undefined;}
+ let color=baseColor,gradient=settings.gradient,advancedGradient=node.fillGradient;
+ if(value!==null)for(const threshold of settings.thresholds)if(value>=threshold.value){color=threshold.color;gradient=undefined;advancedGradient=undefined;}
  const w=node.width,h=node.height,shape=settings.shape;
  const t=Math.min(settings.thickness,shape==='horizontal'||shape==='segmented'?h:shape==='vertical'?w:Math.min(w,h)*.8);
  const radius=shape==='ring'?(Math.min(w,h)-t)/2:Math.min((w-t)/2,h-t);
  const cx=w/2,cy=shape==='semicircle'?(h+radius)/2:h/2;
  const start=shape==='ring'?-Math.PI/2:Math.PI,span=shape==='ring'?2*Math.PI:Math.PI;
- return {settings,value,fraction,color,gradient,w,h,shape,t,radius,cx,cy,start,span};
+ return {settings,value,fraction,color,gradient,advancedGradient,w,h,shape,t,radius,cx,cy,start,span};
 }
 // Segments map the reading to the nearest whole segment. Keep exact telemetry in the separate value element.
 export function segmentGeometry(node:Node,fraction:number|null){
@@ -59,7 +60,7 @@ export function gradientColor(colors:string[],fraction:number,reverse=false):str
  return '#'+[16,8,0].map(shift=>Math.round(((a>>shift)&255)*(1-f)+((b>>shift)&255)*f).toString(16).padStart(2,'0').toUpperCase()).join('');
 }
 export function MetricIndicator({node,reading,color}:{node:Node;reading:unknown;color:string}){
- const {settings,value,fraction,color:fill,gradient,w,h,shape,t,radius,cx,cy,start,span}=indicatorVisual(node,reading,color);
+ const {settings,value,fraction,color:fill,gradient,advancedGradient,w,h,shape,t,radius,cx,cy,start,span}=indicatorVisual(node,reading,color);
  const radiusFor=(width:number,height:number)=>settings.rounded?Math.min(width,height)/2:0;
  const arc=(f:number)=>{
   const point=(angle:number)=>[cx+radius*Math.cos(angle),cy+radius*Math.sin(angle)];
@@ -74,11 +75,13 @@ export function MetricIndicator({node,reading,color}:{node:Node;reading:unknown;
  const stops=gradient?.reverse?[...gradient.colors].reverse():gradient?.colors;
  const id=['cmg',node.id,w,h,shape,t,f,...(stops||[]),settings.segmentCount,settings.segmentGap,settings.rounded].join('-').replace(/[^a-zA-Z0-9_-]/g,'_');
  const angular=shape==='ring'||shape==='semicircle'||shape==='radial-segments';
- const paint=gradient&&!angular?'url(#'+id+')':fill;
+ const specHash=advancedGradient?Array.from(JSON.stringify(advancedGradient)).reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261).toString(36):'';
+ const advancedId=['cmg-advanced',node.id,w,h,shape,specHash].join('-').replace(/[^a-zA-Z0-9_-]/g,'_');
+ const paint=advancedGradient?'url(#'+advancedId+')':gradient&&!angular?'url(#'+id+')':fill;
  const radial=shape==='radial-segments',angleStart=radial?-Math.PI/2:start,angleSpan=radial?Math.PI*2:span;
  const angleCx=radial?w/2:cx,angleCy=radial?h/2:cy;
  const angularFill=(d:string,width:number,cap:'round'|'butt',a:number,b:number,_key:string|number)=>{
-  if(!gradient)return <path data-indicator-fill d={d} fill="none" stroke={fill} strokeOpacity={alpha} strokeWidth={width} strokeLinecap={cap}/>;
+  if(advancedGradient||!gradient)return <path data-indicator-fill d={d} fill="none" stroke={advancedGradient?paint:fill} strokeOpacity={alpha} strokeWidth={width} strokeLinecap={cap}/>;
   const r=radial?segmentGeometry(node,fraction).r:radius;
   const closed=b-a>=2*Math.PI-.001,steps=Math.max(2,Math.ceil((b-a)*96/(Math.PI*2)));
   const point=(angle:number)=>[angleCx+r*Math.cos(angle),angleCy+r*Math.sin(angle)].join(',');
@@ -93,7 +96,8 @@ export function MetricIndicator({node,reading,color}:{node:Node;reading:unknown;
  return <svg data-metric-indicator={node.token} data-indicator-value={value===null?'unavailable':value} data-indicator-fraction={fraction??'unavailable'}
  width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img"
  aria-label={indicatorSources[node.token]?.label+': '+(value===null?'No data':value+' '+indicatorSources[node.token]?.unit)} style={{display:'block',overflow:'hidden'}}>
- {gradient&&!angular&&<defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1={shape==='vertical'?h:0} x2={shape==='vertical'?0:w} y2="0">{stops!.map((c,i)=><stop key={i} offset={i/(stops!.length-1)} stopColor={c}/>)}</linearGradient></defs>}
+ {advancedGradient&&<defs><GradientPaintDef id={advancedId} spec={advancedGradient} width={w} height={h}/></defs>}
+ {gradient&&!angular&&!advancedGradient&&<defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1={shape==='vertical'?h:0} x2={shape==='vertical'?0:w} y2="0">{stops!.map((c,i)=><stop key={i} offset={i/(stops!.length-1)} stopColor={c}/>)}</linearGradient></defs>}
  {shape==='segmented' ||shape==='radial-segments'?(()=>{
  const seg=segmentGeometry(node,fraction);
  return Array.from({length:seg.count},(_,i)=>{

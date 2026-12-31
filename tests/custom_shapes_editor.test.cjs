@@ -28,8 +28,21 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await document.fonts.ready;await settle();
    const {base,text,fps}=window.ids;
    check(q('.cm-list .cm-name').textContent==='FPS value','Frontmost free layer must be first');
-   node(base).click();await settle();await click('Style');await change('Fill','Gradient');
+   node(base).click();await settle();await click('Style');
+   await adjust('Corner radius (px)',20);await adjust('Skew (°)',15);
+   check(node(base).querySelector('[data-custom-shape] path').getAttribute('d').includes(' C '),'Rectangle radius not rendered');
+   check(node(base).querySelector('[data-custom-shape]').parentElement.style.transform.includes('skewX(15deg)'),'Shape skew not rendered');
+   await change('Fill','Gradient');
    check(node(base).querySelector('linearGradient'),'Gradient not rendered');
+   await click('Edit fill gradient');check(q('.cm-gradient-editor'),'Advanced gradient editor missing');
+   await click('Diamond');await click('Add color stop');await click('Add opacity stop');
+   await adjust('Opacity (%)',35);await adjust('Midpoint to next (%)',62);await click('Done');
+   check(node(base).querySelector('pattern image'),'Advanced gradient is not rendered as shape fill');
+   await click('Apply layout');
+   let gradient=get(window.applied.doc.root,base).fillGradient;
+   check(gradient?.type==='diamond'&&gradient.colors.length===3&&gradient.opacity.length===3&&gradient.opacity[1].opacity===35&&gradient.opacity[1].midpoint===62,'Advanced gradient not persisted');
+   await click('Edit fill gradient');await click('Radial');await click('Cancel');
+   await click('Apply layout');check(get(window.applied.doc.root,base).fillGradient.type==='diamond','Cancel modified applied gradient');
    await click('Edit nodes');
    check(q('.cm-path-editor'),'Path editor absent');
    await click('Add node');await point(500,0);
@@ -42,7 +55,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    check(d.includes('C '),'Smooth node did not create a curve');
    await click('Done editing');await click('Apply layout');
    let saved=get(window.applied.doc.root,base);
-   check(saved.shape.kind==='path'&&saved.shape.nodes.length===5&&saved.shape.nodes.some(n=>n.mode==='smooth'),'Edited shape not saved');
+   check(saved.shape.kind==='path'&&saved.shape.cornerRadius===20&&saved.skew===15&&saved.shape.nodes.length===5&&saved.shape.nodes.some(n=>n.mode==='smooth'),'Edited shape not saved');
    check(Math.abs(saved.shape.nodes[1].x*300/1000-160)<.001&&Math.abs(saved.shape.nodes[1].y*140/1000-60)<.001,'Node did not snap to 20 px grid');
    check(node(base).querySelector('[data-custom-shape="path"] path').getAttribute('d').includes('C '),'Live path not painted');
    await click('Edit nodes');await click('Delete node');
@@ -51,12 +64,25 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Done editing');await click('Apply layout');check(get(window.applied.doc.root,base).shape.nodes.length===4,'Node deletion not applied');
    await click('Edit nodes');await click('Bend segment');await point(500,0,500,260);await click('Done editing');await click('Apply layout');
    check(get(window.applied.doc.root,base).shape.nodes[0].outgoing,'Bend segment did not generate handles');
-   node(text).click();await settle();await click('Style');await textSet('Text content','CUSTOM <LABEL>');await adjust('Font size (px)',30);
+   node(text).click();await settle();await click('Style');await textSet('Text content','CUSTOM <LABEL>');await adjust('Font size (px)',30);await adjust('Skew (°)',-25);
    check(node(text).querySelector('[data-custom-text]').textContent==='CUSTOM <LABEL>','Text missing or interpreted as markup');
    check(node(text).querySelector('[data-custom-text]').style.fontSize==='30px','Text size missing');
+   check(node(text).querySelector('[data-custom-text]').style.transform.includes('skewX(-25deg)'),'Text skew missing');
+   await change('Text fill','Gradient');await click('Edit text gradient');await click('Reflected');await click('Done');
+   check(node(text).querySelector('[data-custom-text]').style.backgroundImage.includes('data:image/'),'Custom text gradient was not rendered');
+   await click('Apply layout');check(get(window.applied.doc.root,text).fillGradient.type==='reflected','Text gradient was not persisted');
    await click('More');await click('Bring to front');await click('Apply layout');check(window.applied.doc.root.children.at(-1).id===text,'Layer order not applied');
-   await click('Elements');await click('Add element');await click('Custom');await click('Add Ellipse');
+   await click('Elements');await click('Add element');await click('Custom');
+   check(!buttons().some(b=>['Add Rounded rectangle','Add Slanted'].includes(b.getAttribute('aria-label'))),'Legacy shape kinds must not be offered for new elements');
+   await click('Add Ellipse');
    await click('Apply layout');check(window.applied.doc.root.children.some(n=>n.shape?.kind==='ellipse'),'Ellipse addition failed');
+   await click('Elements');await click('Add element');await click('Custom');await click('Add Line');
+   await click('Style');await change('Line cap','Flat');await click('Apply layout');
+   const lineNode=window.applied.doc.root.children.find(n=>n.shape?.kind==='line');
+   check(lineNode?.shape.lineCap==='butt'&&node(lineNode.id).querySelector('path').getAttribute('stroke-linecap')==='butt','Flat line cap missing');
+   await change('Stroke style','Gradient');await click('Edit stroke gradient');await click('Angle');await click('Done');
+   await click('Apply layout');check(get(window.applied.doc.root,lineNode.id).strokeGradient?.type==='angle','Stroke gradient missing');
+   check(node(lineNode.id).querySelector('path').getAttribute('stroke').startsWith('url('),'Stroke gradient missing from HUD');
    await click('Elements');await click('Add element');await click('Custom');await click('Pen Tool');
    check(q('.cm-path-editor'),'Pen editor not opened');
    // Test open path drawing, drag creates handles. Finish as closed path.
@@ -74,7 +100,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
  if(process.argv[2]==='--emit'){console.log(html);return}
  try{
   const browser=process.argv[2];assert.ok(browser,'Pass actual Chromium executable');
-  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=25000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=45000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:90000,stdio:['ignore','pipe','pipe']});
   const result=dom.match(/data-result="([^"]+)"/)?.[1];assert.ok(result?.startsWith('PASS'),result||'Vector editor browser test did not finish');console.log(result);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(err=>{console.error(err);process.exit(1)});

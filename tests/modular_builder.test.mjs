@@ -8,7 +8,8 @@ ui.showModal=value=>{picker=value;return {Close(){},ClosedPromise:Promise.resolv
 function load(path,require=()=>{throw Error('Unexpected import')}){const module={exports:{}};runInNewContext(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require,structuredClone,console});return module.exports}
 const iconData=load('src/modular/icon-data.ts',name=>name==='./metric-icons.json'?{default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))}:{});
 const custom=load('src/modular/custom-shapes.ts');
-const model=load('src/modular/model.ts',name=>name==='./icon-data'?iconData:name==='./custom-shapes'?custom:{});
+const gradient=load('src/modular/gradient-spec.ts');
+const model=load('src/modular/model.ts',name=>name==='./icon-data'?iconData:name==='./custom-shapes'?custom:name==='./gradient-spec'?gradient:{});
 const free=load('src/modular/free-layout.ts',name=>name==='./model'?model:{});
 const resize=load('src/modular/resize.ts',name=>name==='./model'?model:name==='./custom-shapes'?custom:{});
 const styles=load('src/style-presets.ts');
@@ -19,6 +20,10 @@ const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  if(name==='@decky/ui')return ui;
  if(name==='./model')return model;
  if(name==='./custom-shapes')return custom;
+ if(name==='./gradient-spec')return gradient;
+ if(name==='./GradientEditor')return {GradientEditor:'gradient-editor'};
+ if(name==='./CustomShape')return {CustomShape:'custom-shape'};
+ if(name==='./MetricIndicator')return {MetricIndicator:'metric-indicator'};
  if(name==='./CompactControls')return {};
  if(name==='./free-layout')return free;
  if(name==='./resize')return resize;

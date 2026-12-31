@@ -1,3 +1,4 @@
+import {validateGradient,type GradientSpec} from './gradient-spec';
 import {isCustom,isCustomShape,isCustomText,shapeDefault,textDefault,shapes,MAX_PATH_NODES,type ShapeSpec,type TextSpec,type PathNode} from './custom-shapes';
 import type {FontFamily} from './font-options';
 import {isIcon,iconCatalog} from './icon-data';
@@ -52,7 +53,7 @@ export const graphDefault=(token:string):GraphPresentation=>({style:'inherit',th
 export const graphRecommended=(token='graph'):GraphPresentation=>({...graphDefault(token),thickness:1,history:60,smoothing:'low'});
 export type IconRotation=0|90|180|270;
 export const canTransformIcon=(token:string)=>isIcon(token)||token==='battery.time';
-export type Node=Padding & {shape?:ShapeSpec;customText?:TextSpec;rotation?:number;free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {fillGradient?:GradientSpec;strokeGradient?:GradientSpec;shape?:ShapeSpec;customText?:TextSpec;rotation?:number;skew?:number;free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
 export const LEGACY_REFERENCE_WIDTH=1920, LEGACY_REFERENCE_HEIGHT=1200;
 export type Layout=Padding & {autoScale?:boolean;referenceWidth?:number;referenceHeight?:number;schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
@@ -186,10 +187,13 @@ export function validate(input:any):Layout{
   const extras:Partial<Node>={};
   if(v.kind==='metric'&&isCustom(v.token)){
    if(v.rotation!==undefined)extras.rotation=number(v.rotation,-180,180);
+   if(v.skew!==undefined)extras.skew=number(v.skew,-45,45);
    if(isCustomShape(v.token)){
     const sh=v.shape;if(!sh||!shapes.includes(sh.kind)||!['solid','gradient','none'].includes(sh.fill)||typeof sh.closed!=='boolean'||!color(sh.endColor))throw new Error('Invalid custom shape.');
     const point=(p:any,min:number,max:number)=>{if(!p||typeof p!=='object')throw new Error('Invalid path point.');return {x:number(p.x,min,max),y:number(p.y,min,max)}};
     extras.shape={kind:sh.kind,fill:sh.fill,endColor:sh.endColor,angle:number(sh.angle,-180,360),radius:number(sh.radius,0,500),slant:number(sh.slant,-45,45),closed:sh.closed};
+    if(sh.cornerRadius!==undefined)extras.shape.cornerRadius=number(sh.cornerRadius,0,500);
+    if(sh.lineCap!==undefined){if(!['round','butt'].includes(sh.lineCap))throw new Error('Invalid line cap.');extras.shape.lineCap=sh.lineCap;}
     if(sh.kind==='path'){
      if(!Array.isArray(sh.nodes)||sh.nodes.length<(sh.closed?3:2)||sh.nodes.length>MAX_PATH_NODES)throw new Error('Invalid path length.');
      extras.shape.nodes=sh.nodes.map((n:any):PathNode=>{if(!n||!['corner','smooth','symmetric'].includes(n.mode))throw new Error('Invalid path node.');return {...point(n,0,1000),mode:n.mode,...(n.incoming!==undefined?{incoming:point(n.incoming,-2000,3000)}:{}),...(n.outgoing!==undefined?{outgoing:point(n.outgoing,-2000,3000)}:{})}});
@@ -198,7 +202,9 @@ export function validate(input:any):Layout{
     const t=v.customText;if(!t||typeof t.content!=='string'||t.content.length>240||!['left','center','right'].includes(t.alignment))throw new Error('Invalid custom text.');
     extras.customText={content:t.content,size:number(t.size,1,300),spacing:number(t.spacing,-5,40),alignment:t.alignment,opacity:number(t.opacity,0,100)};
    }
-  }else if(v.shape!==undefined||v.customText!==undefined||v.rotation!==undefined)throw new Error('Invalid custom element properties.');
+  }else if(v.shape!==undefined||v.customText!==undefined||v.rotation!==undefined||v.skew!==undefined)throw new Error('Invalid custom element properties.');
+  if(v.fillGradient!==undefined){if(v.kind!=='metric'||(!isCustom(v.token)&&!isIndicator(v.token)))throw new Error('Invalid element gradient.');extras.fillGradient=validateGradient(v.fillGradient);}
+  if(v.strokeGradient!==undefined){if(v.kind!=='metric'||!isCustomShape(v.token))throw new Error('Invalid stroke gradient.');extras.strokeGradient=validateGradient(v.strokeGradient);}
   if(v.positionLocked!==undefined){if(typeof v.positionLocked!=='boolean')throw new Error('Invalid position lock.');if(v.positionLocked)extras.positionLocked=true;}
   if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
   if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],-2000,2000);

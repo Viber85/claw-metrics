@@ -1,3 +1,30 @@
+## v0.4.25 — Advanced gradients, unified shapes and Color Picker
+
+Custom Shapes now expose **Corner radius** for rectangles, triangles and
+sharp path corners, **Skew** independently of rotation for useful shapes and
+custom text, and **Line cap** (Flat/Round). New elements no longer need
+separate Rounded Rectangle or Slanted presets. Existing saved shapes retain
+their appearance; their legacy geometry remains editable.
+
+Choose Gradient in Edit → Style and open the gradient editor. Five types
+(Linear, Radial, Angle, Reflected, Diamond) support up to 16 independent color
+and opacity stops each, move/insert/delete, midpoint, angle, scale, offsets,
+reverse, repeat, smooth/linear interpolation and optional dithering. The
+preview has direct gradient handles and precise numeric controls, with
+built-in and locally saved custom presets. Done commits the gradient as one
+layout edit; Cancel leaves the element unchanged. Custom shapes have
+independent fill and stroke gradients; custom text and graphic indicators
+support advanced gradients. Indicator thresholds still override gradients.
+Legacy simple gradients are preserved until explicitly edited. Advanced
+artwork gradients use a bounded cache; native indicators retain their
+two-color fallback and the native artwork placeholder is unchanged.
+
+The shared Color Picker now offers a touchable HSV field, hue bar, exact
+HEX/RGB/HSV input, previous/new swatches, copy/paste, preview and local saved
+and recent colors. Opacity remains a separate setting. Existing saved
+RGB colors are represented exactly and not changed just by opening the picker.
+Older updaters may show test.155.
+
 ## v0.4.24 — Custom shapes, text and vector editor
 
 Under **Elements → Add element → Custom**, choose rectangle, rounded rectangle,

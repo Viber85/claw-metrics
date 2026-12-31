@@ -17,6 +17,7 @@ import {traceEditor,pendingEditorApply} from "./modular/editor-page";
 import {createSettingsSaveQueue} from "./settings-save";
 import {metricName, relatedLabel, cleanName} from "./metric-names";
 import type {SectionKey} from "./components/AccordionCard";
+import {OpaqueColorPicker} from "./components/OpaqueColorPicker";
 
 export type Group = "fps" | "frametime" | "cpu" | "gpu" | "ram" | "vram" | "battery" | "tdp" | "draw" | "time";
 import type {FontFamily} from "./modular/font-options";
@@ -128,7 +129,7 @@ export const colorRows: [ColorKey, string][] = [
   ["vram", "VRAM label"], ["battery", "Battery label"], ["graph", "Frametime graph"],
 ];
 
-// Decky picker uses HSL sliders; MangoHud accepts 6-digit RGB without '#'.
+// Legacy HSL conversions remain available; MangoHud accepts six RGB digits without '#'.
 export function rgbToHsl(hex: string): [number, number, number] {
   const parts = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
   const [r, g, b] = parts;
@@ -161,47 +162,8 @@ export function hslToHex(hue: number, saturation: number, lightness: number): st
   return channel(0) + channel(8) + channel(4);
 }
 
-export type OpaqueColorPickerProps = {
-  title: string; hex: string; closeModal: () => void; onConfirm: (hex: string) => void;
-};
-export function OpaqueColorPicker({title, hex, closeModal, onConfirm}: OpaqueColorPickerProps) {
-  const [initialH, initialS, initialL] = rgbToHsl(hex);
-  const [h, setH] = useState(initialH);
-  const [s, setS] = useState(initialS);
-  const [l, setL] = useState(initialL);
-  const preview = hslToHex(h, s, l);
-  const [hexOverride, setHexOverride] = useState<string|null>(null);
-  const hexValue = hexOverride ?? preview;
-  const validHex = /^#?[0-9A-Fa-f]{6}$/.test(hexValue);
-  const chosen = validHex ? hexValue.replace(/^#/, "").toUpperCase() : preview;
-  return (
-    <ConfirmModal strTitle={title} bAllowFullSize onCancel={closeModal}
-      onOK={() => { onConfirm(chosen); closeModal(); }}>
-      <div style={{padding: "8px 4px 14px"}}>
-        <div style={{display: "flex", alignItems: "center", gap: 12, marginBottom: 12}}>
-          <div style={{height: 48, width: 48, borderRadius: 5,
-            backgroundColor: "#" + chosen, border: "1px solid #8794a4"}} />
-          <div>
-            <div>#{chosen}</div>
-            <div style={{fontSize: 12, opacity: 0.7}}>Opaque RGB color (100% alpha)</div>
-          </div>
-        </div>
-        <TextField label="HEX color (#RRGGBB)" value={hexValue}
-          onChange={event=>setHexOverride(event.currentTarget.value.slice(0,7))}
-          description={validHex?"Exact RGB color. Edit with SteamOS keyboard.":"Invalid HEX — the slider color will be used."}/>
-        <SliderField showValue editableValue label="Hue"
-          value={h} min={0} max={360} step={1}
-          onChange={v=>{setH(v);setHexOverride(null);}} />
-        <SliderField showValue editableValue label="Saturation"
-          value={s} min={0} max={100} step={1}
-          onChange={v=>{setS(v);setHexOverride(null);}} />
-        <SliderField showValue editableValue label="Lightness"
-          value={l} min={0} max={100} step={1}
-          onChange={v=>{setL(v);setHexOverride(null);}} />
-      </div>
-    </ConfirmModal>
-  );
-}
+// Shared visual HSV picker, used by QAM, layout editor and gradient stops.
+export {OpaqueColorPicker, type OpaqueColorPickerProps} from "./components/OpaqueColorPicker";
 export const groupIcons: Record<string, ReactNode> = {global:<FaPalette/>,fps:<FaTachometerAlt/>,cpu:<FaMicrochip/>,gpu:<FaDesktop/>,ram:<FaMemory/>,vram:<FaMemory/>,battery:<FaBatteryThreeQuarters/>,time:<FaClock/>,tdp:<FaBolt/>,draw:<FaBolt/>,values:<FaHashtag/>};
 export function RenameStyleModal({value,slot,onConfirm,onCancel}:{
   value:string; slot:string; onConfirm:(value:string)=>void; onCancel:()=>void;

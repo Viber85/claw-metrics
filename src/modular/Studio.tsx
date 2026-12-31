@@ -1,6 +1,6 @@
 import {ShapePathEditor} from './ShapePathEditor';
 import {ShapePaint} from './CustomShape';
-import {isCustom,isCustomShape,isCustomText,shapeDefault,shapeNames,shapes,type ShapeKind} from './custom-shapes';
+import {isCustom,isCustomShape,isCustomText,shapeDefault,shapeNames,creatableShapes,type ShapeKind} from './custom-shapes';
 import {FiSquare,FiType} from 'react-icons/fi';
 import {builtInTemplates} from './templates';
 import {SavedOverlayPreview} from './SavedOverlayPreview';
@@ -67,6 +67,7 @@ import { styleSlotIds, styleMetricUpdatesFrom } from '../style-presets';
 type Size = { width: number; height: number };
 export type StudioProps = {
   layout: Layout;
+  gradientPanel?: ReactNode;
   active: Node;
   owner?: Node;
   settings: Settings;
@@ -787,6 +788,7 @@ export function Studio(p: StudioProps) {
         : panel === 'new'
           ? 'New overlay'
           : 'Add metric';
+  if(p.gradientPanel)return p.gradientPanel;
   if(pathEditor)return <ShapePathEditor node={pathEditor.node} creating={pathEditor.creating} snap={snap} grid={grid} topSafeInset={p.topSafeInset} onCancel={()=>setPathEditor(null)} onSave={shape=>{
    if(pathEditor.creating)p.add('metric','custom.shape',{name:'Custom path',shape,width:pathEditor.node.width,height:pathEditor.node.height});
    else p.patch({shape});
@@ -976,7 +978,7 @@ export function Studio(p: StudioProps) {
                       {addSection==='Groups'&&<DialogButton onClick={()=>p.add('group')}>Add group</DialogButton>}
                       {addSection==='Custom'&&<>
                        <strong>Custom shapes</strong>
-                       <div className="cm-custom-grid">{shapes.filter(k=>k!=='path').map(kind=><DialogButton key={kind} aria-label={'Add '+shapeNames[kind]} onClick={()=>p.add('metric','custom.shape',{name:shapeNames[kind],shape:shapeDefault(kind),...(kind==='line'?{height:8,outline:true,outlineWidth:2}:{})})}><ShapePaint shape={shapeDefault(kind)} width={36} height={24} color="currentColor"/><span>{shapeNames[kind]}</span></DialogButton>)}</div>
+                       <div className="cm-custom-grid">{creatableShapes.map(kind=><DialogButton key={kind} aria-label={'Add '+shapeNames[kind]} onClick={()=>p.add('metric','custom.shape',{name:shapeNames[kind],shape:shapeDefault(kind),...(kind==='line'?{height:8,outline:true,outlineWidth:2}:{})})}><ShapePaint shape={shapeDefault(kind)} width={36} height={24} color="currentColor"/><span>{shapeNames[kind]}</span></DialogButton>)}</div>
                        <DialogButton onClick={()=>setPathEditor({node:metric('custom.shape',{name:'Custom path',shape:shapeDefault('path')}),creating:true})}><FiEdit2/>Pen Tool</DialogButton>
                        <DialogButton onClick={()=>p.add('metric','custom.text',{name:'Custom text'})}><FiType/>Custom text</DialogButton>
                       </>}

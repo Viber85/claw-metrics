@@ -1,4 +1,8 @@
-import {isCustom,isCustomShape,isCustomText,shapeDefault,textDefault,shapes,shapeNames,type ShapeKind,type ShapeSpec,type TextSpec} from './custom-shapes';
+import {CustomShape} from './CustomShape';
+import {MetricIndicator} from './MetricIndicator';
+import {GradientEditor} from './GradientEditor';
+import {gradientCss,gradientDefault,type GradientSpec} from './gradient-spec';
+import {isCustom,isCustomShape,isCustomText,shapeDefault,textDefault,creatableShapes,canRoundCorners,shapeCornerRadius,shapeNames,type ShapeKind,type ShapeSpec,type TextSpec} from './custom-shapes';
 import type {StudioProps} from './Studio';
 import {useEffect,useRef,useState, type ReactNode} from 'react';
 import {ConfirmModal,DialogButton,DropdownItem,Focusable,TextField,ToggleField,showModal} from '@decky/ui';
@@ -35,6 +39,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
  const [styleStore,SS]=useState<BuilderStyleStore>(()=>({presets:settings.style_presets||{},names:settings.style_names||{}}));
  const [saveOpen,SaveOpen]=useState(false),[saveSlot,SaveSlot]=useState('new'),[styleName,StyleName]=useState(''),[saving,Saving]=useState(false),[saveMessage,SaveMessage]=useState('');
  const [saved,Saved]=useState<{slot:string;snapshot:string}|null>(null);
+ const [gradientEdit,setGradientEdit]=useState<{value:GradientSpec;key:'fillGradient'|'strokeGradient';title:string;kind:'fill'|'stroke'|'text'|'indicator'}|null>(null);
  const initialSnapshot=useRef(JSON.stringify([validate(splitLegacyTdp(initial)),{rounding:settings.rounding??10,opacity:settings.opacity??80,graph_style:settings.graph_style??'line',unit_superscript:settings.unit_superscript??false}]));
  useEffect(()=>{
    const el=stage.current;if(!el)return;
@@ -47,7 +52,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
    if(typeof ResizeObserver==='undefined')return ()=>win?.removeEventListener('resize',updateScreen);
    const observer=new ResizeObserver(()=>{read();updateScreen()});observer.observe(el);
    return ()=>{observer.disconnect();win?.removeEventListener('resize',updateScreen)};
- },[]);
+ },[!!gradientEdit]);
  useEffect(()=>{
    const node=stage.current?.querySelector<HTMLElement>('.modular-hud > .hud-group-node');
    if(!node)return;
@@ -57,7 +62,7 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
    if(typeof ResizeObserver==='undefined')return;
    const observer=new ResizeObserver(read);observer.observe(node);
    return ()=>observer.disconnect();
- },[layout,appearance,zoom,previewViewport.width,previewViewport.height,settings.fontsize,settings.sans]);
+ },[layout,appearance,zoom,previewViewport.width,previewViewport.height,settings.fontsize,settings.sans,!!gradientEdit]);
  const freeCanvas=Workspace&&layout.root.free;
  const previewContent=freeCanvas?{width:Math.max(1,screenSize.width*zoom)+2*PREVIEW_SAFE_MARGIN,height:Math.max(1,screenSize.height*zoom)+2*PREVIEW_SAFE_MARGIN}:previewCanvasSize(previewViewport,{width:overlaySize.width*zoom,height:overlaySize.height*zoom},zoom,Workspace?{
    x:layout.x*(layout.anchor.endsWith('center')?2:1),y:layout.y*(layout.anchor.startsWith('center-')?2:1)
@@ -172,12 +177,43 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
   const dims=family(token)===family(active.token)?{}:(({width,height})=>({width,height}))(metric(token));
   const i=isIndicator(token)?indicatorSettings(token):undefined;
   const config=i&&indicatorSelected?{...indicator,...{min:i.min,max:i.max,thresholds:[]}}:i;
-  patch({token,name:catalog[token],...dims,indicator:config,graphPresentation:isGraph(token)?active.graphPresentation??(Workspace?graphRecommended(token):undefined):undefined,...(canTransformIcon(token)?{}:{iconRotation:undefined,iconFlipX:undefined,iconFlipY:undefined}),minWidth:isIcon(token)||isGraph(token)||isIndicator(token)||token==='separator'||token==='tdp.value'?undefined:active.minWidth});
+  patch({token,name:catalog[token],...dims,indicator:config,...(!isIndicator(token)?{fillGradient:undefined}:{}),graphPresentation:isGraph(token)?active.graphPresentation??(Workspace?graphRecommended(token):undefined):undefined,...(canTransformIcon(token)?{}:{iconRotation:undefined,iconFlipX:undefined,iconFlipY:undefined}),minWidth:isIcon(token)||isGraph(token)||isIndicator(token)||token==='separator'||token==='tdp.value'?undefined:active.minWidth});
  };
  const canSetMinimumWidth=active.kind==='metric'&&!graphSelected&&!iconSelected&&!indicatorSelected&&!customSelected&&!['separator','tdp.value'].includes(active.token);
  const setAnchor=(anchor:string)=>commit({...layout,anchor,y:anchor.startsWith('center-')?(layout.anchor.startsWith('center-')?layout.y:0):Math.max(0,layout.y)});
  const toggleFree=(id:string)=>commit(enableFree(layout,id,readFreeBoxes(stage.current,zoom)));
  const patchIndicator=(values:Partial<IndicatorSettings>)=>patch({indicator:{...indicator,...values}});
+ const beginGradient=(key:'fillGradient'|'strokeGradient',title:string,kind:'fill'|'stroke'|'text'|'indicator',value:GradientSpec)=>setGradientEdit({key,title,kind,value});
+ const solidBase=active.color||'#5E6AD2';
+ const legacyShapeGradient=()=>gradientDefault(solidBase,shape.endColor||'#A1D678',shape.angle);
+ const legacyIndicatorGradient=()=>{
+  const g=indicator.gradient;
+  const result=gradientDefault(g?.colors[0]||solidBase,g?.colors[g.colors.length-1]||'#D7A642',indicator.shape==='vertical'?-90:0);
+  if(g){result.colors=g.colors.map((color,i)=>({color,position:100*i/(g.colors.length-1)}));result.reverse=g.reverse;}
+  return result;
+ };
+ const gradientButton=(label:string,key:'fillGradient'|'strokeGradient',kind:'fill'|'stroke'|'text'|'indicator',value:GradientSpec)=> <DialogButton className="cm-compact-row" aria-label={label} onClick={()=>beginGradient(key,label,kind,value)}><span className="cm-compact-label">{label}</span><span className="cm-compact-value"><span className="cm-color-chip" style={{backgroundImage:gradientCss(value,96,24),backgroundSize:'100% 100%',backgroundRepeat:'no-repeat'}}/>Edit</span></DialogButton>;
+ const gradientPanel=gradientEdit?<GradientEditor value={gradientEdit.value} title={gradientEdit.title} previewKind={gradientEdit.kind} previewWidth={active.width} previewHeight={active.height} topSafeInset={topSafeInset} renderPreview={(draft,w,h)=>{
+   const factor=Math.min(w/Math.max(1,active.width),h/Math.max(1,active.height));
+   // Work in the element's local (unrotated) coordinate space like a vector editor.
+   if(gradientEdit.kind==='fill'||gradientEdit.kind==='stroke'){
+    const preview={...active,width:w,height:h,rotation:0,skew:0,shape:{...shape,fill:gradientEdit.kind==='fill'?'gradient' as const:shape.fill,radius:shape.radius*factor,cornerRadius:shape.cornerRadius===undefined?undefined:shape.cornerRadius*factor},outlineWidth:(active.outlineWidth??1)*factor,[gradientEdit.key]:draft};
+    return <CustomShape node={preview} color={solidBase}/>;
+   }
+   if(gradientEdit.kind==='indicator'){
+    const source=indicatorSources[active.token],sample=indicator.min+(indicator.max-indicator.min)*.75;
+    return <MetricIndicator node={{...active,width:w,height:h,indicator:{...indicator,thickness:indicator.thickness*factor,thresholds:[]},fillGradient:draft}} reading={sample.toFixed(1)+(source?.unit?' '+source.unit:'')} color={solidBase}/>;
+   }
+   return <span style={{display:'block',width:w,height:h,overflow:'hidden',overflowWrap:'anywhere',whiteSpace:'pre-wrap',textAlign:customText.alignment,fontSize:Math.max(1,customText.size*factor),letterSpacing:customText.spacing*factor,opacity:customText.opacity/100,backgroundImage:gradientCss(draft,w,h),backgroundSize:'100% 100%',backgroundRepeat:'no-repeat',backgroundClip:'text',WebkitBackgroundClip:'text',WebkitTextFillColor:'transparent',color:'transparent'}}>{customText.content}</span>;
+ }} onClose={()=>setGradientEdit(null)} onConfirm={value=>{
+    const change:Partial<Node>={[gradientEdit.key]:value};
+    if(gradientEdit.kind==='indicator'){
+      const colors=[value.colors[0].color,value.colors[value.colors.length-1].color];
+      change.indicator={...indicator,gradient:{colors,reverse:value.reverse}};
+    }
+    if(gradientEdit.kind==='fill')change.shape={...shape,fill:'gradient'};
+    patch(change);setGradientEdit(null);
+ }}/>:null;
  const shapeLabels:Record<IndicatorShape,string>={horizontal:'Horizontal bar',vertical:'Vertical bar',ring:'Circular gauge',semicircle:'Semicircular gauge',segmented:'Segmented bar','radial-segments':'Radial segments'};
  const changeShape=(shape:IndicatorShape)=>patch({...indicatorDimensions(shape),indicator:{...indicator,shape,...(isSegmentedIndicator(shape)?{segmentCount:indicator.segmentCount??DEFAULT_SEGMENT_COUNT,segmentGap:indicator.segmentGap??DEFAULT_SEGMENT_GAP,...(shape==='radial-segments'&&!isSegmentedIndicator(indicator.shape)?{rounded:false}:{})}:{segmentCount:undefined,segmentGap:undefined})}});
  const sourceRange=indicatorSources[active.token]?.max??100;
@@ -244,15 +280,23 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
    <small>{autoFgGraph?'Auto: measured intervals when available, otherwise estimated FG FPS samples (derived metrics show ~). Native shows measured history only.':'Preview uses simulated samples. Smoothing affects only the line; peak markers retain raw spikes. Native uses the overlay’s default graph style.'}</small>
  </>;
  const customShapeFields=<>
- {select('Shape type',shape.kind,shapes.filter(k=>k!=='path'||shape.kind==='path').map(data=>({data,label:shapeNames[data]})),value=>patchShape({...shapeDefault(value as ShapeKind),fill:value==='line'?'none':shape.fill,endColor:shape.endColor,angle:shape.angle}))}
- {select('Fill',shape.fill,[{data:'solid',label:'Solid'},{data:'gradient',label:'Gradient'},{data:'none',label:'None'}],fill=>patchShape({fill:fill as ShapeSpec['fill']}))}
- {colors(shape.fill==='gradient'?'Start color':'Shape color','color')}
- {shape.fill==='gradient'&&<>{indicatorColor('End color',shape.endColor,endColor=>patchShape({endColor}))}{slider('Gradient angle (°)',shape.angle,-180,360,angle=>patchShape({angle}))}</>}
+ {select('Shape type',shape.kind,([...creatableShapes,...(creatableShapes.some(k=>k===shape.kind)?[]:[shape.kind])]).map(data=>({data,label:shapeNames[data]})),value=>patch({shape:{...shapeDefault(value as ShapeKind),fill:value==='line'?'none':shape.fill,endColor:shape.endColor,angle:shape.angle,cornerRadius:shapeCornerRadius(shape),lineCap:shape.lineCap}}))}
+ {shape.closed&&shape.kind!=='line'&&<>
+ {select('Fill',shape.fill,[{data:'solid',label:'Solid'},{data:'gradient',label:'Gradient'},{data:'none',label:'None'}],fill=>patch({shape:{...shape,fill:fill as ShapeSpec['fill']},...(fill!=='gradient'?{fillGradient:undefined}:{})}))}
+ {shape.fill==='solid'&&colors('Shape color','color')}
+ {shape.fill==='gradient'&&<>{!active.fillGradient&&<>{colors('Start color','color')}{indicatorColor('End color',shape.endColor,endColor=>patchShape({endColor}))}{slider('Gradient angle (°)',shape.angle,-180,360,angle=>patchShape({angle}))}</>}{gradientButton('Edit fill gradient','fillGradient','fill',active.fillGradient??legacyShapeGradient())}</>}
+ </>}
  {slider('Opacity (%)',active.opacity,0,100,opacity=>patch({opacity}))}
- {shape.kind==='rounded'&&slider('Corner radius (px)',shape.radius,0,500,radius=>patchShape({radius}))}
- {shape.kind==='slanted'&&slider('Slant (°)',shape.slant,-45,45,slant=>patchShape({slant}))}
+ {canRoundCorners(shape.kind)&&slider('Corner radius (px)',shapeCornerRadius(shape),0,500,cornerRadius=>patchShape({cornerRadius}))}
+ {shape.kind==='slanted'&&slider('Legacy slant (°)',shape.slant,-45,45,slant=>patchShape({slant}))}
+ {shape.kind!=='line'&&slider('Skew (°)',active.skew??0,-45,45,skew=>patch({skew}))}
+ {(shape.kind==='line'||!shape.closed)&&select('Line cap',shape.lineCap??'round',[{data:'butt',label:'Flat'},{data:'round',label:'Round'}],lineCap=>patchShape({lineCap:lineCap as ShapeSpec['lineCap']}))}
  <Toggle label="Outline" checked={active.outline} onChange={outline=>patch({outline})}/>
- {active.outline&&<>{colors('Outline color','outlineColor')}{slider('Outline width (px)',active.outlineWidth??1,0,12,outlineWidth=>patch({outlineWidth}))}{slider('Outline opacity (%)',active.outlineOpacity??100,0,100,outlineOpacity=>patch({outlineOpacity}))}</>}
+ {(active.outline||shape.kind==='line'||!shape.closed)&&<>
+ {select('Stroke style',active.strokeGradient?'gradient':'solid',[{data:'solid',label:'Solid'},{data:'gradient',label:'Gradient'}],style=>patch({strokeGradient:style==='gradient'?gradientDefault(active.outlineColor||solidBase,shape.endColor||'#A1D678'):undefined}))}
+ {active.strokeGradient?gradientButton('Edit stroke gradient','strokeGradient','stroke',active.strokeGradient):colors('Outline color',active.outline?'outlineColor':'color')}
+ {active.outline&&<>{slider('Outline width (px)',active.outlineWidth??1,0,12,outlineWidth=>patch({outlineWidth}))}{slider('Outline opacity (%)',active.outlineOpacity??100,0,100,outlineOpacity=>patch({outlineOpacity}))}</>}
+ </>}
  {slider('Rotation (°)',active.rotation??0,-180,180,rotation=>patch({rotation}))}<small>Custom shapes are drawn by Advanced. Native reserves their space without drawing them.</small>
  </>;
  const appearanceFields=shapeSelected?customShapeFields:<>{textSelected&&<>
@@ -261,7 +305,10 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
  {slider('Letter spacing (px)',customText.spacing,-5,40,spacing=>patchText({spacing}))}
  {select('Text alignment',customText.alignment,['left','center','right'].map(data=>({data,label:data})),alignment=>patchText({alignment:alignment as TextSpec['alignment']}))}
  {slider('Text opacity (%)',customText.opacity,0,100,opacity=>patchText({opacity}))}
+ {slider('Skew (°)',active.skew??0,-45,45,skew=>patch({skew}))}
  {slider('Rotation (°)',active.rotation??0,-180,180,rotation=>patch({rotation}))}
+ {select('Text fill',active.fillGradient?'gradient':'solid',[{data:'solid',label:'Solid'},{data:'gradient',label:'Gradient'}],style=>patch({fillGradient:style==='gradient'?gradientDefault(solidBase,'#A1D678'):undefined}))}
+ {active.fillGradient&&gradientButton('Edit text gradient','fillGradient','text',active.fillGradient)}
  <small>Custom text is displayed by Advanced.</small></>}{active.kind==='metric'&&canTransformIcon(active.token)&&<>{select('Icon rotation',String(active.iconRotation??0),[0,90,180,270].map(degrees=>({data:String(degrees),label:`${degrees}°`})),value=>patch({iconRotation:Number(value) as IconRotation}))}<Toggle label="Flip horizontally" checked={active.iconFlipX??false} onChange={iconFlipX=>patch({iconFlipX})}/><Toggle label="Flip vertically" checked={active.iconFlipY??false} onChange={iconFlipY=>patch({iconFlipY})}/></>}{!Workspace&&isOverlay&&<>{select('Font family',fontFamily(appearance.font_family??settings.font_family),fontPreviewChoices(false,Boolean(appearance.font_italic??settings.font_italic)),value=>patchAppearance({font_family:fontFamily(value),font_italic:value==='barlow'?false:appearance.font_italic??settings.font_italic}),!(appearance.sans??settings.sans))}<Toggle label={fontItalicLabel(fontFamily(appearance.font_family??settings.font_family))} checked={Boolean(appearance.font_italic??settings.font_italic)} onChange={font_italic=>patchAppearance({font_italic})} disabled={fontFamily(appearance.font_family??settings.font_family)==='barlow'||!(appearance.sans??settings.sans)}/></>}{active.kind==='group'&&active.id!==layout.root.id&&<>{slider('Corner radius',active.cornerRadius??(active.outline?6:0),0,1000,cornerRadius=>patch({cornerRadius}))}{slider('Background skew (°)',active.backgroundSkew??0,-20,20,backgroundSkew=>patch({backgroundSkew}))}</>}{!(active.kind==='metric'&&(graphSelected||iconSelected||indicatorSelected||active.token==='separator'))&&<>{active.kind==='metric'&&select('Font family',active.fontFamily??'inherit',fontPreviewChoices(true,active.fontStyle==='italic'||(active.fontStyle===undefined&&Boolean(appearance.font_italic??settings.font_italic))),value=>patch({fontFamily:value==='inherit'?undefined:fontFamily(value),...(value==='barlow'?{fontStyle:undefined}:{})}),(appearance.sans??settings.sans)===false)}{active.kind==='metric'&&select('Font style',(active.fontFamily??fontFamily(appearance.font_family??settings.font_family))==='barlow'?'normal':active.fontStyle??'inherit',[{data:'inherit',label:'Use global style'},{data:'normal',label:'Normal'},...((active.fontFamily??fontFamily(appearance.font_family??settings.font_family))==='barlow'?[]:[{data:'italic',label:fontItalicLabel(active.fontFamily??fontFamily(appearance.font_family??settings.font_family))}])],value=>patch({fontStyle:value==='inherit'?undefined:value as 'normal'|'italic'}),(appearance.sans??settings.sans)===false||(active.fontFamily??fontFamily(appearance.font_family??settings.font_family))==='barlow')}{active.kind==='metric'&&(active.fontFamily??fontFamily(appearance.font_family??settings.font_family))==='barlow'&&<small>Barlow: normal cut only.</small>}{select('Font weight',active.fontWeight||'inherit',[{data:'inherit',label:'Automatic (group / plugin)'},...['light','regular','semibold','bold'].map((data,index)=>({data,label:fontWeightNames(active.fontFamily??fontFamily(appearance.font_family??settings.font_family))[index]+((active.fontFamily??fontFamily(appearance.font_family??settings.font_family))==='quantico'&&[0,2].includes(index)?' (fallback)':'')}))],value=>patch({fontWeight:value==='inherit'?undefined:value as FontWeight}),(appearance.sans??settings.sans)===false)}{(appearance.sans??settings.sans)===false&&<small>Enable Use bundled font in Colors &amp; Fonts to choose font family and weight.</small>}</>}{isOverlay&&<><Focusable flow-children="row" className="claw-builder-fields">{slider('Corner radius',appearance.rounding,0,1000,rounding=>patchAppearance({rounding}))}{slider('Overlay background opacity (%)',active.background?active.opacity:appearance.opacity,0,100,opacity=>active.background?patch({opacity}):patchAppearance({opacity}))}</Focusable><Focusable flow-children="row" className="claw-builder-tools">{button('Pill shape',()=>patchAppearance({rounding:1000}))}</Focusable><Toggle label="Superscript units (°C, MHz, GiB, ms, W, %)" checked={appearance.unit_superscript} onChange={unit_superscript=>patchAppearance({unit_superscript})}/></>}{active.kind==='metric'&&<>{Workspace&&graphSelected&&<small className="cm-graph-section">Graph appearance · Advanced renderer</small>}{graphSelected&&(Workspace?select('Graph style',graph.style,[{data:'inherit',label:'Use overlay style'},...graphStyleChoices.map(({id,label})=>({data:id,label}))],style=>patchGraph({style:style as GraphNodeStyle})):select('Graph style',appearance.graph_style,graphStyleChoices.map(({id,label})=>({data:id,label})),graph_style=>patchAppearance({graph_style:graph_style as GraphStyle})))}{Workspace&&active.token==='graph.framegen'&&<small>Auto switches between measured FG intervals and estimated FG FPS; derived readings show ~.</small>}{active.token==='separator'&&<>
     {select('Separator orientation',active.axis,[{data:'row',label:'Horizontal'},{data:'column',label:'Vertical'}],axis=>patch({axis:axis as Node['axis']}))}
     <Focusable flow-children="row" className="claw-builder-fields">
@@ -273,8 +320,10 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
   </>}{colors(indicatorSelected?'Fill color':iconSelected?'Icon color':graphSelected?'Graph color':active.token==='separator'?'Separator color':'Color override','color')}
  {Workspace&&graphSelected&&<CompactNumber disabled={graph.style==='bars'||(graph.style==='inherit'&&appearance.graph_style==='bars')} label="Line thickness (px)" value={graph.thickness} min={.5} max={3} step={.5} onChange={thickness=>patchGraph({thickness})}/>}
  {graphControls}
- {indicatorSelected&&<>{select('Fill style',indicator.gradient?'gradient':'solid',[{data:'solid',label:'Solid'},{data:'gradient',label:'Gradient'}],style=>patchIndicator({gradient:style==='gradient'?{colors:[active.color||'#5AB6D9','#D7A642'],reverse:false}:undefined}))}
- {indicator.gradient&&<>{select('Gradient colors',String(indicator.gradient.colors.length),[{data:'2',label:'2 colors'},{data:'3',label:'3 colors'}],count=>{const g=indicator.gradient!;patchIndicator({gradient:{...g,colors:count==='3'?[g.colors[0],'#A1D678',g.colors[g.colors.length-1]]:[g.colors[0],g.colors[g.colors.length-1]]}})})}{indicator.gradient.colors.map((c,index)=>indicatorColor('Gradient color '+(index+1),c,color=>{const g=indicator.gradient!;patchIndicator({gradient:{...g,colors:g.colors.map((old,j)=>j===index?color:old)}})}))}<Toggle label="Reverse gradient" checked={indicator.gradient.reverse} onChange={reverse=>patchIndicator({gradient:{...indicator.gradient!,reverse}})}/><small>Colors span the full range. An active threshold replaces the gradient with its solid color.</small></>}
+ {indicatorSelected&&<>{select('Fill style',indicator.gradient?'gradient':'solid',[{data:'solid',label:'Solid'},{data:'gradient',label:'Gradient'}],style=>patch({indicator:{...indicator,gradient:style==='gradient'?{colors:[active.color||'#5AB6D9','#D7A642'],reverse:false}:undefined},fillGradient:undefined}))}
+ {indicator.gradient&&!active.fillGradient&&<>{select('Gradient colors',String(indicator.gradient.colors.length),[{data:'2',label:'2 colors'},{data:'3',label:'3 colors'}],count=>{const g=indicator.gradient!;patchIndicator({gradient:{...g,colors:count==='3'?[g.colors[0],'#A1D678',g.colors[g.colors.length-1]]:[g.colors[0],g.colors[g.colors.length-1]]}})})}{indicator.gradient.colors.map((c,index)=>indicatorColor('Gradient color '+(index+1),c,color=>{const g=indicator.gradient!;patchIndicator({gradient:{...g,colors:g.colors.map((old,j)=>j===index?color:old)}})}))}<Toggle label="Reverse gradient" checked={indicator.gradient.reverse} onChange={reverse=>patchIndicator({gradient:{...indicator.gradient!,reverse}})}/><small>Colors span the full range. An active threshold replaces the gradient with its solid color.</small></>}
+ {indicator.gradient&&gradientButton('Edit advanced gradient','fillGradient','indicator',active.fillGradient??legacyIndicatorGradient())}
+ {active.fillGradient&&<small>Advanced gradient; active thresholds override it. Native uses the two endpoint colors.</small>}
  {indicatorColor('Track color',indicator.trackColor,trackColor=>patchIndicator({trackColor}))}{slider('Thickness (px)',indicator.thickness,1,120,thickness=>patchIndicator({thickness}))}{isSegmentedIndicator(indicator.shape)&&<>{slider('Segments',indicator.segmentCount??DEFAULT_SEGMENT_COUNT,2,32,segmentCount=>patchIndicator({segmentCount}))}{slider('Segment gap (px)',indicator.segmentGap??DEFAULT_SEGMENT_GAP,0,24,segmentGap=>patchIndicator({segmentGap}))}<small>Filled segments approximate the reading. Gaps and rounded radial ends adapt to small sizes.</small></>}<Toggle label="Rounded ends" checked={indicator.rounded} onChange={rounded=>patchIndicator({rounded})}/>{slider('Fill opacity (%)',indicator.fillOpacity,0,100,fillOpacity=>patchIndicator({fillOpacity}))}{slider('Track opacity (%)',indicator.trackOpacity,0,100,trackOpacity=>patchIndicator({trackOpacity}))}{thresholdFields}</>}</>}{indicatorSelected&&<DialogButton aria-label="Background & outline" aria-expanded={appearanceDisclosure===active.id} onClick={()=>setAppearanceDisclosure(appearanceDisclosure===active.id?null:active.id)}>Background & outline {appearanceDisclosure===active.id?'▾':'›'}</DialogButton>}{!textSelected&&(!indicatorSelected||appearanceDisclosure===active.id)&&<>{colors('Group / element background','background')}{active.background&&active.id!==layout.root.id&&slider('Background opacity (%)',active.opacity,0,100,opacity=>patch({opacity}))}<Toggle label="Outline" checked={active.outline} onChange={outline=>patch({outline})}/>{active.kind==='group'&&active.outline&&<>{colors('Outline color','outlineColor')}<Focusable flow-children="row" className="claw-builder-fields">{slider('Outline thickness (px)',active.outlineWidth??1,0,12,outlineWidth=>patch({outlineWidth}))}{slider('Outline opacity (%)',active.outlineOpacity??100,0,100,outlineOpacity=>patch({outlineOpacity}))}</Focusable></>}</>}</>;
  const positionFields=<>{select('Anchor',layout.anchor,anchors.map(data=>({data,label:data==='center-left'?'Center left':data==='center-right'?'Center right':data})),setAnchor)}<Focusable flow-children="row" className="claw-builder-fields">{slider('Horizontal offset',layout.x,0,2000,x=>commit({...layout,x}))}{slider(layout.anchor.startsWith('center-')?'Vertical offset from center':'Vertical offset',layout.y,layout.anchor.startsWith('center-')?-2000:0,2000,y=>commit({...layout,y}))}</Focusable></>;
  const preview=(highlight='',view=layout)=><div ref={stage} className="claw-builder-stage" data-free={!!view.root.free} tabIndex={0} role="region" aria-label="Scrollable overlay preview" title="Scroll only when the overlay exceeds this view" onKeyDown={event=>{if(event.target!==event.currentTarget)return;const directions:Record<string,[number,number]>={ArrowLeft:[-60,0],ArrowRight:[60,0],ArrowUp:[0,-60],ArrowDown:[0,60]};const delta=directions[event.key];if(delta&&(event.currentTarget.scrollWidth>event.currentTarget.clientWidth||event.currentTarget.scrollHeight>event.currentTarget.clientHeight)){event.preventDefault();event.stopPropagation();event.currentTarget.scrollBy({left:delta[0],top:delta[1],behavior:'auto'})}}}><div className="claw-builder-screen" style={{width:previewContent.width,height:previewContent.height,padding:PREVIEW_SAFE_MARGIN}}><div className="claw-builder-game-screen" style={{position:'relative',width:previewContent.width-PREVIEW_SAFE_MARGIN*2,height:previewContent.height-PREVIEW_SAFE_MARGIN*2,overflow:'hidden'}}><div style={{position:'relative',width:(previewContent.width-PREVIEW_SAFE_MARGIN*2)/zoom,height:(previewContent.height-PREVIEW_SAFE_MARGIN*2)/zoom,transform:`scale(${zoom})`,transformOrigin:'top left'}}><ModularHud layout={view} settings={{...settings,...appearance,enabled:true}} data={initialData} selected={highlight||(Workspace&&!inspect?'':active.id)} onSelect={choose}/></div></div></div></div>;
@@ -300,10 +349,11 @@ export function Builder({initial,settings,onApply,onSaveStyle,onExport,closeModa
  };
  const unchanged=snapshot()===initialSnapshot.current;
  const currentSlot=saved?.snapshot===snapshot()?saved.slot:unchanged?settings.active_style:null;
- if(Workspace)return <Workspace {...{dirty:!unchanged,currentSlot,layout,active,owner,choose,inspect,Inspect,commit,patch,add,appearance,patchAppearance,
+ if(Workspace)return <Workspace {...{gradientPanel,dirty:!unchanged,currentSlot,layout,active,owner,choose,inspect,Inspect,commit,patch,add,appearance,patchAppearance,
    settings:{...settings,...appearance},elementFields,appearanceFields,spacingFields,dataFields,actionFields,positionFields,preview,
    undo,redo,canUndo:!!past.length,canRedo:!!future.length,zoom,setZoom:Z,previewViewport,overlaySize,screenSize,
    styleStore,saveForm,toggleSave,saveOpen,saving,replaceDraft,apply,close,error,topSafeInset,preferFree,guardTextEnter}}/>;
+ if(gradientPanel)return gradientPanel;
  // SteamOS draws the status/navigation row over routed plugin pages. Reserve
  // its height INSIDE the fixed page box so the footer remains at its old Y.
  // DevLab uses zero inset because its page has no SteamOS status overlay.

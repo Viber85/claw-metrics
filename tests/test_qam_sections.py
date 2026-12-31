@@ -777,7 +777,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('style_names: Record<string,string>', SOURCE)
         self.assertIn('onClick={()=>update({font_weight:weight})}', SOURCE)
         self.assertNotIn('font_weight:weight,token_weights:{}', SOURCE)
-        self.assertIn('HEX color (#RRGGBB)', SOURCE)
+        self.assertIn('HEX color (#RRGGBB)', (SRC / 'components/OpaqueColorPicker.tsx').read_text())
         self.assertIn('showTechnical?"Hide technical details":"Show technical details"', SOURCE)
         self.assertIn('Enable Frametime', SOURCE)
         # The previous confusing legacy testing guidance is gone.

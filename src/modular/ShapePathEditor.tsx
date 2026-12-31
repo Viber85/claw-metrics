@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {DialogButton,Focusable,GamepadButton} from '@decky/ui';
 import {FiArrowLeft,FiCheck,FiPlus,FiTrash2,FiMove,FiEdit2,FiGrid,FiCrosshair,FiRotateCcw} from 'react-icons/fi';
 import {CompactNumber,CompactToggle,CompactSelect} from './CompactControls';
-import {bendSegment,corner,deleteNode,insertNode,MAX_PATH_NODES,moveNode,nearestSegment,normalized,pathData,primitiveNodes,setHandle,setNodeMode,snapPoint,shapeDefault,type Point,type PathNode,type ShapeSpec} from './custom-shapes';
+import {bendSegment,corner,deleteNode,insertNode,MAX_PATH_NODES,moveNode,nearestSegment,normalized,pathData,roundedPathData,shapeCornerRadius,primitiveNodes,setHandle,setNodeMode,snapPoint,shapeDefault,type Point,type PathNode,type ShapeSpec} from './custom-shapes';
 import type {Node} from './model';
 import {themeCSS} from '../ui-theme';
 import {studioCSS} from './studio-css';
@@ -33,7 +33,7 @@ export function ShapePathEditor({node,creating,snap:initialSnap,grid:initialGrid
  const pointer=(e:{clientX:number;clientY:number}):Point=>{const r=svg.current!.getBoundingClientRect();return {x:(e.clientX-r.left)/r.width*1000,y:(e.clientY-r.top)/r.height*1000}};
  const chosen=doc.nodes[selected];
  const valid=doc.nodes.length>=(doc.closed?3:2);
- const save=()=>{if(!valid||drag.current)return;onSave({...node.shape??shapeDefault(),kind:'path',closed:doc.closed,nodes:doc.nodes})};
+ const save=()=>{if(!valid||drag.current)return;onSave({...node.shape??shapeDefault(),kind:'path',closed:doc.closed,nodes:doc.nodes,...(node.shape?.kind==='rounded'?{cornerRadius:0}:{})})};
  const closePath=(closed:boolean)=>{if(closed&&doc.nodes.length<3)return;commit({...docRef.current,closed});if(mode==='draw')setMode('move')};
  const hit=(p:Point)=>{
   const rect=svg.current!.getBoundingClientRect(),nearest=(q:Point)=>Math.hypot((q.x-p.x)*rect.width/1000,(q.y-p.y)*rect.height/1000);
@@ -87,6 +87,7 @@ export function ShapePathEditor({node,creating,snap:initialSnap,grid:initialGrid
  const modeButtons: [Mode,string,React.ReactNode][]=[['move','Move node',<FiMove/>],['add','Add node',<FiPlus/>],['delete','Delete node',<FiTrash2/>],['bend','Bend segment',<FiEdit2/>]];
  if(creating&&!doc.closed)modeButtons.unshift(['draw','Pen',<FiEdit2/>]);
  const path=pathData(doc.nodes,doc.closed),shape=node.shape??shapeDefault();
+ const paintedPath=roundedPathData(doc.nodes,doc.closed,node.width,node.height,shape.kind==='rounded'?0:shapeCornerRadius(shape));
  const nodeR=fittedWidth/1000,rx=Math.max(6,7/Math.max(.01,nodeR)),ry=rx*ratio;
  const handle=(p:Point,i:string,active=false)=> <ellipse key={i} cx={p.x} cy={p.y} rx={rx} ry={ry} fill={active?'var(--focus)':'var(--raised)'} stroke="var(--ink)" strokeWidth="1.7" vectorEffect="non-scaling-stroke" pointerEvents="none"/>;
  const sx=spacing*1000/node.width,sy=spacing*1000/node.height;
@@ -118,7 +119,8 @@ export function ShapePathEditor({node,creating,snap:initialSnap,grid:initialGrid
       <div ref={stage} className="cm-path-stage"><div className="cm-path-drawing" style={{width:fittedWidth,height:fittedHeight}}>
        <svg ref={svg} viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="Editable Bézier path" onPointerDown={down} onPointerMove={moving} onPointerUp={e=>end(e)} onPointerCancel={e=>end(e,true)} onLostPointerCapture={e=>end(e,true)}>
         <defs><pattern id="cm-path-grid" width={sx} height={sy} patternUnits="userSpaceOnUse"><path d={`M ${sx} 0 H 0 V ${sy}`} fill="none" stroke="#ffffff30" strokeWidth="1" vectorEffect="non-scaling-stroke"/></pattern><linearGradient id="cm-path-fill" x1={.5-dx} y1={.5-dy} x2={.5+dx} y2={.5+dy}><stop offset="0" stopColor={node.color||"#5e6ad2"}/><stop offset="1" stopColor={shape.endColor}/></linearGradient></defs>
-        <path d={path} fill={doc.closed&&shape.fill!=='none'?(shape.fill==='gradient'?'url(#cm-path-fill)':node.color||'#5e6ad2'):'none'} fillOpacity={node.opacity/100} stroke="var(--focus)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
+        <path d={paintedPath} fill={doc.closed&&shape.fill!=='none'?(shape.fill==='gradient'?'url(#cm-path-fill)':node.color||'#5e6ad2'):'none'} fillOpacity={node.opacity/100} stroke="var(--focus)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap={shape.lineCap??'round'}/>
+        {path!==paintedPath&&<path d={path} fill="none" stroke="var(--focus)" strokeOpacity=".65" strokeDasharray="5 5" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
         {grid&&<rect width="1000" height="1000" fill="url(#cm-path-grid)"/>}
         {mode==='draw'&&doc.nodes.length>0&&<path d={`M ${doc.nodes[doc.nodes.length-1]!.x} ${doc.nodes[doc.nodes.length-1]!.y} L ${cursor.x} ${cursor.y}`} stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" fill="none"/>}
         {chosen&&mode!=='draw'&&['incoming','outgoing'].map(side=>{const p=chosen[side as 'incoming'|'outgoing'];return p?<g key={side}><line x1={chosen.x} y1={chosen.y} x2={p.x} y2={p.y} stroke="var(--focus)" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/>{handle(p,side,true)}</g>:null})}

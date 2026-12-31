@@ -39,6 +39,31 @@ def validate_layout(value):
             raise ValueError('Invalid color')
         return v
 
+    def gradient(g):
+        if not isinstance(g,dict) or g.get('type') not in ('linear','radial','angle','reflected','diamond') or g.get('interpolation') not in ('linear','smooth') or any(type(g.get(k)) is not bool for k in ('reverse','repeat','dither')):
+            raise ValueError('Invalid gradient')
+        def stops(items, opacity=False):
+            if not isinstance(items,list) or not 2 <= len(items) <= 16: raise ValueError('Invalid gradient stop count')
+            result=[]
+            for item in items:
+                if not isinstance(item,dict): raise ValueError('Invalid gradient stop')
+                pos=number(item.get('position'),0,100)
+                if result and pos<=result[-1]['position']: raise ValueError('Gradient positions must increase')
+                vals={'position':pos}
+                if opacity: vals['opacity']=number(item.get('opacity'),0,100)
+                else:
+                    c=color(item.get('color'))
+                    if not c: raise ValueError('Gradient color required')
+                    vals['color']=c
+                if 'midpoint' in item: vals['midpoint']=number(item['midpoint'],1,99)
+                result.append(vals)
+            if result[0]['position']!=0 or result[-1]['position']!=100: raise ValueError('Gradient endpoints required')
+            return result
+        return {'type':g['type'],'colors':stops(g.get('colors')),'opacity':stops(g.get('opacity'),True),
+                'angle':number(g.get('angle'),-180,360),'scale':number(g.get('scale'),1,400),
+                'offsetX':number(g.get('offsetX'),-100,100),'offsetY':number(g.get('offsetY'),-100,100),
+                'reverse':g['reverse'],'repeat':g['repeat'],'interpolation':g['interpolation'],'dither':g['dither']}
+
     def visit(v, depth):
         if len(ids) >= 96 or depth > 8 or not isinstance(v, dict):
             raise ValueError('Layout exceeds 96 nodes or 8 nesting levels')
@@ -61,6 +86,7 @@ def validate_layout(value):
         out['padding'] = 0
         if v['kind']=='metric' and v['token'] in CUSTOM_TOKENS:
             if 'rotation' in v: out['rotation']=number(v['rotation'],-180,180)
+            if 'skew' in v: out['skew']=number(v['skew'],-45,45)
             if v['token']=='custom.shape':
                 sh=v.get('shape')
                 if not isinstance(sh,dict) or sh.get('kind') not in ('rectangle','rounded','ellipse','triangle','line','slanted','path') or sh.get('fill') not in ('solid','gradient','none') or type(sh.get('closed')) is not bool or not color(sh.get('endColor')):
@@ -69,6 +95,10 @@ def validate_layout(value):
                     if not isinstance(p,dict): raise ValueError('Invalid path point')
                     return {k:number(p.get(k),lo,hi) for k in ('x','y')}
                 shape={'kind':sh['kind'],'fill':sh['fill'],'endColor':sh['endColor'],'angle':number(sh.get('angle'),-180,360),'radius':number(sh.get('radius'),0,500),'slant':number(sh.get('slant'),-45,45),'closed':sh['closed']}
+                if 'cornerRadius' in sh: shape['cornerRadius']=number(sh['cornerRadius'],0,500)
+                if 'lineCap' in sh:
+                    if sh['lineCap'] not in ('butt','round'): raise ValueError('Invalid line cap')
+                    shape['lineCap']=sh['lineCap']
                 if sh['kind']=='path':
                     nodes=sh.get('nodes')
                     if not isinstance(nodes,list) or not (3 if sh['closed'] else 2)<=len(nodes)<=64: raise ValueError('Invalid path length')
@@ -81,7 +111,13 @@ def validate_layout(value):
                 t=v.get('customText')
                 if not isinstance(t,dict) or not isinstance(t.get('content'),str) or len(t['content'].encode('utf-16-le','surrogatepass'))//2>240 or t.get('alignment') not in ('left','center','right'): raise ValueError('Invalid custom text')
                 out['customText']={'content':t['content'],'size':number(t.get('size'),1,300),'spacing':number(t.get('spacing'),-5,40),'alignment':t['alignment'],'opacity':number(t.get('opacity'),0,100)}
-        elif any(k in v for k in ('shape','customText','rotation')): raise ValueError('Invalid custom element properties')
+        elif any(k in v for k in ('shape','customText','rotation','skew')): raise ValueError('Invalid custom element properties')
+        if 'fillGradient' in v:
+            if v['kind']!='metric' or (v['token'] not in CUSTOM_TOKENS and not indicator): raise ValueError('Invalid element gradient')
+            out['fillGradient']=gradient(v['fillGradient'])
+        if 'strokeGradient' in v:
+            if v['kind']!='metric' or v['token']!='custom.shape': raise ValueError('Invalid stroke gradient')
+            out['strokeGradient']=gradient(v['strokeGradient'])
         if 'positionLocked' in v:
             if type(v['positionLocked']) is not bool:
                 raise ValueError('Invalid position lock')

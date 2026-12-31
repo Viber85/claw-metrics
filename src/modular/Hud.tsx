@@ -1,5 +1,6 @@
+import {gradientCss} from './gradient-spec';
 import {CustomShape} from './CustomShape';
-import {isCustomShape,isCustomText,textDefault} from './custom-shapes';
+import {isCustomShape,isCustomText,textDefault,customTransform} from './custom-shapes';
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {graphDefault,flatten,isGraph,isIcon,isIndicator,type Layout,type Node,type GraphPresentation} from './model';
 import {measureAdaptiveFree,freeReadingSlots,readingEnvelope} from './stable-readings';
@@ -261,7 +262,7 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   }
   if(isCustomText(n.token)){
    const t=n.customText??textDefault();
-   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,background:undefined,boxShadow:undefined,color}}><span data-custom-text="" style={{display:'block',flexShrink:0,width:n.width,height:n.height,fontSize:t.size,letterSpacing:t.spacing,textAlign:t.alignment,lineHeight:1.15,whiteSpace:'pre-wrap',overflow:'hidden',overflowWrap:'anywhere',opacity:t.opacity/100,transform:n.rotation?'rotate('+n.rotation+'deg)':undefined}}>{t.content}</span></div>;
+   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,background:undefined,boxShadow:undefined,color}}><span data-custom-text="" style={{display:'block',flexShrink:0,width:n.width,height:n.height,fontSize:t.size,letterSpacing:t.spacing,textAlign:t.alignment,lineHeight:1.15,whiteSpace:'pre-wrap',overflow:'hidden',overflowWrap:'anywhere',opacity:t.opacity/100,...(n.fillGradient?{backgroundImage:gradientCss(n.fillGradient,n.width,n.height),backgroundSize:'100% 100%',backgroundRepeat:'no-repeat',backgroundClip:'text',WebkitBackgroundClip:'text',color:'transparent',WebkitTextFillColor:'transparent'}:{}),transform:customTransform(n.rotation,n.skew)}}>{t.content}</span></div>;
   }
   if(isIndicator(n.token)){
    const source=n.token.slice('indicator.'.length);
