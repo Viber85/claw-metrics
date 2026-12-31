@@ -124,6 +124,10 @@ def validate_layout(value):
             t=v['textOutline']
             if not text_metric or not isinstance(t,dict) or not color(t.get('color')): raise ValueError('Invalid text outline')
             out['textOutline']={'color':t['color'],'width':number(t.get('width'),.25,6)}
+        for key,choices in (('textWidthMode',('reserved','fit')),('textAlignment',('left','center','right'))):
+            if key in v:
+                if not text_metric or v['token']=='custom.text' or v[key] not in choices: raise ValueError('Invalid metric text '+key)
+                out[key]=v[key]
         if 'textSize' in v:
             t=v['textSize']
             if not text_metric or not isinstance(t,dict): raise ValueError('Invalid text dimensions')

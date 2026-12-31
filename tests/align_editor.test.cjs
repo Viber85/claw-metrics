@@ -49,10 +49,36 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Undo');check(Math.abs(bounds(a).y-before[0].y)<1,'One undo did not restore spacing');
    await click('Undo');check(Math.abs(bounds(b).x-before[1].x)<1,'One undo did not restore alignment');
    await click('Redo');check(Math.abs(bounds(b).x-bounds(a).x)<1,'Redo failed');
+   // CPU has a locked child so can remain fixed, but moving that group as
+   // another object's neighbor must be rejected atomically.
+   const chooseKey=async label=>{control('Key object').focus();control('Key object').click();await settle();const choice=q('[role=menuitem]'+ '[aria-pressed=true]');check(choice,'Key selection must expose selected menu item');const item=[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.trim()===label);check(item,'Missing key option '+label);item.click();await settle();check(document.activeElement===control('Key object'),'Focus did not return to key selector');};
+   await chooseKey('GPU');
+   check(node(b).dataset.keyObject==='true','Key preview marker absent');
+   const rejectedY=bounds(a).y;
+   await click('Distribute vertically');
+   check(q('.cm-align-fields [role=alert]').textContent.includes('locked element'),'Locked descendant not rejected');
+   check(Math.abs(bounds(a).y-rejectedY)<1,'Rejected spacing moved locked group');
+   await chooseKey('CPU');
+   check(node(a).dataset.keyObject==='true'&&!node(b).dataset.keyObject,'Key preview did not update');
+   check(parseFloat(getComputedStyle(node(a)).outlineWidth)>parseFloat(getComputedStyle(node(b)).outlineWidth),'Key highlight not distinct');
+   await click('Apply layout');
+   const beforeKey=window.applied;
+   await click('Distribute vertically');
+   let currentOrder=[bounds(a),bounds(b),bounds(c)].sort((a,b)=>a.y-b.y);
+   check(currentOrder.slice(1).every((r,i)=>Math.abs(r.top-currentOrder[i].bottom-24*z)<1.5),'Keyed measured spacing incorrect');
+   await click('Apply layout');
+   const afterKey=window.applied;
+   check(JSON.stringify(get(afterKey.root,a))===JSON.stringify(get(beforeKey.root,a)),'Key changed');
+   check(JSON.stringify(get(afterKey.root,locked))===JSON.stringify(get(beforeKey.root,locked)),'Unselected locked group changed');
+   check(get(afterKey.root,b).freeY!==get(beforeKey.root,b).freeY,'Key distribution did not move neighbor');
+   await click('Undo');await click('Apply layout');
+   check(JSON.stringify(window.applied.root)===JSON.stringify(beforeKey.root),'Keyed distribution undo did not restore original selection');
+   await click('Done');check(q('.cm-row[data-key-object=true] [aria-label="Key object"]'),'Layers key icon absent');
+   await click('Align');await chooseKey('No key object');check(!node(a).dataset.keyObject,'Key clear failed');
    await click('Done');check(button('Align')&&checkbox('CPU').getAttribute('aria-checked')==='true','Done lost selection');
    await pick('RAM');await pick('GPU');check(!button('Align'),'Align remains with one group');
    await click('Clear');check(!q('[data-multi-selected=true]')&&!button('Align'),'Clear failed');
-   document.body.dataset.result='PASS checkbox selection, contextual Align, measured spacing, locked descendants and groups, undo/redo, clear';
+   document.body.dataset.result='PASS checkbox selection, contextual Align, measured spacing, locked descendants and groups, keyed distribution, focus restoration, undo/redo, clear';
 
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };

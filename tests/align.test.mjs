@@ -24,3 +24,53 @@ assert.equal(arrangeGroups(l,[a.id],boxes,{align:'left'}).layout,l);
 assert.equal(arrangeGroups(l,[a.id,a.children[0].id],boxes,{align:'left'}).layout,l);
 assert.equal(arrangeGroups(l,[a.id,b1.id],boxes,{axis:'x',gap:-1}).layout,l);
 console.log('PASS six align directions, exact spacing for unequal groups, order, locked descendants, locked groups, missing measurements and atomic bounds');
+
+// Keyed spacing preserves the chosen object's authored X and Y, including
+// negative coordinates, and moves only selected siblings.
+const loose=metric('fps.value',{freeX:-60,freeY:-30});
+const keyedGroup=group('Key',[metric('gpu.load',{positionLocked:true})],{free:true,freeX:12,freeY:20});
+const far=metric('ram.value',{freeX:140,freeY:100});
+const untouched=metric('battery.value',{freeX:40,freeY:42});
+const keyRoot=group('Overlay',[far,loose,untouched,keyedGroup],{free:true});
+const keyDoc={...l,root:keyRoot};
+const keyIds=[far.id,loose.id,keyedGroup.id];
+const keyBoxes={
+ [far.id]:{x:140,y:100,width:80,height:20},
+ [loose.id]:{x:-60,y:-30,width:37,height:11},
+ [keyedGroup.id]:{x:12,y:20,width:55,height:30},
+};
+const keyed=op=>arrangeGroups(keyDoc,keyIds,keyBoxes,op);
+const byId=(layout,id)=>layout.root.children.find(n=>n.id===id);
+const h=keyed({axis:'x',gap:9,keyId:keyedGroup.id});
+assert.equal(h.error,undefined);
+assert.equal(byId(h.layout,loose.id).freeX,-34);
+assert.equal(byId(h.layout,far.id).freeX,76);
+assert.deepEqual(byId(h.layout,keyedGroup.id),keyedGroup);
+assert.deepEqual(byId(h.layout,untouched.id),untouched);
+assert.equal(byId(h.layout,far.id).freeY,100);
+assert.equal(byId(h.layout,loose.id).freeY,-30);
+const v=keyed({axis:'y',gap:7,keyId:keyedGroup.id});
+assert.equal(byId(v.layout,loose.id).freeY,2);
+assert.equal(byId(v.layout,far.id).freeY,57);
+assert.deepEqual(byId(v.layout,keyedGroup.id),keyedGroup);
+assert.equal(keyed({axis:'x',gap:9,keyId:far.id}).layout,keyDoc); // Locked descendant cannot move.
+assert.equal(keyed({axis:'x',gap:9,keyId:untouched.id}).layout,keyDoc);
+assert.equal(keyed({axis:'x',gap:2000,keyId:keyedGroup.id}).layout,keyDoc);
+const endpoints=structuredClone(keyDoc);
+byId(endpoints,keyedGroup.id).children[0].positionLocked=false;
+const endResult=arrangeGroups(endpoints,keyIds,keyBoxes,{axis:'x',gap:9,keyId:far.id});
+assert.equal(byId(endResult.layout,far.id).freeX,140);
+assert.equal(byId(endResult.layout,keyedGroup.id).freeX,76);
+assert.equal(byId(endResult.layout,loose.id).freeX,30);
+const startResult=arrangeGroups(endpoints,keyIds,keyBoxes,{axis:'x',gap:9,keyId:loose.id});
+assert.equal(byId(startResult.layout,loose.id).freeX,-60);
+assert.equal(byId(startResult.layout,keyedGroup.id).freeX,-14);
+assert.equal(byId(startResult.layout,far.id).freeX,50);
+const lockDoc=structuredClone(endpoints);
+byId(lockDoc,keyedGroup.id).positionLocked=true;
+assert.equal(arrangeGroups(lockDoc,keyIds,keyBoxes,{axis:'x',gap:9}).layout,lockDoc);
+const lockedKey=arrangeGroups(lockDoc,keyIds,keyBoxes,{axis:'x',gap:9,keyId:keyedGroup.id});
+assert.equal(lockedKey.error,undefined);
+assert.deepEqual(byId(lockedKey.layout,keyedGroup.id),byId(lockDoc,keyedGroup.id));
+assert.equal(arrangeGroups(lockDoc,keyIds,keyBoxes,{axis:'x',gap:9,keyId:far.id}).layout,lockDoc);
+console.log('PASS key distribution: middle/end/start, negative/mixed coordinates, unchanged key and unselected, locks and atomic bounds');

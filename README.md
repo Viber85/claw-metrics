@@ -1,3 +1,18 @@
+## v0.4.30 — Metric text width and key-object distribution
+
+Edit → Style offers Text width (Reserved or Fit to content) and
+Text alignment (Left, Center or Right) for text metrics. Existing overlays
+retain the original reading reservation and inherited alignment by default.
+Fit to content follows the actual reading, so the width can change with
+the data; explicit padding, minimum width and text dimensions still apply.
+These optional text treatments are rendered by Advanced, while Native
+retains its legacy fallback.
+
+In Align, select a Key object when distributing horizontal or vertical
+spacing. Its position stays unchanged and only the other selected objects
+are distributed in order from that anchor using the given gap. Select
+objects inside the same parent. The existing no-key mode is retained. Older updaters may show test.160.
+
 ## v0.4.29 — Bazzite library and thumbnail hotfix
 
 The desktop home alias (e.g. /home/claw → /var/home/claw on Bazzite)

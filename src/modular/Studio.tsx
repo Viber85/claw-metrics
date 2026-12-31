@@ -21,7 +21,7 @@ import {
   FiChevronRight,
   FiPlus,
   FiMinus,
-  FiLayers, FiEdit2, FiSliders, FiMoreHorizontal, FiGrid, FiCrosshair, FiLock, FiCopy, FiClipboard, FiX,
+  FiLayers, FiEdit2, FiSliders, FiMoreHorizontal, FiGrid, FiCrosshair, FiLock, FiKey, FiCopy, FiClipboard, FiX,
 } from 'react-icons/fi';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -248,6 +248,7 @@ export function Studio(p: StudioProps) {
   const [alignOpen,setAlignOpen]=useState(false);
   const [multiEdit,setMultiEdit]=useState(false);
   const [alignError,setAlignError]=useState('');
+  const [keyObject,setKeyObject]=useState('');
   const [horizontalGap,setHorizontalGap]=useState(24);
   const [verticalGap,setVerticalGap]=useState(24);
   const [clipboard,setClipboard]=useState<GroupStyleClipboard|null>(null);
@@ -260,6 +261,7 @@ export function Studio(p: StudioProps) {
   const frame=selectionFrame(layout,selectedElements);
   const editingSelection=multiEdit&&!!frame;
   const alignAvailable=selectedElements.length>=2&&!!frame?.sharedParent;
+  const keyId=alignAvailable&&selectedElements.includes(keyObject)?keyObject:'';
   const moveSelection=(axis:'x'|'y',value:number)=>{
     if(!frame)return;
     const delta=value-frame[axis].value;
@@ -270,7 +272,7 @@ export function Studio(p: StudioProps) {
   const aligning=alignOpen&&alignAvailable;
   const pasteAvailable=!!clipboard&&selectedElements.length>0;
   const pasting=pasteOpen&&pasteAvailable;
-  const clearSelection=()=>{setChecked([]);setAlignOpen(false);setAlignError('');setPasteOpen(false);setMultiEdit(false)};
+  const clearSelection=()=>{setChecked([]);setKeyObject('');setAlignOpen(false);setAlignError('');setPasteOpen(false);setMultiEdit(false)};
   const toggleElement=(id:string)=>{
     const n=find(layout.root,id);if(!n||!eligible(n))return;
     if(selectedElements.includes(id)){setChecked(selectedElements.filter(x=>x!==id));setAlignOpen(false);setPasteOpen(false)}
@@ -292,24 +294,27 @@ export function Studio(p: StudioProps) {
   const toggleStyleKey=(key:GroupStyleKey)=>setStyleKeys(old=>old.includes(key)?old.filter(k=>k!==key):[...old,key]);
   const outlineDetails=groupStyleFields.filter(f=>['outlineColor','outlineWidth','outlineOpacity'].includes(f.key));
   const arrange=(operation:Arrange)=>{
-    const result=arrangeGroups(layout,selectedElements,readFreeBoxes(previewRef.current,p.zoom),operation);
+    const result=arrangeGroups(layout,selectedElements,readFreeBoxes(previewRef.current,p.zoom),'axis' in operation&&keyId?{...operation,keyId}:operation);
     setAlignError(result.error||'');
     if(result.layout!==layout)p.commit(result.layout);
   };
   useEffect(()=>{
     if(checked.length!==selectedElements.length)setChecked(selectedElements);
     if(!alignAvailable)setAlignOpen(false);
+    if(keyObject&&!keyId)setKeyObject('');
     if(!pasteAvailable)setPasteOpen(false);
     if(!frame)setMultiEdit(false);
-  },[layout,checked,clipboard]);
+  },[layout,checked,clipboard,keyObject,keyId]);
   useLayoutEffect(()=>{
     const el=previewRef.current;if(!el)return;
     const ids=new Set(selectedElements);
     for(const node of el.querySelectorAll<HTMLElement>('.hud-node[data-node-id]')){
       if(ids.has(node.dataset.nodeId!))node.dataset.multiSelected='true';
       else delete node.dataset.multiSelected;
+      if(keyId&&node.dataset.nodeId===keyId)node.dataset.keyObject='true';
+      else delete node.dataset.keyObject;
     }
-  },[layout,checked,p.zoom,clipboard,pasteOpen,styleKeys]);
+  },[layout,checked,p.zoom,clipboard,pasteOpen,styleKeys,keyId]);
   const resize=useResizeEditor({layout,id:inspect?active.id:highlight,zoom:p.zoom,preview:previewRef,enabled:!multi&&!reorder&&!dragDoc&&!p.saveOpen,snap,commit:p.commit,freezeZoom:()=>fitMode(false)});
   const draft = resize.draft || dragDoc || (reorder && previewOrder ? previewOrder : pasteDraft);
   useLayoutEffect(()=>{
@@ -615,6 +620,7 @@ export function Studio(p: StudioProps) {
           data-selected={multi?selectedElements.includes(n.id):active.id===n.id || highlight===n.id}
           data-muted={!n.visible}
           data-moving={reorder === n.id}
+          data-key-object={keyId===n.id}
           onFocusCapture={() => focusMetric(n.id)}
           onGamepadFocus={() => focusMetric(n.id)}
           onOptionsButton={(event) => {
@@ -642,7 +648,7 @@ export function Studio(p: StudioProps) {
           </DialogButton>
           <DialogButton className="cm-name" data-layer-id={n.id} onClick={() => (reorder ? finishMove(true) : multi ? toggleElement(n.id) : reveal(n.id))}>
             {n.kind==='group'?<GroupSelectionIcon/>:isIcon(n.token)?<MetricIcon token={n.token} width="1.2em" height="1.2em" color="currentColor"/>:<Icon />}
-            <span>{n.name}</span>{n.positionLocked&&<FiLock aria-label="Locked"/>}{clipboard?.sourceId===n.id&&<small className="cm-style-source">Source</small>}
+            <span>{n.name}</span>{n.positionLocked&&<FiLock aria-label="Locked"/>}{keyId===n.id&&<FiKey className="cm-key-icon" aria-label="Key object"/>}{clipboard?.sourceId===n.id&&<small className="cm-style-source">Source</small>}
           </DialogButton>
           {n.kind==='group'&&<small className="cm-child-count" aria-label={n.children.length+' children'}>{n.children.length} {n.children.length===1?'item':'items'}</small>}
           <DialogButton
@@ -958,6 +964,8 @@ export function Studio(p: StudioProps) {
                   {line.map(direction=><DialogButton key={direction} aria-label={'Align '+alignLabels[direction as Alignment]} onClick={()=>arrange({align:direction as Alignment})}><AlignIcon direction={direction as Alignment}/><span>{alignLabels[direction as Alignment]}</span></DialogButton>)}
                 </Focusable>)}
                 <strong className="cm-align-spacing-title">Distribute spacing</strong>
+                <CompactSelect label="Key object" value={keyId} options={[{data:'',label:'No key object'},...selectedElements.map(id=>({data:id,label:find(layout.root,id)!.name}))]} onChange={id=>{setKeyObject(id);setAlignError('')}}/>
+                <small className="cm-key-note">{keyId?'Key object stays fixed. Selected siblings are spaced around it.':'Spacing starts at the leftmost or topmost selection.'}</small>
                 <CompactNumber label="Horizontal gap (px)" min={0} max={2000} step={1} value={horizontalGap} onChange={setHorizontalGap}/>
                 <DialogButton onClick={()=>arrange({axis:'x',gap:horizontalGap})}>Distribute horizontally</DialogButton>
                 <CompactNumber label="Vertical gap (px)" min={0} max={2000} step={1} value={verticalGap} onChange={setVerticalGap}/>

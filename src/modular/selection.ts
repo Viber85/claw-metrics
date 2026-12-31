@@ -3,10 +3,13 @@
 // group carries its descendants; never apply the same translation twice.
 import {find,parent,type Layout,type Node} from './model';
 
-export function selectableElement(l:Layout,n:Node):boolean {
- if(!n.visible||n.positionLocked||!parent(l.root,n.id)?.free)return false;
+export function selectableAnchor(l:Layout,n:Node):boolean {
+ if(!n.visible||!parent(l.root,n.id)?.free)return false;
  for(let owner=parent(l.root,n.id);owner;owner=parent(l.root,owner.id))if(!owner.visible)return false;
  return true;
+}
+export function selectableElement(l:Layout,n:Node):boolean {
+ return !n.positionLocked&&selectableAnchor(l,n);
 }
 export function isAncestor(l:Layout,ancestor:string,id:string):boolean {
  for(let owner=parent(l.root,id);owner;owner=parent(l.root,owner.id))if(owner.id===ancestor)return true;

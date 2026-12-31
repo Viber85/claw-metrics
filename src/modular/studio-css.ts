@@ -182,6 +182,9 @@ export const studioCSS=`
 .cm-studio .cm-row .cm-group-check{padding:4px!important}
 .cm-row .cm-group-check[aria-checked=true] .cm-compact-check{background:var(--accent);border-color:var(--accent)}
 .cm-studio .hud-node[data-multi-selected=true]{outline:1px solid var(--focus);outline-offset:1px}
+.cm-studio .hud-node[data-key-object=true]{outline:3px solid var(--focus);outline-offset:1px}
+.cm-row[data-key-object=true] .cm-key-icon{color:var(--focus);flex:none}
+.cm-key-note{display:block;color:var(--muted);padding:4px 0}
 .cm-align-fields>strong,.cm-selection-fields>strong{font-size:14px;font-weight:650;margin-bottom:4px}
 .cm-align-row{display:flex;gap:4px}
 .cm-studio .cm-align-row button{flex:1;flex-direction:row;padding:4px!important;gap:4px;min-height:44px!important;font-size:12px!important}
