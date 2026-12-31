@@ -15,7 +15,11 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
   const settle=()=>new Promise(r=>setTimeout(r,70)),q=s=>document.querySelector(s),buttons=()=>[...document.querySelectorAll('button')];
   const click=async text=>{const el=buttons().find(b=>b.textContent.trim()===text);if(!el||el.disabled)throw Error('Missing button: '+text);el.click();await settle()};
   const check=(yes,msg)=>{if(!yes)throw Error(msg)};
-  const node=id=>q('[data-node-id="'+id+'"]'),bounds=id=>node(id).getBoundingClientRect();
+  const node=id=>q('[data-node-id="'+id+'"]');
+  // Auto-fit may legitimately change the entire viewport's translation and
+  // zoom as geometry settles. Measure actual painted node coordinates in the
+  // overlay's logical coordinate system, not relative to the browser window.
+  const bounds=id=>{const hud=q('.modular-hud'),box=node(id).getBoundingClientRect(),origin=hud.getBoundingClientRect(),zoom=new DOMMatrix(getComputedStyle(hud.parentElement).transform).a;return {x:(box.x-origin.x)/zoom,y:(box.y-origin.y)/zoom,top:(box.top-origin.top)/zoom,bottom:(box.bottom-origin.top)/zoom,width:box.width/zoom,height:box.height/zoom}};
   const setField=(label,value)=>{const input=[...document.querySelectorAll('label')].find(l=>l.textContent.trim()===label)?.querySelector('input');check(input,'Missing field '+label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(value));input.dispatchEvent(new Event('input',{bubbles:true}));};
   const get=(n,id)=>n.id===id?n:n.children.map(c=>get(c,id)).find(Boolean);
   try{
@@ -41,10 +45,10 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    check(Math.max(bounds(a).x,bounds(b).x,bounds(c).x)-Math.min(bounds(a).x,bounds(b).x,bounds(c).x)<1,'Actual preview left alignment failed');
    await click('Distribute vertically');
    const order=[bounds(a),bounds(b),bounds(c)].sort((a,b)=>a.y-b.y);
-   const z=parseFloat(q('.cm-preview-head output').textContent)/100;
-   check(order.slice(1).every((r,i)=>Math.abs(r.top-order[i].bottom-24*z)<1.5),'Actual equal gap failed');
-   check(Math.abs(bounds(locked).x-before[3].x)<1&&Math.abs(bounds(locked).y-before[3].y)<1,'Locked group moved');
+   check(order.slice(1).every((r,i)=>Math.abs(r.top-order[i].bottom-24)<1.5),'Actual equal gap failed');
+   check(Math.abs(bounds(locked).x-before[3].x)<1&&Math.abs(bounds(locked).y-before[3].y)<1,'Locked group moved in overlay coordinates '+JSON.stringify([before[3],bounds(locked)]));
    await click('Apply layout');
+   const savedLocked=get(window.applied.root,locked);check(savedLocked.freeX===300&&savedLocked.freeY===260&&savedLocked.positionLocked,'Locked group authored coordinates changed');
    let saved=get(window.applied.root,a);check(get(saved,child).freeX===10&&get(saved,child).positionLocked,'Locked child changed');
    await click('Undo');check(Math.abs(bounds(a).y-before[0].y)<1,'One undo did not restore spacing');
    await click('Undo');check(Math.abs(bounds(b).x-before[1].x)<1,'One undo did not restore alignment');
@@ -65,7 +69,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    const beforeKey=window.applied;
    await click('Distribute vertically');
    let currentOrder=[bounds(a),bounds(b),bounds(c)].sort((a,b)=>a.y-b.y);
-   check(currentOrder.slice(1).every((r,i)=>Math.abs(r.top-currentOrder[i].bottom-24*z)<1.5),'Keyed measured spacing incorrect');
+   check(currentOrder.slice(1).every((r,i)=>Math.abs(r.top-currentOrder[i].bottom-24)<1.5),'Keyed measured spacing incorrect');
    await click('Apply layout');
    const afterKey=window.applied;
    check(JSON.stringify(get(afterKey.root,a))===JSON.stringify(get(beforeKey.root,a)),'Key changed');
