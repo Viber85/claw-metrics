@@ -1,3 +1,4 @@
+import {isCustom,isCustomShape,isCustomText,shapeDefault,textDefault,shapes,MAX_PATH_NODES,type ShapeSpec,type TextSpec,type PathNode} from './custom-shapes';
 import type {FontFamily} from './font-options';
 import {isIcon,iconCatalog} from './icon-data';
 export {isIcon,iconCatalog} from './icon-data';
@@ -51,12 +52,12 @@ export const graphDefault=(token:string):GraphPresentation=>({style:'inherit',th
 export const graphRecommended=(token='graph'):GraphPresentation=>({...graphDefault(token),thickness:1,history:60,smoothing:'low'});
 export type IconRotation=0|90|180|270;
 export const canTransformIcon=(token:string)=>isIcon(token)||token==='battery.time';
-export type Node=Padding & {free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {shape?:ShapeSpec;customText?:TextSpec;rotation?:number;free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
 export const LEGACY_REFERENCE_WIDTH=1920, LEGACY_REFERENCE_HEIGHT=1200;
 export type Layout=Padding & {autoScale?:boolean;referenceWidth?:number;referenceHeight?:number;schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
 export const catalog:Record<string,string>={
- 'fps.label':'FPS label','fps.value':'FPS value','fps.ms':'Frametime','fps.average':'Average FPS','fps.low1':'1% low',
+ 'custom.shape':'Custom shape','custom.text':'Custom text','fps.label':'FPS label','fps.value':'FPS value','fps.ms':'Frametime','fps.average':'Average FPS','fps.low1':'1% low',
  'fps.game':'Game FPS','fps.generated':'Generated FPS','fps.output':'Output FPS','graph.framegen':'Frame Gen graph',
  'cpu.label':'CPU label','cpu.load':'CPU load','cpu.temp':'CPU temperature','cpu.clock':'CPU clock','cpu.power':'CPU power',
  'gpu.label':'GPU label','gpu.load':'GPU load','gpu.temp':'GPU temperature','gpu.clock':'GPU clock','gpu.power':'GPU power','gpu.junction':'GPU junction','gpu.fan':'GPU fan','gpu.voltage':'GPU voltage',
@@ -66,7 +67,7 @@ export const isGraph=(token:string)=>token==='graph'||token==='graph.framegen';
 let serial=0;
 export const uid=()=>`n-${Date.now().toString(36)}-${++serial}`;
 export function node(kind:Node['kind'],name:string,extra:Partial<Node>={}):Node{return {id:uid(),kind,name,visible:true,axis:'row',gap:8,padding:0,align:'center',selfAlign:'auto',scale:100,color:'',background:'',opacity:85,outline:false,children:[],token:'fps.value',width:180,height:44,...extra}}
-export const metric=(token:string,extra:Partial<Node>={})=>node('metric',catalog[token]||token,{token,...(token==='separator'?{width:160,height:2}:isIcon(token)?{width:22,height:22}:isIndicator(token)?{...indicatorDimensions('horizontal'),indicator:indicatorSettings(token)}:{}),...extra});
+export const metric=(token:string,extra:Partial<Node>={})=>node('metric',catalog[token]||token,{token,...(isCustomShape(token)?{width:240,height:100,shape:shapeDefault(),color:'#5E6AD2',opacity:100}:isCustomText(token)?{width:190,height:32,customText:textDefault(),opacity:100}:token==='separator'?{width:160,height:2}:isIcon(token)?{width:22,height:22}:isIndicator(token)?{...indicatorDimensions('horizontal'),indicator:indicatorSettings(token)}:{}),...extra});
 export const group=(name:string,children:Node[],extra:Partial<Node>={})=>node('group',name,{children,...extra,padding:0});
 export function find(root:Node,id:string):Node|undefined{if(root.id===id)return root;for(const c of root.children){const found=find(c,id);if(found)return found}}
 export function parent(root:Node,id:string):Node|undefined{if(root.children.some(c=>c.id===id))return root;for(const c of root.children){const found=parent(c,id);if(found)return found}}
@@ -183,6 +184,21 @@ export function validate(input:any):Layout{
   ids.add(v.id);if(v.kind==='metric'&&(!catalog[v.token]||v.children.length))throw new Error('Invalid metric.');
   number(v.padding===undefined&&v.kind==='group'?0:v.padding,0,80); // Validate legacy scalar; new X/Y defaults are zero.
   const extras:Partial<Node>={};
+  if(v.kind==='metric'&&isCustom(v.token)){
+   if(v.rotation!==undefined)extras.rotation=number(v.rotation,-180,180);
+   if(isCustomShape(v.token)){
+    const sh=v.shape;if(!sh||!shapes.includes(sh.kind)||!['solid','gradient','none'].includes(sh.fill)||typeof sh.closed!=='boolean'||!color(sh.endColor))throw new Error('Invalid custom shape.');
+    const point=(p:any,min:number,max:number)=>{if(!p||typeof p!=='object')throw new Error('Invalid path point.');return {x:number(p.x,min,max),y:number(p.y,min,max)}};
+    extras.shape={kind:sh.kind,fill:sh.fill,endColor:sh.endColor,angle:number(sh.angle,-180,360),radius:number(sh.radius,0,500),slant:number(sh.slant,-45,45),closed:sh.closed};
+    if(sh.kind==='path'){
+     if(!Array.isArray(sh.nodes)||sh.nodes.length<(sh.closed?3:2)||sh.nodes.length>MAX_PATH_NODES)throw new Error('Invalid path length.');
+     extras.shape.nodes=sh.nodes.map((n:any):PathNode=>{if(!n||!['corner','smooth','symmetric'].includes(n.mode))throw new Error('Invalid path node.');return {...point(n,0,1000),mode:n.mode,...(n.incoming!==undefined?{incoming:point(n.incoming,-2000,3000)}:{}),...(n.outgoing!==undefined?{outgoing:point(n.outgoing,-2000,3000)}:{})}});
+    }
+   }else{
+    const t=v.customText;if(!t||typeof t.content!=='string'||t.content.length>240||!['left','center','right'].includes(t.alignment))throw new Error('Invalid custom text.');
+    extras.customText={content:t.content,size:number(t.size,1,300),spacing:number(t.spacing,-5,40),alignment:t.alignment,opacity:number(t.opacity,0,100)};
+   }
+  }else if(v.shape!==undefined||v.customText!==undefined||v.rotation!==undefined)throw new Error('Invalid custom element properties.');
   if(v.positionLocked!==undefined){if(typeof v.positionLocked!=='boolean')throw new Error('Invalid position lock.');if(v.positionLocked)extras.positionLocked=true;}
   if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
   if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],-2000,2000);
@@ -194,8 +210,8 @@ export function validate(input:any):Layout{
   if(depth>0&&v.kind==='group'&&v.backgroundSkew!==undefined)extras.backgroundSkew=number(v.backgroundSkew,-20,20);
   if(v.kind==='metric'&&v.token==='separator'&&v.separatorOpacity!==undefined)extras.separatorOpacity=number(v.separatorOpacity,0,100);
   if(v.fontWeight!==undefined){if(!['light','regular','semibold','bold'].includes(v.fontWeight))throw new Error('Invalid font weight.');extras.fontWeight=v.fontWeight;}
-  if(v.fontFamily!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||v.token==='separator'||!['barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic'].includes(v.fontFamily))throw new Error('Invalid metric font family.');extras.fontFamily=v.fontFamily;}
-  if(v.fontStyle!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||v.token==='separator'||!['normal','italic'].includes(v.fontStyle))throw new Error('Invalid metric font style.');extras.fontStyle=v.fontStyle;}
+  if(v.fontFamily!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||isCustomShape(v.token)||v.token==='separator'||!['barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic'].includes(v.fontFamily))throw new Error('Invalid metric font family.');extras.fontFamily=v.fontFamily;}
+  if(v.fontStyle!==undefined){if(v.kind!=='metric'||isGraph(v.token)||isIcon(v.token)||isIndicator(v.token)||isCustomShape(v.token)||v.token==='separator'||!['normal','italic'].includes(v.fontStyle))throw new Error('Invalid metric font style.');extras.fontStyle=v.fontStyle;}
   if(v.iconRotation!==undefined){if(v.kind!=='metric'||!canTransformIcon(v.token)||![0,90,180,270].includes(v.iconRotation))throw new Error('Invalid icon rotation.');extras.iconRotation=v.iconRotation;}
   for(const key of ['iconFlipX','iconFlipY'] as const)if(v[key]!==undefined){if(v.kind!=='metric'||!canTransformIcon(v.token)||typeof v[key]!=='boolean')throw new Error('Invalid icon flip.');extras[key]=v[key];}
   if(v.graphPresentation!==undefined){
@@ -220,7 +236,7 @@ export function validate(input:any):Layout{
    }
   }
   const icon=v.kind==='metric'&&isIcon(v.token);const widthMin=v.kind==='metric'&&isGraph(v.token)?0:1;
-  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,1,240),children:v.children.map((c:any)=>visit(c,depth+1))};
+  return {...extras,id:v.id,kind:v.kind,name:v.name,visible:v.visible,axis:v.axis,align:v.align,selfAlign:v.selfAlign??'auto',outline:v.outline,token:v.kind==='metric'?v.token:'fps.value',gap:number(v.gap,0,v.kind==='group'?240:80),padding:0,scale:number(v.scale,MIN_ELEMENT_SCALE,MAX_ELEMENT_SCALE),color:color(v.color),background:color(v.background),opacity:number(v.opacity,0,100),width:number(v.width,widthMin,icon?240:1000),height:number(v.height,1,isCustom(v.token)?1000:240),children:v.children.map((c:any)=>visit(c,depth+1))};
  };
  const root=visit(input.root,0);if(root.kind!=='group')throw new Error('Root must be a group.');
  if(input.autoScale!==undefined&&typeof input.autoScale!=='boolean')throw new Error('Invalid auto scale flag.');

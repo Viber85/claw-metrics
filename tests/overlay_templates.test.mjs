@@ -9,7 +9,8 @@ const load=(name,require=()=>({}))=>{
  return module.exports;
 };
 const iconData=load('src/modular/icon-data.ts',name=>name==='./metric-icons.json'?{default:JSON.parse(readFileSync('src/modular/metric-icons.json','utf8'))}:{});
-const model=load('src/modular/model.ts',name=>name==='./icon-data'?iconData:{});
+const custom=load('src/modular/custom-shapes.ts');
+const model=load('src/modular/model.ts',name=>name==='./icon-data'?iconData:name==='./custom-shapes'?custom:{});
 const {builtInTemplates}=load('src/modular/templates.ts',name=>name==='./model'?model:name==='../controller'?{defaultBackground:{mode:'solid',outline_enabled:false}}:{});
 assert.deepEqual(Array.from(builtInTemplates,t=>t.name),['Signal Strip','Precision Column','Pulse','Apex','Ivory','Ghost Rail','Caliber','Spectrum','Whisper','Racing Stripe','Wave','Orbits']);
 for(const template of builtInTemplates.slice(0,3)){

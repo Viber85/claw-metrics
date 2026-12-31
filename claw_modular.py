@@ -15,6 +15,8 @@ INDICATOR_TOKENS = {'indicator.' + source for source in (
 INDICATOR_SHAPES = ('horizontal', 'vertical', 'ring', 'semicircle', 'segmented', 'radial-segments')
 SEGMENTED_SHAPES = INDICATOR_SHAPES[4:]
 TOKENS.update(INDICATOR_TOKENS)
+CUSTOM_TOKENS = {'custom.shape', 'custom.text'}
+TOKENS.update(CUSTOM_TOKENS)
 ICON_TOKENS = {token for token in TOKENS if token.startswith('icon.')}
 FONT_FAMILIES = ('barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic')
 PADDING_SIDES = ('paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom')
@@ -53,10 +55,33 @@ def validate_layout(value):
         out['token'] = v['token'] if v['kind'] == 'metric' else 'fps.value'
         icon = v['kind']=='metric' and v['token'] in ICON_TOKENS
         indicator = v['kind']=='metric' and v['token'] in INDICATOR_TOKENS
-        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 300), ('opacity', 0, 100), ('width', 0 if v['kind']=='metric' and v['token'] in ('graph','graph.framegen') else 1, 240 if icon else 1000), ('height', 1, 240)):
+        for key, low, high in (('gap', 0, 240 if v['kind'] == 'group' else 80), ('padding', 0, 80), ('scale', 50, 300), ('opacity', 0, 100), ('width', 0 if v['kind']=='metric' and v['token'] in ('graph','graph.framegen') else 1, 240 if icon else 1000), ('height', 1, 1000 if v['kind']=='metric' and v['token'] in CUSTOM_TOKENS else 240)):
             out[key] = number(v.get(key, 0) if key == 'padding' and v['kind'] == 'group' else v.get(key), low, high)
         # Legacy scalar padding remains readable; explicit X/Y padding defaults to zero.
         out['padding'] = 0
+        if v['kind']=='metric' and v['token'] in CUSTOM_TOKENS:
+            if 'rotation' in v: out['rotation']=number(v['rotation'],-180,180)
+            if v['token']=='custom.shape':
+                sh=v.get('shape')
+                if not isinstance(sh,dict) or sh.get('kind') not in ('rectangle','rounded','ellipse','triangle','line','slanted','path') or sh.get('fill') not in ('solid','gradient','none') or type(sh.get('closed')) is not bool or not color(sh.get('endColor')):
+                    raise ValueError('Invalid custom shape')
+                def point(p, lo, hi):
+                    if not isinstance(p,dict): raise ValueError('Invalid path point')
+                    return {k:number(p.get(k),lo,hi) for k in ('x','y')}
+                shape={'kind':sh['kind'],'fill':sh['fill'],'endColor':sh['endColor'],'angle':number(sh.get('angle'),-180,360),'radius':number(sh.get('radius'),0,500),'slant':number(sh.get('slant'),-45,45),'closed':sh['closed']}
+                if sh['kind']=='path':
+                    nodes=sh.get('nodes')
+                    if not isinstance(nodes,list) or not (3 if sh['closed'] else 2)<=len(nodes)<=64: raise ValueError('Invalid path length')
+                    shape['nodes']=[]
+                    for n in nodes:
+                        if not isinstance(n,dict) or n.get('mode') not in ('corner','smooth','symmetric'): raise ValueError('Invalid path node')
+                        shape['nodes'].append({**point(n,0,1000),'mode':n['mode'],**{k:point(n[k],-2000,3000) for k in ('incoming','outgoing') if k in n}})
+                out['shape']=shape
+            else:
+                t=v.get('customText')
+                if not isinstance(t,dict) or not isinstance(t.get('content'),str) or len(t['content'].encode('utf-16-le','surrogatepass'))//2>240 or t.get('alignment') not in ('left','center','right'): raise ValueError('Invalid custom text')
+                out['customText']={'content':t['content'],'size':number(t.get('size'),1,300),'spacing':number(t.get('spacing'),-5,40),'alignment':t['alignment'],'opacity':number(t.get('opacity'),0,100)}
+        elif any(k in v for k in ('shape','customText','rotation')): raise ValueError('Invalid custom element properties')
         if 'positionLocked' in v:
             if type(v['positionLocked']) is not bool:
                 raise ValueError('Invalid position lock')
@@ -84,11 +109,11 @@ def validate_layout(value):
             if v['fontWeight'] not in ('light','regular','semibold','bold'):raise ValueError('Invalid font weight')
             out['fontWeight']=v['fontWeight']
         if 'fontFamily' in v:
-            if v['kind'] != 'metric' or icon or indicator or v['token'] in ('graph','graph.framegen','separator') or v['fontFamily'] not in FONT_FAMILIES:
+            if v['kind'] != 'metric' or icon or indicator or v['token'] in ('graph','graph.framegen','separator','custom.shape') or v['fontFamily'] not in FONT_FAMILIES:
                 raise ValueError('Invalid metric font family')
             out['fontFamily'] = v['fontFamily']
         if 'fontStyle' in v:
-            if v['kind'] != 'metric' or icon or indicator or v['token'] in ('graph','graph.framegen','separator') or v['fontStyle'] not in ('normal','italic'):
+            if v['kind'] != 'metric' or icon or indicator or v['token'] in ('graph','graph.framegen','separator','custom.shape') or v['fontStyle'] not in ('normal','italic'):
                 raise ValueError('Invalid metric font style')
             out['fontStyle'] = v['fontStyle']
         for field in ('iconRotation','iconFlipX','iconFlipY'):
@@ -184,6 +209,9 @@ def encode_native(value):
     nodes = []
     def flatten(node):
         index = len(nodes)
+        if node['kind']=='metric' and node['token'] in CUSTOM_TOKENS:
+            node={**node,'token':'separator','axis':'row','background':'','color':'#000000','opacity':0,'outline':False,'separatorOpacity':0,'cornerRadius':0,'height':min(240,node['height'])}
+            for k in ('fontFamily','fontStyle','fontWeight','minWidth'): node.pop(k,None)
         nodes.append((node, []))
         for child in node['children']:
             nodes[index][1].append(flatten(child))

@@ -51,7 +51,7 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       window.estimated=true;
       for(let i=0;i<15&&!host.querySelector('[aria-label="Estimated generated FPS history"]');i++)await settle();
       const est=host.querySelector('[aria-label="Estimated generated FPS history"]');
-      if(!est||!est.textContent.includes('~ FG FPS')||est.getAttribute('data-graph-range-fps')!=='120'||est.hasAttribute('data-graph-range-ms')||est.querySelector('[data-graph-series=estimated_fg]').getAttribute('data-graph-sample-count')!=='3')throw Error('Estimated FG graph must visibly switch to FPS units');
+      if(!est||est.textContent.includes('~ FG FPS')||est.getAttribute('data-graph-range-fps')!=='120'||est.hasAttribute('data-graph-range-ms')||est.querySelector('[data-graph-series=estimated_fg]').getAttribute('data-graph-sample-count')!=='3')throw Error('Estimated FG graph must switch to FPS units without visual legend');
       window.estimated=false;
       for(let i=0;i<15&&!host.querySelector('[aria-label="Live generated-frame intervals"]');i++)await settle();
       if(!host.querySelector('[aria-label="Live generated-frame intervals"]')||host.querySelector('[aria-label="Estimated generated FPS history"]'))throw Error('Measured FG graph did not take priority again');

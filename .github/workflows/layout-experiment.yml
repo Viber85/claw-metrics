@@ -1,7 +1,7 @@
-name: Build Claw Metrics v0.4.23 ZIP
+name: Build Claw Metrics v0.4.24 ZIP
 on:
   push:
-    branches: [test/preflight-0423, test/editor-046]
+    branches: [test/preflight-0424, test/editor-046]
   workflow_dispatch:
 
 permissions:
@@ -10,12 +10,12 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.23-${{ github.ref }}
+  group: claw-metrics-v0.4.24-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   layout-experiment:
-    if: github.ref == 'refs/heads/test/preflight-0423'
+    if: github.ref == 'refs/heads/test/preflight-0424'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +68,7 @@ jobs:
       - name: Audit the redesigned Overlay Studio
         run: |
           scratch="$(mktemp -d)"
-          cp src/modular/Studio.tsx src/modular/CompactControls.tsx src/modular/ResizeEditor.tsx src/modular/font-preview.tsx src/modular/SavedOverlayPreview.tsx "$scratch/"
+          cp src/modular/Studio.tsx src/modular/CompactControls.tsx src/modular/ResizeEditor.tsx src/modular/ShapePathEditor.tsx src/modular/font-preview.tsx src/modular/SavedOverlayPreview.tsx "$scratch/"
           python3 -c 'from pathlib import Path; print(Path("src/modular/studio-css.ts").read_text().split(chr(96), 2)[1])' > "$scratch/studio.css"
           npx -y unslop-mcp@2.1.2 audit "$scratch" --fail-under 95
       - name: Test frontend style persistence and responsive slider contract
@@ -103,6 +103,8 @@ jobs:
           node tests/selection.test.mjs
           node tests/selection_editor.test.cjs "$(command -v google-chrome)"
           node tests/graph_controls.test.mjs
+          node tests/custom_shapes.test.mjs
+          node tests/custom_shapes_editor.test.cjs "$(command -v google-chrome)"
           node tests/graph_controls_editor.test.cjs "$(command -v google-chrome)"
           CLAW_SELECTION_VIEWPORT=800,500 node tests/selection_editor.test.cjs "$(command -v google-chrome)"
           node tests/resize.test.mjs
@@ -176,7 +178,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, subprocess
-          base = '1091144817cba619ed16e05505db340d45958dbe'
+          base = '8ed852b26af4ef7aac1ca67440c15b6528a42536'
           recipe = '.github/workflows/layout-experiment.yml'
           def section(text):
               return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0].replace(" && steps.native-key.outputs.reuse != 'true'",'')
@@ -199,11 +201,11 @@ jobs:
             native64
             native32
           key: ${{ steps.native-key.outputs.key }}
-      - name: Reuse verified native libraries from published v0.4.22
+      - name: Reuse verified native libraries from published v0.4.23
         if: steps.native-key.outputs.reuse == 'true'
         run: |
-          curl -fsSL --retry 3 'https://github.com/Viber85/claw-metrics/releases/download/v0.4.22/ClawMetrics-v0.4.22.zip' -o previous.zip
-          echo 'c1b0451a17de8cc576d95a749dc6d15fb3cf4c4cbf41f9251bb8c1282a714a6c  previous.zip' | sha256sum -c
+          curl -fsSL --retry 3 'https://github.com/Viber85/claw-metrics/releases/download/v0.4.23/ClawMetrics-v0.4.23.zip' -o previous.zip
+          echo 'b38f639f9a8ad76f171aa7ef7a1f9f821e6bd01103bed14a438f7d85f5ed563d  previous.zip' | sha256sum -c
           python3 - <<'PY_NATIVE'
           from pathlib import Path
           import zipfile
@@ -444,7 +446,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.23.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.24.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -474,57 +476,60 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.23', package['version']
+              assert package['version'] == '0.4.24', package['version']
           assert archive.stat().st_size < 30 * 1024 * 1024, 'ZIP exceeds legacy updater discovery limit'
           # Run the actual v0.4.13 discovery logic against the built file metadata,
           # not merely a synthetic hardcoded success.
           import subprocess, hashlib
           legacy_updates={}
           exec(subprocess.check_output(['git','show','f446527daeb3897480205917b13e479a48fb29c7:updates.py'],text=True),legacy_updates)
-          tag='v0.4.23'
+          tag='v0.4.24'
           digest=hashlib.sha256(archive.read_bytes()).hexdigest()
           metadata={'tag_name':tag,'draft':False,'assets':[{'name':archive.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{archive.name}','digest':'sha256:'+digest,'size':archive.stat().st_size}]}
-          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           previous_updates={}
           exec(subprocess.check_output(['git','show','0586562f4fb8697364e41d6b904976dcde44e4fc:updates.py'],text=True),previous_updates)
-          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           current_updates={}
           exec(subprocess.check_output(['git','show','c29d4398014e940399b730230157a55966febb7e:updates.py'],text=True),current_updates)
-          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           latest_updates={}
           exec(subprocess.check_output(['git','show','57a34eb1432d579a1fe2f7d84c6ac6ef69d5b7b7:updates.py'],text=True),latest_updates)
-          assert latest_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert latest_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           last_updates={}
           exec(subprocess.check_output(['git','show','69e2a81b2f09a1eef3ce09848e2e6e17f85c7183:updates.py'],text=True),last_updates)
-          assert last_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert last_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           latest_018_updates={}
           exec(subprocess.check_output(['git','show','486a15fa0241922ca1710ec56a551ae0c3dda631:updates.py'],text=True),latest_018_updates)
-          assert latest_018_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert latest_018_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           latest_019_updates={}
           exec(subprocess.check_output(['git','show','f8953b23434a415a03c31fd353fc30b6e68edef5:updates.py'],text=True),latest_019_updates)
-          assert latest_019_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert latest_019_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           latest_020_updates={}
           exec(subprocess.check_output(['git','show','cc4069b7103e863641dfcae6ef458f0c55fb157a:updates.py'],text=True),latest_020_updates)
-          assert latest_020_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert latest_020_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           latest_021_updates={}
           exec(subprocess.check_output(['git','show','06186f5564d3700e345668a5aca1edbd80f16ab0:updates.py'],text=True),latest_021_updates)
-          assert latest_021_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert latest_021_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           latest_022_updates={}
           exec(subprocess.check_output(['git','show','1091144817cba619ed16e05505db340d45958dbe:updates.py'],text=True),latest_022_updates)
-          assert latest_022_updates['latest_compatible_release']([metadata])['version']=='0.4.23'
+          assert latest_022_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
+          latest_023_updates={}
+          exec(subprocess.check_output(['git','show','8ed852b26af4ef7aac1ca67440c15b6528a42536:updates.py'],text=True),latest_023_updates)
+          assert latest_023_updates['latest_compatible_release']([metadata])['version']=='0.4.24'
           print(archive,archive.stat().st_size,'legacy updater accepts actual ZIP size and SHA-256')
           PY
       - name: Record tested candidate identity and digest
         run: |
-          sha256sum ClawMetrics-v0.4.23.zip > ClawMetrics-v0.4.23.sha256
+          sha256sum ClawMetrics-v0.4.24.zip > ClawMetrics-v0.4.24.sha256
           printf '%s\n' "$GITHUB_SHA" > candidate-sha.txt
           printf '%s\n' "$GITHUB_RUN_ID" > candidate-run.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.23
+          name: ClawMetrics-v0.4.24
           path: |
-            ClawMetrics-v0.4.23.zip
-            ClawMetrics-v0.4.23.sha256
+            ClawMetrics-v0.4.24.zip
+            ClawMetrics-v0.4.24.sha256
             candidate-sha.txt
             candidate-run.txt
           if-no-files-found: error
@@ -539,33 +544,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          candidate=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/layout-experiment.yml/runs" -f branch=test/preflight-0423 -f head_sha="$GITHUB_SHA" -f status=success -f event=push | jq -r --arg sha "$GITHUB_SHA" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success" and .head_branch == "test/preflight-0423" and .event == "push")) | first | .id // empty')
+          candidate=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/layout-experiment.yml/runs" -f branch=test/preflight-0424 -f head_sha="$GITHUB_SHA" -f status=success -f event=push | jq -r --arg sha "$GITHUB_SHA" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success" and .head_branch == "test/preflight-0424" and .event == "push")) | first | .id // empty')
           test -n "$candidate"
-          gh run download "$candidate" --repo "$GITHUB_REPOSITORY" --name ClawMetrics-v0.4.23
+          gh run download "$candidate" --repo "$GITHUB_REPOSITORY" --name ClawMetrics-v0.4.24
           test "$(cat candidate-sha.txt)" = "$GITHUB_SHA"
           test "$(cat candidate-run.txt)" = "$candidate"
-          sha256sum -c ClawMetrics-v0.4.23.sha256
+          sha256sum -c ClawMetrics-v0.4.24.sha256
           python3 - <<'PY'
           import json, pathlib, zipfile
-          archive=pathlib.Path('ClawMetrics-v0.4.23.zip')
+          archive=pathlib.Path('ClawMetrics-v0.4.24.zip')
           assert 0 < archive.stat().st_size < 30*1024*1024
           with zipfile.ZipFile(archive) as z:
               assert z.testzip() is None
-              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.23'
+              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.24'
           PY
       - name: Publish the prerelease and legacy updater entry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          Optional per-game Fixed MAKO and LSFG-VK FPS estimates in the Advanced renderer. Select whether the existing measured FPS counter represents game or output FPS. Nominal factors are detected from the applied MAKO policy or explicitly selected LSFG profile, with a manual LSFG fallback. Estimated readings use ~ and are never merged with measured internal FSR. The same Frame Gen graph automatically switches from measured generated-frame intervals to labeled estimated FG FPS history, with independent fixed axis ranges. No game/MAKO/LSFG file is modified. The ZIP is promoted only from a fully successful test run for the same commit.
+          Advanced overlay editor: custom shapes and text, six shape primitives, gradient/outline/rotation, a Pen Tool with bounded vector paths, independent vertex editing and Bézier handles, segment bending, insertion/deletion, adjustable snap grid, undo/redo and layer stacking. Free layouts display frontmost siblings first and offer bring-to-front/send-to-back. The estimated FG graph uses its whole plot without a visible caption (estimated readings retain ~). Custom artwork is Advanced-only; native fallback preserves a bounded transparent placeholder. The release ZIP is promoted only from a fully successful test run for the same commit.
           EOF
-          gh release create v0.4.23 ClawMetrics-v0.4.23.zip \
+          gh release create v0.4.24 ClawMetrics-v0.4.24.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.23 – External FG estimates and automatic graph" \
+            --title "Claw Metrics v0.4.24 – Custom shapes, text and vector editor" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.23.zip ClawMetrics-v0.2.4-test.153.zip
-          gh release create v0.2.4-test.153 ClawMetrics-v0.2.4-test.153.zip \
+          cp ClawMetrics-v0.4.24.zip ClawMetrics-v0.2.4-test.154.zip
+          gh release create v0.2.4-test.154 ClawMetrics-v0.2.4-test.154.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Claw Metrics v0.4.23 – Update from older test builds" \
+            --title "Claw Metrics v0.4.24 – Update from older test builds" \
             --notes-file release-notes.txt

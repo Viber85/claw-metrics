@@ -1,3 +1,4 @@
+import {isCustom,isCustomText} from './custom-shapes';
 // SPDX-License-Identifier: GPL-3.0-only
 // Resize the saved geometry, not a raster or CSS transform. The same v1
 // document continues to be rendered by both Native and Advanced.
@@ -18,7 +19,7 @@ export type Boxes=Record<string,Box>;
 export type ResizeFactors={x:number;y:number};
 const bounded=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(value)));
 const factor=(v:number)=>Number.isFinite(v)?Math.max(.001,Math.min(1000,v)):1;
-const graphical=(n:Node)=>n.kind==='metric'&&(isGraph(n.token)||isIcon(n.token)||isIndicator(n.token)||n.token==='separator');
+const graphical=(n:Node)=>n.kind==='metric'&&(isGraph(n.token)||isIcon(n.token)||isIndicator(n.token)||isCustom(n.token)||n.token==='separator');
 const text=(n:Node)=>n.kind==='metric'&&!graphical(n);
 const hasText=(n:Node)=>flatten(n).some(text);
 const nearly=(a:number,b:number)=>Math.abs(a-b)<.00001;
@@ -95,7 +96,7 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    else if(graphical(n)){
     if(n.width!==0)bound(n.width,1,isIcon(n.token)?240:1000);
     else if(n.id===id||parent(layout.root,n.id)?.free)bound(Math.max(1,(boxes[n.id]?.width??180)-pad(n,0)-pad(n,1)),1,1000);
-    bound(n.height,1,240);
+    bound(n.height,1,isCustom(n.token)?1000:240);
    }else bound(n.minWidth,0,240);
   }
   x=y=Math.max(low,Math.min(high,y));
@@ -118,7 +119,7 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
    if(!nearly(f,1))n.gap=scaled(source.gap,f,0,240);
    source.children.forEach((c,i)=>walk(n.children[i],c,false));
   }else if(graphical(source)){
-   const graph=isGraph(source.token),icon=isIcon(source.token),indicator=isIndicator(source.token),vertical=!graph&&!icon&&!indicator&&source.axis==='column';
+   const graph=isGraph(source.token),icon=isIcon(source.token),indicator=isIndicator(source.token),vertical=!graph&&!icon&&!indicator&&!isCustom(source.token)&&source.axis==='column';
    const wx=vertical?y:x,hy=vertical?x:y;
    if(!nearly(wx,1)){
     if(source.width===0&&graph){
@@ -130,7 +131,8 @@ export function resizeElement(layout:Layout,id:string,factors:ResizeFactors,boxe
      }
     }else n.width=scaled(source.width,wx,1,icon?240:1000);
    }
-   if(!nearly(hy,1))n.height=scaled(source.height,hy,1,240);
+   if(!nearly(hy,1))n.height=scaled(source.height,hy,1,isCustom(source.token)?1000:240);
+   if(isCustomText(source.token)&&source.customText&&uniform)n.customText={...source.customText,size:scaled(source.customText.size,hy,1,300),spacing:scaled(source.customText.spacing,hy,-5,40)};
   }else if(text(source)){
    if(uniform){
     if(source.minWidth!==undefined&&!nearly(x,1))n.minWidth=scaled(source.minWidth,x,0,240);

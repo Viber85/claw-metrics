@@ -1,3 +1,7 @@
+import {ShapePathEditor} from './ShapePathEditor';
+import {ShapePaint} from './CustomShape';
+import {isCustom,isCustomShape,isCustomText,shapeDefault,shapeNames,shapes,type ShapeKind} from './custom-shapes';
+import {FiSquare,FiType} from 'react-icons/fi';
 import {builtInTemplates} from './templates';
 import {SavedOverlayPreview} from './SavedOverlayPreview';
 import { designName } from './design-name';
@@ -72,7 +76,7 @@ export type StudioProps = {
   choose: (id: string) => void;
   commit: (l: Layout) => void;
   patch: (change: Partial<Node>) => void;
-  add: (kind: 'group' | 'metric', reading?: string) => void;
+  add: (kind: 'group' | 'metric', reading?: string, extra?:Partial<Node>) => void;
   patchAppearance: (a: Partial<BuilderAppearance>) => void;
   appearance: BuilderAppearance;
   elementFields: ReactNode;
@@ -176,8 +180,9 @@ export function Studio(p: StudioProps) {
   const [indicatorReading,setIndicatorReading]=useState('indicator.cpu.load');
   const [editSection,setEditSection] = useState<typeof editSections[number]>('Size & position');
   const [overlaySection,setOverlaySection] = useState<typeof globalSections[number]>('Position');
-  const [addSection,setAddSection] = useState<'Readings'|'Icons'|'Indicators'|'Groups'>('Readings');
+  const [addSection,setAddSection] = useState<'Readings'|'Icons'|'Indicators'|'Groups'|'Custom'>('Readings');
   const [more,setMore] = useState(false);
+  const [pathEditor,setPathEditor]=useState<{node:Node;creating:boolean}|null>(null);
   const [colorDetails,setColorDetails] = useState(false);
   useEffect(()=>setMore(false),[active.id]);
   const [reorder, grip] = useState(''),
@@ -543,7 +548,7 @@ export function Studio(p: StudioProps) {
       flatten(n)
         .find((v) => v.kind === 'metric')
         ?.token.split('.')[0] || '';
-    const Icon = n.kind==='metric'&&n.token.startsWith('indicator.')?FaChartBar:icons[category] || FaLayerGroup;
+    const Icon = isCustomShape(n.token)?FiSquare:isCustomText(n.token)?FiType:n.kind==='metric'&&n.token.startsWith('indicator.')?FaChartBar:icons[category] || FaLayerGroup;
     const spread = tree && expanded.has(n.id);
     return (
       <div key={n.id}>
@@ -638,7 +643,7 @@ export function Studio(p: StudioProps) {
             <DialogButton onClick={() => finishMove(true)}>Done</DialogButton>
           </Focusable>
         )}
-        {spread && n.children.map((child) => row(child, depth + 1, true))}
+        {spread && (n.free?[...n.children].reverse():n.children).map((child) => row(child, depth + 1, true))}
       </div>
     );
   };
@@ -663,7 +668,7 @@ export function Studio(p: StudioProps) {
       case 'metrics':
         return (
           <>
-            {root.children.map((n) => row(n, 0, true))}
+            {root.free&&<small>Front → back · top layer is drawn above lower layers</small>}{(root.free?[...root.children].reverse():root.children).map((n) => row(n, 0, true))}
             {!root.children.length && <DialogButton onClick={add}>Add metric</DialogButton>}
           </>
         );
@@ -782,6 +787,11 @@ export function Studio(p: StudioProps) {
         : panel === 'new'
           ? 'New overlay'
           : 'Add metric';
+  if(pathEditor)return <ShapePathEditor node={pathEditor.node} creating={pathEditor.creating} snap={snap} grid={grid} topSafeInset={p.topSafeInset} onCancel={()=>setPathEditor(null)} onSave={shape=>{
+   if(pathEditor.creating)p.add('metric','custom.shape',{name:'Custom path',shape,width:pathEditor.node.width,height:pathEditor.node.height});
+   else p.patch({shape});
+   setPathEditor(null);
+  }}/>;
   return (
     <Focusable
       className="cm-studio"
@@ -868,14 +878,14 @@ export function Studio(p: StudioProps) {
           <Focusable flow-children="column" className="cm-fixed-head">
             {pasting?<div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to selected groups" onClick={()=>setPasteOpen(false)}><FiArrowLeft/></DialogButton><div><strong>Paste style</strong><small>{clipboard!.sourceName} → {selectedElements.length} selected {selectedElements.length===1?'group':'groups'}</small></div></div>:aligning?<div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to selected elements" onClick={()=>{setAlignOpen(false);setAlignError('')}}><FiArrowLeft/></DialogButton><div><strong>Align</strong><small>{selectedElements.length} elements selected</small></div></div>:editingSelection?<div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to selected elements" onClick={()=>setMultiEdit(false)}><FiArrowLeft/></DialogButton><div><strong>Size &amp; position</strong><small>{selectedElements.length} selected</small></div></div>:detail ? <>
               {transient?<DialogButton className="cm-heading" onClick={back}><FiArrowLeft/>{info}</DialogButton>:
-                <div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to elements" onClick={back}><FiArrowLeft/></DialogButton><div><strong>{active.name}</strong><small>{(p.owner?.name||'Overlay')+' · '+(active.kind==='group'?'Group':isIcon(active.token)?'Icon':active.token.startsWith('indicator.')?'Indicator':'Reading')}</small></div></div>}
+                <div className="cm-section-head"><DialogButton className="cm-back" aria-label="Back to elements" onClick={back}><FiArrowLeft/></DialogButton><div><strong>{active.name}</strong><small>{(p.owner?.name||'Overlay')+' · '+(active.kind==='group'?'Group':isIcon(active.token)?'Icon':active.token.startsWith('indicator.')?'Indicator':isCustomShape(active.token)?'Custom shape':isCustomText(active.token)?'Custom text':'Reading')}</small></div></div>}
               {inspect&&!transient&&!resize.mode&&<Focusable flow-children="row" className="cm-segment" aria-label="Element settings">
                 {editSections.map(section=><DialogButton key={section} aria-pressed={editSection===section&&!more} onClick={()=>{setEditSection(section);setMore(false)}}>{section}</DialogButton>)}
               </Focusable>}
               {panel==='add'&&!p.saveOpen&&!inspect&&<>
                 <small>Adding to {active.kind==='group'?active.name:p.owner?.name}</small>
                 <Focusable flow-children="row" className="cm-segment cm-add-tabs" aria-label="Element type">
-                  {(['Readings','Icons','Indicators','Groups'] as const).map(section=><DialogButton key={section} aria-pressed={addSection===section} onClick={()=>setAddSection(section)}>{section}</DialogButton>)}
+                  {(['Readings','Icons','Indicators','Groups','Custom'] as const).map(section=><DialogButton key={section} aria-pressed={addSection===section} onClick={()=>setAddSection(section)}>{section}</DialogButton>)}
                 </Focusable>
               </>}
             </>:screenTab==='Overlay'?<>
@@ -917,7 +927,7 @@ export function Studio(p: StudioProps) {
                   {p.saveOpen ? (
                     p.saveForm
                   ) : inspect && !transient ? (
-                    resize.mode ? resize.fields : more ? p.actionFields||p.elementFields : editSection==='Style'?p.appearanceFields:editSection==='Data'?<>
+                    resize.mode ? resize.fields : more ? p.actionFields||p.elementFields : editSection==='Style'?<>{isCustomShape(active.token)&&<DialogButton onClick={()=>setPathEditor({node:active,creating:false})}><FiEdit2/>Edit nodes</DialogButton>}{p.appearanceFields}</>:editSection==='Data'?<>
                       {p.dataFields}
                       {active.token.endsWith('.label')&&active.kind==='metric'&&<CompactText label="Display label" value={s.custom_labels[active.token.split('.')[0]]||''} maxLength={24} onChange={value=>look({custom_labels:{...s.custom_labels,[active.token.split('.')[0]]:value.replace(/[=,]/g,'')}})}/>}
                     </>:<>
@@ -925,6 +935,7 @@ export function Studio(p: StudioProps) {
                       {active.positionLocked?<small>Locked. This element still moves with its parent group.</small>:<>
                        {active.kind==='group'&&<DialogButton onClick={add}>Add to group</DialogButton>}
                        {p.elementFields}
+                       {isCustomShape(active.token)&&<DialogButton onClick={()=>setPathEditor({node:active,creating:false})}><FiEdit2/>Edit nodes</DialogButton>}
                        {resize.preciseFields}
                        {p.spacingFields}
                       </>}
@@ -959,10 +970,16 @@ export function Studio(p: StudioProps) {
                   ) : (
                     <>
                       {addSection==='Readings'&&<>
-                      <CompactSelect label="Reading" value={reading} options={Object.entries(catalog).filter(([token])=>!isIcon(token)&&!token.startsWith('indicator.')).map(([data,label])=>({data,label}))} onChange={selectReading}/>
+                      <CompactSelect label="Reading" value={reading} options={Object.entries(catalog).filter(([token])=>!isIcon(token)&&!token.startsWith('indicator.')&&!isCustom(token)).map(([data,label])=>({data,label}))} onChange={selectReading}/>
                       <DialogButton onClick={()=>p.add('metric',reading)}>Add reading</DialogButton>
                       </>}
                       {addSection==='Groups'&&<DialogButton onClick={()=>p.add('group')}>Add group</DialogButton>}
+                      {addSection==='Custom'&&<>
+                       <strong>Custom shapes</strong>
+                       <div className="cm-custom-grid">{shapes.filter(k=>k!=='path').map(kind=><DialogButton key={kind} aria-label={'Add '+shapeNames[kind]} onClick={()=>p.add('metric','custom.shape',{name:shapeNames[kind],shape:shapeDefault(kind),...(kind==='line'?{height:8,outline:true,outlineWidth:2}:{})})}><ShapePaint shape={shapeDefault(kind)} width={36} height={24} color="currentColor"/><span>{shapeNames[kind]}</span></DialogButton>)}</div>
+                       <DialogButton onClick={()=>setPathEditor({node:metric('custom.shape',{name:'Custom path',shape:shapeDefault('path')}),creating:true})}><FiEdit2/>Pen Tool</DialogButton>
+                       <DialogButton onClick={()=>p.add('metric','custom.text',{name:'Custom text'})}><FiType/>Custom text</DialogButton>
+                      </>}
                       {addSection==='Icons'&&<>
                       <strong className="cm-icon-heading">Metric icons</strong>
                       <Focusable flow-children="column" className="cm-icon-grid">

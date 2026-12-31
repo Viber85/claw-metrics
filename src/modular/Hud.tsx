@@ -1,3 +1,5 @@
+import {CustomShape} from './CustomShape';
+import {isCustomShape,isCustomText,textDefault} from './custom-shapes';
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {graphDefault,flatten,isGraph,isIcon,isIndicator,type Layout,type Node,type GraphPresentation} from './model';
 import {measureAdaptiveFree,freeReadingSlots,readingEnvelope} from './stable-readings';
@@ -114,12 +116,12 @@ function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle
  const frames=series.map(s=>({...s,...graphDisplay(s.values,presentation)}));
  const targetMs=estimated?presentation.targetFps:1000/presentation.targetFps;
  const range=presentation.axis==='fixed'?(estimated?presentation.maxFps??120:presentation.maxMs):Math.max(estimated?30:16.67,...frames.flatMap(s=>s.raw),presentation.target?targetMs:0);
- const y=(ms:number)=>78-Math.min(range,Math.max(0,ms))*(estimated?58:72)/range;
+ const y=(ms:number)=>78-Math.min(range,Math.max(0,ms))*72/range;
  const x=(i:number,n:number)=>n===1?150:i*300/Math.max(1,n-1);
  const label=estimated?(live?'Estimated generated FPS history':'Simulated estimated FG FPS history'):live?(framegen?'Live generated-frame intervals':'Live frametime graph'):(framegen?'Simulated generated-frame intervals':'Simulated frametime graph');
- if(!frames.some(s=>s.raw.length))return <svg width={width} height={height} viewBox="0 0 300 80" aria-label={estimated?"No estimated FG FPS data":"No frame data"}>{estimated&&<text x="4" y="17" fill={color} fontSize="18">~ FG FPS</text>}<text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
+ if(!frames.some(s=>s.raw.length))return <svg width={width} height={height} viewBox="0 0 300 80" aria-label={estimated?"No estimated FG FPS data":"No frame data"}><text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
  return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={label} data-graph-style={style} data-graph-range-ms={estimated?undefined:range} data-graph-range-fps={estimated?range:undefined} data-graph-history={presentation.history}>
-  {estimated&&<text x="4" y="17" fill={color} fontSize="18">~ FG FPS</text>}
+
   {presentation.target&&targetMs<=range&&<line data-graph-target-ms={estimated?undefined:targetMs} data-graph-target-fps={estimated?targetMs:undefined} x1={0} x2={300} y1={y(targetMs)} y2={y(targetMs)} stroke={color} strokeOpacity={.6} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke"><title>{estimated?presentation.targetFps+" generated FPS target":presentation.targetFps+" FPS · "+targetMs.toFixed(2)+" ms target"}</title></line>}
   {frames.map(s=>{
     if(!s.raw.length)return null;
@@ -254,6 +256,13 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   const graphWidth=n.width===0?(freeChild?180:fitWidths[n.id]??180):n.width;
   const props:any={...(baseline?{'data-baseline-id':n.id}:{'data-node-id':n.id}),...(!baseline&&isGraph(n.token)&&n.width===0?{'data-auto-width':'true','data-padding':left+right}:{}),onClick:(e:React.MouseEvent)=>{if(editing&&!baseline){e.stopPropagation();onSelect(n.id)}},style:base};
   if(n.kind==='group')return <div key={n.id} {...props} className="hud-node hud-group-node" data-free={!!n.free} style={{...base,...(n.free?{display:'grid',gridTemplateColumns:'max-content',gridTemplateRows:'max-content',gap:0,alignItems:'start'}:{flexDirection:n.axis})}}>{skewLayer}{n.children.map(c=>render(c,false,!n.free&&n.axis==='column'?n.align:'start',n.free?'row':n.axis,override,!!n.free,baseline))}{!baseline&&editing&&!n.children.length&&<span className="empty-group">{n.name} · empty</span>}</div>;
+  if(isCustomShape(n.token)){
+   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,background:undefined,boxShadow:undefined,color}}>{baseline?<span style={{width:n.width,height:n.height}}/>:<CustomShape node={n} color={color}/>}</div>;
+  }
+  if(isCustomText(n.token)){
+   const t=n.customText??textDefault();
+   return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,background:undefined,boxShadow:undefined,color}}><span data-custom-text="" style={{display:'block',flexShrink:0,width:n.width,height:n.height,fontSize:t.size,letterSpacing:t.spacing,textAlign:t.alignment,lineHeight:1.15,whiteSpace:'pre-wrap',overflow:'hidden',overflowWrap:'anywhere',opacity:t.opacity/100,transform:n.rotation?'rotate('+n.rotation+'deg)':undefined}}>{t.content}</span></div>;
+  }
   if(isIndicator(n.token)){
    const source=n.token.slice('indicator.'.length);
    const tint=n.color||'#'+(s.token_colors?.[source]||s.colors[source==='fps.value'?'fps_value':source==='battery.power'?'draw':'text']||s.colors.text);

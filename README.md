@@ -1,3 +1,24 @@
+## v0.4.24 — Custom shapes, text and vector editor
+
+Under **Elements → Add element → Custom**, choose rectangle, rounded rectangle,
+ellipse, triangle, line, slanted shape, Pen Tool or custom text. Shapes support
+solid/gradient/no fill, opacity, outline, rotation and independent X/Y and size.
+Text has its own content, chosen font, font size, weight/style, alignment,
+letter spacing and opacity. Shapes and text are ordinary groupable elements.
+**Edit → Edit nodes** converts a primitive to a vector path; Pen creates open or
+closed paths. Drag/insert/delete vertices, choose corner/smooth/symmetric types,
+drag Bézier handles or bend a segment. Snap and its configurable grid are
+independent from grid visibility. Undo/redo in the path editor are local until
+Done; normal layout undo then sees a single geometry change. Free-layout layer
+lists show front to back; Arrange via Edit → More can move siblings directly
+to the front or back. Custom artwork is Advanced-only. Native reserves a
+transparent placeholder (height limited to its existing 240 px transport
+range); existing readings remain usable. Existing overlays are not migrated
+or replaced on install. The estimated FG graph no longer shows an intrusive
+caption; its accessible unit remains FPS, estimated numeric readings retain ~.
+
+Older updaters may show test.154.
+
 ## v0.4.23 — External FG estimates and automatic graph
 
 **Generated Frames → Estimate external FG** (Advanced only, off by default)
@@ -11,7 +32,7 @@ MAKO are not estimated. Derived FPS values have a visible `~` prefix; actual
 internal FSR classification always wins and sources are never summed.
 
 The existing **Frame Gen graph** automatically chooses measured generated-frame
-intervals when available; otherwise it shows labeled `~ FG FPS` estimate
+intervals when available; otherwise it shows estimated FG FPS
 history from fresh measured-counter samples. No estimated frametimes are
 fabricated. Fixed range has separate Maximum (ms) and Estimated max (FPS)
 settings; the estimated history is samples, not individual frames. Native

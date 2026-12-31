@@ -206,4 +206,16 @@ export const studioCSS=`
 .cm-studio .cm-icon-grid-row button{flex:1;min-width:0!important;min-height:4.7em!important;flex-direction:column;gap:.26em;padding:.35em .15em!important;font-size:.81em!important;line-height:1.16!important}
 .cm-icon-grid-row span{text-align:center}
 .cm-studio .cm-icon-grid-row button [data-metric-icon],.cm-studio .cm-row [data-metric-icon]{stroke-width:1.7}
+
+.cm-path-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-block:4px}
+.cm-studio .cm-path-tools button[aria-pressed=true]{border-color:var(--focus)!important;background:var(--raised)!important}
+.cm-path-canvas{flex:1;min-height:0;display:grid;place-items:center;margin:8px;overflow:hidden;background-size:cover;background-position:center;padding:24px;outline:none}
+.cm-path-canvas:is(:focus-visible,.gpfocus){outline:2px solid var(--focus);outline-offset:-2px}
+.cm-path-stage{width:100%;height:100%;min-height:0;min-width:0;display:grid;place-items:center;overflow:visible}
+.cm-path-drawing{position:relative;display:block;outline:1px solid var(--studio-border)}
+.cm-path-drawing svg{width:100%;height:100%;touch-action:none;overflow:visible;display:block;cursor:crosshair}
+.cm-custom-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-block:8px}
+.cm-studio .cm-custom-grid button{display:flex!important;flex-direction:column;min-height:80px!important;gap:8px}
+.cm-studio .cm-custom-grid button svg{width:36px;height:24px}
+.cm-studio .cm-custom-grid button span{font-size:12px}
 `;
