@@ -15,7 +15,8 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
 `},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const GamepadButton={DIR_LEFT:1,DIR_RIGHT:2,DIR_UP:3,DIR_DOWN:4};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-pinch-')),html=path.join(dir,'editor.html'),profile=path.join(dir,'profile');fs.mkdirSync(profile);
  fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;color:white}</style><div id="root"></div><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
- const child=spawn(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1280,800','file://'+html],{stdio:['ignore','ignore','pipe']});
+ const child=spawn(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1280,800','file://'+html],{stdio:['ignore','ignore','pipe'],detached:process.platform!=='win32'});
+ const closed=new Promise(resolve=>child.once('close',resolve));
  let errors='';child.stderr.on('data',data=>{errors=(errors+data.toString()).slice(-4000)});
  let ws,port,seq=0,pending=new Map(),events=[];
  try{
@@ -118,7 +119,19 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
  }finally{
   if(ws)ws.close();
   for(const p of pending.values())clearTimeout(p.timer);
-  if(child.exitCode===null){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),sleep(1500)]);if(child.exitCode===null)child.kill('SIGKILL')}
-  fs.rmSync(dir,{recursive:true,force:true});
+  // Chrome's browser process may exit before its profile-writing children.
+  // Stop the isolated process group and await stdio closure before deleting
+  // its temporary profile. Retry only transient filesystem cleanup errors;
+  // the CDP assertions above still fail the test normally.
+  const signalBrowser=signal=>{
+   if(!child.pid)return;
+   try{if(process.platform!=='win32')process.kill(-child.pid,signal);else if(child.exitCode===null&&child.signalCode===null)child.kill(signal)}
+   catch(error){if(error.code!=='ESRCH')throw error}
+  };
+  signalBrowser('SIGTERM');
+  await Promise.race([closed,sleep(2000)]);
+  signalBrowser('SIGKILL');
+  await Promise.race([closed,sleep(2000)]);
+  fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});
  }
 })().catch(err=>{console.error(err);process.exit(1)});
