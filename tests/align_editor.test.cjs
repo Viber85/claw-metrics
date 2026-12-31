@@ -41,6 +41,22 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Align');
    check(q('.cm-align-fields')&&q('.cm-align-row')&&button('Distribute horizontally')&&button('Distribute vertically'),'Missing simple align panel');
    check(!q('.cm-align-fields').textContent.includes('Distribute objects'),'Removed controls returned');
+   const chooseOption=async(label,value)=>{control(label).focus();control(label).click();await settle();const choice=q('[role=menuitem][aria-pressed=true]');check(choice,'Selected option missing');const item=[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.trim()===value);check(item,'Missing option '+value);item.click();await settle();check(document.activeElement===control(label),'Focus did not return to '+label);};
+   check(control('Spacing mode').textContent.includes('Between outer objects')&&!control('Key object'),'Between endpoints must be the default');
+   await click('Apply layout');const initial=structuredClone(window.applied);
+   for(const [axis,first,middle,last,label] of [['x',a,c,b,'horizontally'],['y',b,a,c,'vertically']]){
+    const getGap=(left,right)=>{const l=bounds(left),r=bounds(right);return r[axis]-l[axis]-(axis==='x'?l.width:l.height)};
+    await click('Distribute '+label);
+    check(Math.abs(getGap(first,middle)-getGap(middle,last))<=1.05,'Between endpoints must have equal measured gaps');
+    await click('Apply layout');
+    for(const id of [first,last,locked])check(JSON.stringify(get(window.applied.root,id))===JSON.stringify(get(initial.root,id)),'Endpoint or unselected object changed');
+    const beforeMiddle=get(initial.root,middle),afterMiddle=get(window.applied.root,middle);
+    check(beforeMiddle[axis==='x'?'freeY':'freeX']===afterMiddle[axis==='x'?'freeY':'freeX'],'Perpendicular coordinate changed');
+    check(beforeMiddle[axis==='x'?'freeX':'freeY']!==afterMiddle[axis==='x'?'freeX':'freeY'],'Interior object did not move');
+    await click('Undo');await click('Apply layout');check(JSON.stringify(window.applied.root)===JSON.stringify(initial.root),'Between endpoints undo drifted');
+   }
+   await chooseOption('Spacing mode','Fixed gap');
+
    control('Align Left').click();await settle();
    check(Math.max(bounds(a).x,bounds(b).x,bounds(c).x)-Math.min(bounds(a).x,bounds(b).x,bounds(c).x)<1,'Actual preview left alignment failed');
    await click('Distribute vertically');
@@ -55,7 +71,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Redo');check(Math.abs(bounds(b).x-bounds(a).x)<1,'Redo failed');
    // CPU has a locked child so can remain fixed, but moving that group as
    // another object's neighbor must be rejected atomically.
-   const chooseKey=async label=>{control('Key object').focus();control('Key object').click();await settle();const choice=q('[role=menuitem]'+ '[aria-pressed=true]');check(choice,'Key selection must expose selected menu item');const item=[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.trim()===label);check(item,'Missing key option '+label);item.click();await settle();check(document.activeElement===control('Key object'),'Focus did not return to key selector');};
+   const chooseKey=label=>chooseOption('Key object',label);
    await chooseKey('GPU');
    check(node(b).dataset.keyObject==='true','Key preview marker absent');
    const rejectedY=bounds(a).y;
@@ -82,7 +98,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Done');check(button('Align')&&checkbox('CPU').getAttribute('aria-checked')==='true','Done lost selection');
    await pick('RAM');await pick('GPU');check(!button('Align'),'Align remains with one group');
    await click('Clear');check(!q('[data-multi-selected=true]')&&!button('Align'),'Clear failed');
-   document.body.dataset.result='PASS checkbox selection, contextual Align, measured spacing, locked descendants and groups, keyed distribution, focus restoration, undo/redo, clear';
+   document.body.dataset.result='PASS checkbox selection, contextual Align, measured endpoint spacing, fixed gaps, locked descendants and groups, keyed distribution, focus restoration, undo/redo, clear';
 
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
@@ -92,7 +108,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
  if(process.env.CLAW_ALIGN_FIXTURE){fs.copyFileSync(html,process.env.CLAW_ALIGN_FIXTURE)}
  try{
   const browser=process.argv[2];assert.ok(browser,'Pass actual Chromium executable');
-  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+(process.env.CLAW_ALIGN_VIEWPORT||'1280,800'),'--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
   const result=dom.match(/data-result="([^"]+)"/)?.[1];assert.ok(result?.startsWith('PASS'),result||'Align browser test did not finish');console.log(result);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(err=>{console.error(err);process.exit(1)});

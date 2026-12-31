@@ -6,17 +6,18 @@ import type {Box} from './free-layout';
 import {selectableElement,selectableAnchor} from './selection';
 
 export type Alignment = 'left'|'center-x'|'right'|'top'|'center-y'|'bottom';
-export type Arrange = {align:Alignment}|{axis:'x'|'y';gap:number;keyId?:string};
+export type Arrange = {align:Alignment}|{axis:'x'|'y';between:true}|{axis:'x'|'y';gap:number;keyId?:string};
 export function selectableGroup(l:Layout,n:Node):boolean {
  return n.kind==='group'&&selectableElement(l,n);
 }
 export function arrangeGroups(l:Layout,ids:readonly string[],boxes:Record<string,Box>,operation:Arrange):{layout:Layout;error?:string}{
  const fail=(error:string)=>({layout:l,error});
  const selected=[...new Set(ids)].map(id=>find(l.root,id));
- const keyId='axis' in operation?operation.keyId:undefined;
+ const between='between' in operation;
+ const keyId='gap' in operation?operation.keyId:undefined;
  if(selected.length<2||selected.some(n=>!n||!selectableAnchor(l,n)))return fail('Select at least two visible elements.');
  if(keyId&&!ids.includes(keyId))return fail('Choose a key object from the selected elements.');
- if(selected.some(n=>n!.positionLocked&&n!.id!==keyId))return fail('Only the key object may be locked.');
+ if(!between&&selected.some(n=>n!.positionLocked&&n!.id!==keyId))return fail('Only the key object may be locked.');
  // Keyed distribution must not carry a position-locked descendant with a moving group.
  if(keyId&&selected.some(n=>n!.id!==keyId&&flatten(n!).some(child=>child.positionLocked)))return fail('A selected group contains a locked element. Use it as the key object or unlock its elements.');
  const nodes=selected as Node[],owner=parent(l.root,nodes[0].id);
@@ -34,8 +35,23 @@ export function arrangeGroups(l:Layout,ids:readonly string[],boxes:Record<string
    positions.set(b.id,Math.round(value));
   }
  }else{
-  if(!Number.isInteger(operation.gap)||operation.gap<0||operation.gap>2000)return fail('Enter a gap from 0 to 2000 px.');
   const order=[...dimensions].sort((a,b)=>a[axis]-b[axis]||owner.children.findIndex(n=>n.id===a.id)-owner.children.findIndex(n=>n.id===b.id));
+  if(between){
+   if(order.length<3)return fail('Select at least three elements to distribute between endpoints.');
+   const first=order[0],last=order[order.length-1],interior=order.slice(1,-1);
+   const occupied=order.slice(0,-1).reduce((sum,b)=>sum+b[size],0);
+   const available=last[axis]-first[axis]-occupied;
+   if(available<-.01)return fail('Not enough space between the outer elements.');
+   const gap=Math.max(0,available)/(order.length-1);
+   positions.set(first.id,first[axis]);positions.set(last.id,last[axis]);
+   let cursor=first[axis]+first[size]+gap;
+   for(const b of interior){
+    const value=Math.round(cursor);
+    if(value!==b[axis]&&find(l.root,b.id)!.positionLocked)return fail('Unlock the element between the endpoints.');
+    positions.set(b.id,value);cursor+=b[size]+gap;
+   }
+  }else{
+   if(!Number.isInteger(operation.gap)||operation.gap<0||operation.gap>2000)return fail('Enter a gap from 0 to 2000 px.');
   // Preserve spatial order on both sides of the key, filling backwards from
   // its near edge and forwards from its far edge. Use full-precision widths
   // and heights so rounding does not accumulate over long chains.
@@ -46,6 +62,7 @@ export function arrangeGroups(l:Layout,ids:readonly string[],boxes:Record<string
   for(const b of order.slice(keyIndex+1)){positions.set(b.id,Math.round(cursor));cursor+=b[size]+operation.gap;}
   cursor=key[axis];
   for(const b of order.slice(0,keyIndex).reverse()){cursor-=b[size]+operation.gap;positions.set(b.id,Math.round(cursor));}
+  }
  }
  if([...positions.values()].some(v=>!Number.isFinite(v)||v<-2000||v>2000))return fail('Elements exceed the editor position range. Reduce the gap.');
  if(dimensions.every(b=>positions.get(b.id)===b[axis]))return {layout:l};

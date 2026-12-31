@@ -74,3 +74,32 @@ assert.equal(lockedKey.error,undefined);
 assert.deepEqual(byId(lockedKey.layout,keyedGroup.id),byId(lockDoc,keyedGroup.id));
 assert.equal(arrangeGroups(lockDoc,keyIds,keyBoxes,{axis:'x',gap:9,keyId:far.id}).layout,lockDoc);
 console.log('PASS key distribution: middle/end/start, negative/mixed coordinates, unchanged key and unselected, locks and atomic bounds');
+
+// Equal gaps between two fixed outer objects: exact position and sizes,
+// unequal widths, spatial order independent of selection order, both axes.
+const outerA=metric('cpu.load',{freeX:-100,freeY:-30});
+const innerB=metric('gpu.load',{freeX:10,freeY:30});
+const innerC=group('C',[metric('ram.value')],{free:true,freeX:70,freeY:70});
+const outerD=metric('fps.value',{freeX:180,freeY:160});
+const excluded=metric('battery.value',{freeX:20,freeY:100});
+const spanLayout={...l,root:group('Overlay',[outerD,innerB,excluded,outerA,innerC],{free:true})};
+const spanIds=[innerC.id,outerD.id,outerA.id,innerB.id];
+const spanBoxes={[outerA.id]:{width:20,height:30},[innerB.id]:{width:50,height:12},[innerC.id]:{width:30,height:38},[outerD.id]:{width:30,height:10}};
+for(const [axis,expected] of [['x',[-20,90]],['y',[37,85]]]){
+ const result=arrangeGroups(spanLayout,spanIds,spanBoxes,{axis,between:true});
+ assert.equal(result.error,undefined);
+ const prop=axis==='x'?'freeX':'freeY',other=axis==='x'?'freeY':'freeX';
+ for(const n of [outerA,outerD,excluded])assert.deepEqual(byId(result.layout,n.id),n);
+ for(const [i,n] of [innerB,innerC].entries()){
+  assert.equal(byId(result.layout,n.id)[prop],expected[i]);assert.equal(byId(result.layout,n.id)[other],n[other]);
+ }
+ assert.deepEqual(result.layout.root.children.map(n=>n.id),spanLayout.root.children.map(n=>n.id));
+}
+assert.equal(arrangeGroups(spanLayout,[outerA.id,outerD.id],spanBoxes,{axis:'x',between:true}).layout,spanLayout);
+assert.equal(arrangeGroups(spanLayout,spanIds,{...spanBoxes,[innerB.id]:{width:1000,height:12}},{axis:'x',between:true}).layout,spanLayout);
+const lockedSpan=structuredClone(spanLayout);
+byId(lockedSpan,outerA.id).positionLocked=true;byId(lockedSpan,outerD.id).positionLocked=true;
+assert.equal(arrangeGroups(lockedSpan,spanIds,spanBoxes,{axis:'x',between:true}).error,undefined);
+byId(lockedSpan,innerB.id).positionLocked=true;
+assert.equal(arrangeGroups(lockedSpan,spanIds,spanBoxes,{axis:'x',between:true}).layout,lockedSpan);
+console.log('PASS equal spacing between fixed endpoints, unequal sizes, spatial order, negative coordinates, both axes, insufficient space, locks and untouched objects');

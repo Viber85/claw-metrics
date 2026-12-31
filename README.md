@@ -1,3 +1,14 @@
+## v0.4.31 — Equal spacing between fixed outer objects
+
+In Align → Distribute spacing, Between outer objects is now the default.
+Select at least three sibling objects. The leftmost/rightmost or
+topmost/bottommost objects remain fixed and the interior objects receive
+equal edge-to-edge gaps, accounting for their measured widths/heights.
+Only selected objects move; the other axis, dimensions and layer order
+remain unchanged. Insufficient space is reported without moving anything.
+Fixed gap retains numeric spacing and the optional Key object.
+Older updaters may show test.161.
+
 ## v0.4.30 — Metric text width and key-object distribution
 
 Edit → Style offers Text width (Reserved or Fit to content) and

@@ -249,6 +249,7 @@ export function Studio(p: StudioProps) {
   const [multiEdit,setMultiEdit]=useState(false);
   const [alignError,setAlignError]=useState('');
   const [keyObject,setKeyObject]=useState('');
+  const [spacingMode,setSpacingMode]=useState<'between'|'fixed'>('between');
   const [horizontalGap,setHorizontalGap]=useState(24);
   const [verticalGap,setVerticalGap]=useState(24);
   const [clipboard,setClipboard]=useState<GroupStyleClipboard|null>(null);
@@ -261,7 +262,7 @@ export function Studio(p: StudioProps) {
   const frame=selectionFrame(layout,selectedElements);
   const editingSelection=multiEdit&&!!frame;
   const alignAvailable=selectedElements.length>=2&&!!frame?.sharedParent;
-  const keyId=alignAvailable&&selectedElements.includes(keyObject)?keyObject:'';
+  const keyId=spacingMode==='fixed'&&alignAvailable&&selectedElements.includes(keyObject)?keyObject:'';
   const moveSelection=(axis:'x'|'y',value:number)=>{
     if(!frame)return;
     const delta=value-frame[axis].value;
@@ -272,7 +273,7 @@ export function Studio(p: StudioProps) {
   const aligning=alignOpen&&alignAvailable;
   const pasteAvailable=!!clipboard&&selectedElements.length>0;
   const pasting=pasteOpen&&pasteAvailable;
-  const clearSelection=()=>{setChecked([]);setKeyObject('');setAlignOpen(false);setAlignError('');setPasteOpen(false);setMultiEdit(false)};
+  const clearSelection=()=>{setChecked([]);setKeyObject('');setSpacingMode('between');setAlignOpen(false);setAlignError('');setPasteOpen(false);setMultiEdit(false)};
   const toggleElement=(id:string)=>{
     const n=find(layout.root,id);if(!n||!eligible(n))return;
     if(selectedElements.includes(id)){setChecked(selectedElements.filter(x=>x!==id));setAlignOpen(false);setPasteOpen(false)}
@@ -294,7 +295,7 @@ export function Studio(p: StudioProps) {
   const toggleStyleKey=(key:GroupStyleKey)=>setStyleKeys(old=>old.includes(key)?old.filter(k=>k!==key):[...old,key]);
   const outlineDetails=groupStyleFields.filter(f=>['outlineColor','outlineWidth','outlineOpacity'].includes(f.key));
   const arrange=(operation:Arrange)=>{
-    const result=arrangeGroups(layout,selectedElements,readFreeBoxes(previewRef.current,p.zoom),'axis' in operation&&keyId?{...operation,keyId}:operation);
+    const result=arrangeGroups(layout,selectedElements,readFreeBoxes(previewRef.current,p.zoom),'gap' in operation&&keyId?{...operation,keyId}:operation);
     setAlignError(result.error||'');
     if(result.layout!==layout)p.commit(result.layout);
   };
@@ -964,12 +965,15 @@ export function Studio(p: StudioProps) {
                   {line.map(direction=><DialogButton key={direction} aria-label={'Align '+alignLabels[direction as Alignment]} onClick={()=>arrange({align:direction as Alignment})}><AlignIcon direction={direction as Alignment}/><span>{alignLabels[direction as Alignment]}</span></DialogButton>)}
                 </Focusable>)}
                 <strong className="cm-align-spacing-title">Distribute spacing</strong>
-                <CompactSelect label="Key object" value={keyId} options={[{data:'',label:'No key object'},...selectedElements.map(id=>({data:id,label:find(layout.root,id)!.name}))]} onChange={id=>{setKeyObject(id);setAlignError('')}}/>
-                <small className="cm-key-note">{keyId?'Key object stays fixed. Selected siblings are spaced around it.':'Spacing starts at the leftmost or topmost selection.'}</small>
-                <CompactNumber label="Horizontal gap (px)" min={0} max={2000} step={1} value={horizontalGap} onChange={setHorizontalGap}/>
-                <DialogButton onClick={()=>arrange({axis:'x',gap:horizontalGap})}>Distribute horizontally</DialogButton>
-                <CompactNumber label="Vertical gap (px)" min={0} max={2000} step={1} value={verticalGap} onChange={setVerticalGap}/>
-                <DialogButton onClick={()=>arrange({axis:'y',gap:verticalGap})}>Distribute vertically</DialogButton>
+                <CompactSelect label="Spacing mode" value={spacingMode} options={[{data:'between',label:'Between outer objects'},{data:'fixed',label:'Fixed gap'}]} onChange={value=>{setSpacingMode(value as 'between'|'fixed');setKeyObject('');setAlignError('')}}/>
+                {spacingMode==='between'?<small>First and last selected objects stay fixed. Equal gaps are calculated automatically. Select at least three.</small>:<>
+                  <CompactSelect label="Key object" value={keyId} options={[{data:'',label:'No key object'},...selectedElements.map(id=>({data:id,label:find(layout.root,id)!.name}))]} onChange={id=>{setKeyObject(id);setAlignError('')}}/>
+                  <small className="cm-key-note">{keyId?'Key object stays fixed. Selected siblings are spaced around it.':'Spacing starts at the leftmost or topmost selection.'}</small>
+                  <CompactNumber label="Horizontal gap (px)" min={0} max={2000} step={1} value={horizontalGap} onChange={setHorizontalGap}/>
+                </>}
+                <DialogButton disabled={spacingMode==='between'&&selectedElements.length<3} onClick={()=>arrange(spacingMode==='between'?{axis:'x',between:true}:{axis:'x',gap:horizontalGap})}>Distribute horizontally</DialogButton>
+                {spacingMode==='fixed'&&<CompactNumber label="Vertical gap (px)" min={0} max={2000} step={1} value={verticalGap} onChange={setVerticalGap}/>}
+                <DialogButton disabled={spacingMode==='between'&&selectedElements.length<3} onClick={()=>arrange(spacingMode==='between'?{axis:'y',between:true}:{axis:'y',gap:verticalGap})}>Distribute vertically</DialogButton>
                 {alignError&&<small role="alert">{alignError}</small>}
               </Focusable>:editingSelection&&frame?<Focusable flow-children="column" className="cm-fields cm-selection-fields">
                 <strong>Move selection</strong>
