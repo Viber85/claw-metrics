@@ -68,10 +68,11 @@ class GroupedQamTests(unittest.TestCase):
         entry=(SRC/'index.tsx').read_text()
         self.assertIn('name: "Claw Metrics"', entry)  # loader/install identity
         self.assertIn('titleView: <BetterOverlayTitle/>',entry)
-        self.assertIn('>BetterOverlay</span>',entry)
+        self.assertIn('<BetterOverlayWordmark/>',entry)
+        self.assertIn('viewBox="0 0 2000 300" role="img" aria-label="BetterOverlay"',entry)
         self.assertIn('publishTitleVersion(vm.installedVersion)',entry)
         self.assertIn('BetterOverlayIcon',entry)
-        self.assertIn('stroke="#5e6ad2"',entry)
+        self.assertIn('fill="#59F6DF"',entry)
         self.assertIn('flow-children="row" className="bo-tabs"',entry)
         self.assertIn('aria-pressed={tab===id}',entry)
         self.assertIn('lastQamTab=next',entry)

@@ -2,7 +2,7 @@
 
 ## v0.4.34 — BetterOverlay
 
-The former Claw Metrics now has a new display name, an indigo vector icon and a reorganized Decky QAM: Overlay, My overlays and Setup. Existing overlays, layout/editor files, launch options and in-place updates retain their original compatibility identifiers. **Upgrade existing installations normally**; do not uninstall or rename the old plugin directory. Decky Loader uses the legacy `Claw Metrics` manifest identity for safe replacement, and older installers use the `ClawMetrics-v*.zip` alias. The branded and compatibility downloads contain the same tested package. Existing data remains under `~/.config/ClawMetrics/`.
+The former Claw Metrics now has a new display name, the approved 03C vector wordmark and standalone icon and a reorganized Decky QAM: Overlay, My overlays and Setup. Existing overlays, layout/editor files, launch options and in-place updates retain their original compatibility identifiers. **Upgrade existing installations normally**; do not uninstall or rename the old plugin directory. Decky Loader uses the legacy `Claw Metrics` manifest identity for safe replacement, and older installers use the `ClawMetrics-v*.zip` alias. The branded and compatibility downloads contain the same tested package. Existing data remains under `~/.config/ClawMetrics/`.
 
 ### XeSS Frame Generation (experimental on Proton)
 

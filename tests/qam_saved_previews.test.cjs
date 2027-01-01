@@ -70,9 +70,12 @@ createRoot(document.getElementById('root')).render(<>{p.titleView}{p.content}</>
     }
   };
   try{
-   for(let i=0;i<60&&(!q('.cm-open:not(:disabled)')||!q('#root > div')?.textContent.startsWith('BetterOverlayv'));i++)await wait();
+   for(let i=0;i<60&&(!q('.cm-open:not(:disabled)')||(!q('#root > div svg[aria-label="BetterOverlay"]')||!q('#root > div')?.textContent.includes('v0.4.34')));i++)await wait();
    check(window.plugin.name==='Claw Metrics','Decky identity changed');
-   check(q('#root > div')?.textContent.startsWith('BetterOverlayv'),'Missing visible BetterOverlay header or installed version');
+   check(q('#root > div svg[aria-label="BetterOverlay"]')&&q('#root > div')?.textContent.includes('v0.4.34'),'Missing visible BetterOverlay header or installed version');
+   const checkBrand=()=>{const logo=q('#root > div svg[aria-label="BetterOverlay"]'),version=q('#root > div small'),l=logo.getBoundingClientRect(),v=version.getBoundingClientRect();check(logo.getAttribute('viewBox')==='0 0 2000 300'&&logo.querySelectorAll('path').length===3&&logo.querySelector('path:last-child').getAttribute('fill')==='#ffffff','Wrong 03C wordmark geometry or fill');check(l.width>=120&&l.height>=18&&l.right<=v.left+1&&v.right<=q('#root').getBoundingClientRect().right+1,'03C wordmark clipped or overlapping version')};
+   checkBrand();
+
    const tab=(label)=>all('.bo-tab').find(b=>b.textContent===label);
    check(all('.bo-tab').map(b=>b.textContent).join('|')==='Overlay|My overlays|Setup','Missing QAM tabs');
    check(tab('Overlay').getAttribute('aria-pressed')==='true','Overlay not selected by default');
@@ -126,7 +129,7 @@ createRoot(document.getElementById('root')).render(<>{p.titleView}{p.content}</>
    check(all('.cm-saved-preview',section()).length===4,'Collapsed cards lost previews');
    await click(q('.claw-preset-heading',cards()[1]));
    check(window.calls.slice(originalRpc).every(([name])=>name==='set_tdp_game_context'||name==='report_current_framegen_game'||name==='get_restart_offer'),'Expanding/collapsing previews requested telemetry or changed state');
-   document.getElementById('root').style.width='256px';await wait();await checkGeometry();
+   document.getElementById('root').style.width='256px';await wait();await checkGeometry();checkBrand();
    checkTabGeometry();
    await click(q('.claw-preset-heading',cards()[1]));
    await click(q('.claw-preset-actions button',cards()[1]));

@@ -538,7 +538,7 @@ jobs:
           with zipfile.ZipFile(archive) as z:
               assert z.testzip() is None
               for p in ['LICENSE','THIRD_PARTY_NOTICES.md','assets/MANGOHUD-LICENSE.txt','licenses/react-icons.txt','licenses/decky-api.txt','licenses/decky-ui.txt','licenses/tslib.txt','licenses/react.txt','licenses/react-dom.txt','claw_design.py','py_modules/claw_design.py','assets/overlay-design-rules.json','claw_modular.py','py_modules/claw_modular.py','assets/modular/two-rows.json','assets/modular/graph-focus.json','assets/modular/horizontal.json','assets/modular/vertical.json','main.py','diagnostics.py','py_modules/diagnostics.py','py_modules/claw_advanced.py','py_modules/updates.py','py_modules/framegen_setup.py','plugin.json','dist/index.js','native64/libMangoHud.so','native32/libMangoHud.so','native64/libMangoHud_opengl.so','native64/libMangoHud_shim.so','framegen/amd_fidelityfx_framegeneration_dx12.dll','framegen/libxess_fg_211.dll','framegen/libxess_fg_302.dll','framegen/manage_bridge.py',
-                        'assets/ClawSans.ttf.gz.b64','assets/FONT-LICENSE.txt','assets/INTER-OFL.txt',
+                        'assets/brand/BetterOverlay-03C.svg','assets/brand/BetterOverlay-03C-Logo.svg','assets/ClawSans.ttf.gz.b64','assets/FONT-LICENSE.txt','assets/INTER-OFL.txt',
                         'assets/fonts/BarlowSemiCondensed-Light.ttf',
                         'assets/fonts/BarlowSemiCondensed-Regular.ttf',
                         'assets/fonts/BarlowSemiCondensed-SemiBold.ttf',
@@ -563,6 +563,10 @@ jobs:
               assert package['version'] == '0.4.34', package['version']
               assert json.loads(z.read('ClawMetrics/plugin.json'))['name'] == 'Claw Metrics', 'Breaking Decky update identity'
               assert b'BetterOverlay' in z.read('ClawMetrics/dist/index.js'), 'New user-visible branding missing'
+              for brand_file in ('BetterOverlay-03C.svg','BetterOverlay-03C-Logo.svg'):
+                  path='assets/brand/'+brand_file
+                  assert z.read('ClawMetrics/'+path) == pathlib.Path(path).read_bytes(), 'Original brand vector changed'
+              assert b'#59F6DF' in z.read('ClawMetrics/dist/index.js'), 'Approved 03C mint mark missing'
               # Background assets must really be present inside the installed bundle.
               import base64, re
               bundle=z.read('ClawMetrics/dist/index.js')
@@ -687,7 +691,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          BetterOverlay (formerly Claw Metrics): the selected indigo B mark, a tabbed Overlay / My overlays / Setup quick-access layout, and experimental XeSS FG detection, optional reversible SDK observer (verified Intel SDK 2.1.0/2.1.1/3.0.2 DLLs only), generated FPS history and explicit nominal estimates. SDK queue counts are not measured display frametimes; physical Proton testing is still required. All previous saved overlays, templates, launch options and update compatibility are retained. Branded and legacy ZIPs are byte-identical; the Decky install identifier and legacy user configuration path remain unchanged for an in-place upgrade. The ZIP is promoted only from a fully successful test run for the same commit.
+          BetterOverlay (formerly Claw Metrics): the selected 03C vector wordmark and standalone mark, a tabbed Overlay / My overlays / Setup quick-access layout, and experimental XeSS FG detection, optional reversible SDK observer (verified Intel SDK 2.1.0/2.1.1/3.0.2 DLLs only), generated FPS history and explicit nominal estimates. SDK queue counts are not measured display frametimes; physical Proton testing is still required. All previous saved overlays, templates, launch options and update compatibility are retained. Branded and legacy ZIPs are byte-identical; the Decky install identifier and legacy user configuration path remain unchanged for an in-place upgrade. The ZIP is promoted only from a fully successful test run for the same commit.
           EOF
           cp ClawMetrics-v0.4.34.zip BetterOverlay-v0.4.34.zip
           gh release create v0.4.34 ClawMetrics-v0.4.34.zip BetterOverlay-v0.4.34.zip \
