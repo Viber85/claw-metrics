@@ -966,7 +966,7 @@ export function Studio(p: StudioProps) {
                 </Focusable>)}
                 <strong className="cm-align-spacing-title">Distribute spacing</strong>
                 <CompactSelect label="Spacing mode" value={spacingMode} options={[{data:'between',label:'Between outer objects'},{data:'fixed',label:'Fixed gap'}]} onChange={value=>{setSpacingMode(value as 'between'|'fixed');setKeyObject('');setAlignError('')}}/>
-                {spacingMode==='between'?<small>First and last selected objects stay fixed. Equal gaps are calculated automatically. Select at least three.</small>:<>
+                {spacingMode==='between'?<small>Objects forming the outer edges stay fixed. Equal gaps are calculated automatically. Select at least three.</small>:<>
                   <CompactSelect label="Key object" value={keyId} options={[{data:'',label:'No key object'},...selectedElements.map(id=>({data:id,label:find(layout.root,id)!.name}))]} onChange={id=>{setKeyObject(id);setAlignError('')}}/>
                   <small className="cm-key-note">{keyId?'Key object stays fixed. Selected siblings are spaced around it.':'Spacing starts at the leftmost or topmost selection.'}</small>
                   <CompactNumber label="Horizontal gap (px)" min={0} max={2000} step={1} value={horizontalGap} onChange={setHorizontalGap}/>
