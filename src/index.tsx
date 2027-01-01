@@ -404,7 +404,7 @@ export default definePlugin(() => {
   void report();
   const timer = setInterval(() => { void report(); }, 3000);
   return {
-    name: "Claw Metrics",
+    name: "BetterOverlay",
     titleView: <BetterOverlayTitle/>,
     content: <UiBoundary><Content /></UiBoundary>,
     icon: <BetterOverlayIcon/>,

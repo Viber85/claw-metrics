@@ -25,6 +25,7 @@ SUPPORTED_DLLS = {DLL, COMBINED}
 DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
 BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    '08b08c73dc7de83bbccce93fb81fd57d0e8cde62334de843759957fbdeb0abf9',  # v0.4.34
     'daca6693d3c500ea7cb36aaacc30b6d1a2b7e9c55d82dd2cc9d90eac19887836',  # v0.4.33
     '250dff78806e1fa4fcdc38e3c9a6d57be9c8717ae31d5eff48f08ee84420e598',  # v0.4.32
     'f4543484c656c117f6ffa349f0234fe7c90e9c2bc19b21320732ba7c0f3863b0',  # v0.4.31
@@ -329,22 +330,89 @@ XESS_ORIGINALS = {
 }
 # Keep prior *verified, published* observer hashes here on version bumps so
 # users can restore or update without an obsolete installer.
-PREVIOUS_XESS_PROXIES = set()
+PREVIOUS_XESS_PROXIES = {
+    'd860b7bf02926f0dc940aedea8037957d2923d08446dc533fbb76c2c8fa82535',  # v0.4.34 SDK 2.1
+    'ed1b66ea9676e5b7162693932bccd858547371384443cde25204f8dfda24d708',  # v0.4.34 SDK 3.0.2
+}
 XESS_WIRE = struct.Struct('<IIQ')
 XESS_EVENT = struct.Struct('<QQII')
 XESS_WIRE_SIZE = XESS_WIRE.size + 256 * XESS_EVENT.size
+
+# Independent diagnostics, not telemetry; exact same-user launcher session.
+XESS_DIAGNOSTIC=struct.Struct('<24I')
+XESS_DIAGNOSTIC_SIZE=XESS_DIAGNOSTIC.size
+XESS_DIAGNOSTIC_MAGIC=0x31444758
+XESS_ORIGINAL_STATES=('waiting','loaded','path-error','load-failed','wrong-module')
+XESS_RELAY_STATES=('waiting','ready','bad-environment','already-owned','open-failed','bad-size','map-failed','view-failed')
+XESS_CAPTURE_REASONS=('waiting','no-relay','ambiguous-contexts','no-swapchain','wrong-context',
+                      'dxgi-count-failed','baseline','no-new-present','sdk-status-failed','count-mismatch',
+                      'invalid-sdk-status','accepted','enable-reset','destroyed','query-interface-failed','swapchain-failed')
+
+
+def xess_relay_path(env):
+    raw=env.get(b'CLAW_XESS_FILE')
+    if not raw:return None
+    path=Path(os.fsdecode(raw))
+    if (not path.is_absolute() or path.parent.name!='claw-framegen'
+            or not re.fullmatch(r'xess\.[A-Za-z0-9]{8}',path.name)):
+        return None
+    return path
+
+
+def xess_observer_diagnostic(env,uid):
+    """Expose bounded adapter activity; never derive FPS from this mapping."""
+    path=xess_relay_path(env)
+    if not path:
+        return {'stage':'missing-environment' if not env.get(b'CLAW_XESS_FILE') else 'invalid-environment'}
+    path=path.with_name(path.name+'.diag')
+    fd=None
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC|os.O_NOFOLLOW)
+        st=os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=uid or st.st_size!=XESS_DIAGNOSTIC_SIZE:
+            return {'stage':'invalid-file'}
+        before=os.pread(fd,4,4)
+        data=os.pread(fd,XESS_DIAGNOSTIC_SIZE,0)
+        after=os.pread(fd,4,4)
+        if len(data)!=XESS_DIAGNOSTIC_SIZE or len(before)!=4 or before!=after:
+            return {'stage':'reading'}
+        values=XESS_DIAGNOSTIC.unpack(data)
+        if values[1]%2 or before!=struct.pack('<I',values[1]):
+            return {'stage':'reading'}
+        if not any(values):return {'stage':'waiting-entrypoint'}
+        (magic,_,calls,last_ordinal,original,original_error,relay,relay_error,swapchain_calls,
+         swapchain_result,present_id_calls,present_id_result,enable_calls,enable_result,accepted,
+         rejected,reason,delta,sdk_frames,sdk_return,sdk_interpolation,sdk_enabled,count_result,
+         requested_enabled)=values
+        if (magic!=XESS_DIAGNOSTIC_MAGIC or last_ordinal>69 or original>=len(XESS_ORIGINAL_STATES)
+                or relay>=len(XESS_RELAY_STATES) or reason>=len(XESS_CAPTURE_REASONS)):
+            return {'stage':'invalid-file'}
+        # Signed SDK/HRESULT values are kept exact; no arbitrary process text or
+        # paths enter the frontend. A diagnostic can report rejected groups.
+        signed=lambda n:n if n<0x80000000 else n-0x100000000
+        return {'stage':'observed','calls':calls,'last_ordinal':last_ordinal,
+                'original':XESS_ORIGINAL_STATES[original],'original_error':original_error,
+                'relay':XESS_RELAY_STATES[relay],'relay_error':relay_error,
+                'swapchain_calls':swapchain_calls,'swapchain_result':signed(swapchain_result),
+                'present_id_calls':present_id_calls,'present_id_result':signed(present_id_result),
+                'enable_calls':enable_calls,'enable_result':signed(enable_result),
+                'accepted':accepted,'rejected':rejected,'reason':XESS_CAPTURE_REASONS[reason],
+                'delta':delta,'sdk_frames':sdk_frames,'sdk_return':signed(sdk_return),
+                'sdk_interpolation':signed(sdk_interpolation),'sdk_enabled':sdk_enabled,
+                'count_result':signed(count_result),'requested_enabled':requested_enabled}
+    except FileNotFoundError:
+        return {'stage':'missing-file'}
+    except (OSError,ValueError,OverflowError,struct.error):
+        return {'stage':'invalid-file'}
+    finally:
+        if fd is not None:os.close(fd)
 
 def xess_relay(env, uid, now_ns=None):
     """Read an observer ring, scoped to a same-user game's launcher env.
     Each record represents ONE accepted app Present group, not a per-frame time.
     """
-    raw = env.get(b'CLAW_XESS_FILE')
-    if not raw:
-        return None
-    path = Path(os.fsdecode(raw))
-    if (not path.is_absolute() or path.parent.name != 'claw-framegen'
-            or not re.fullmatch(r'xess\.[A-Za-z0-9]{8}', path.name)):
-        return None
+    path=xess_relay_path(env)
+    if not path:return None
     now_ns = time.time_ns() if now_ns is None else now_ns
     fd = None
     try:
@@ -664,7 +732,8 @@ def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
             xess_sr=True
         if 'xess-fg' in layers:
             measured=xess_relay(env,os.geteuid(),now_ms*1_000_000)
-            xess_states.append((int(process.name),ticks,measured))
+            diagnostic=xess_observer_diagnostic(env,os.geteuid())
+            xess_states.append((int(process.name),ticks,measured,diagnostic))
         if 'mako' in layers:
             mako_loaded = True
             contexts.update(mako_contexts(home, process, ticks, env, now_ms))
@@ -703,10 +772,10 @@ def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
     if xess_sr:
         sources.append({'provider':'xess-sr','label':'XeSS Super Resolution','status':'detected'})
     if xess_states:
-        verified_states=[v for _,_,v in xess_states if v]
+        verified_states=[v for _,_,v,_ in xess_states if v]
         source={'provider':'xess-fg','label':'XeSS Frame Generation','status':'detected'}
         if len(xess_states)==1:
-            source.update(pid=xess_states[0][0],ticks=xess_states[0][1])
+            source.update(pid=xess_states[0][0],ticks=xess_states[0][1],diagnostic=xess_states[0][3])
             if len(verified_states)==1:
                 source.update(status=verified_states[0]['status'],telemetry='queued')
         elif len(xess_states)>1:

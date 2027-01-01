@@ -5,10 +5,19 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {gradientTypes,gradientDefault,gradientCss} from './src/modular/gradient-spec';
 import {GradientPaintDef} from './src/modular/GradientPaint';
+import {Graph} from './src/modular/Hud';
+import {graphDefault} from './src/modular/model';
 const color=gradientDefault('#FF0000','#0000FF');
+const line=gradientDefault('#FF0000','#0000FF'),fill=gradientDefault('#00FF00','#FFFF00');
+const presentation={...graphDefault('graph'),style:'dual',axis:'fixed',maxMs:33.3,thickness:3};
+const live={graph:Array(30).fill(16.65)};
 const types=[...gradientTypes.map(type=>({type})),{type:'radial',aspect:200},{type:'diamond',aspect:50}].map(shape=>({...color,...shape,opacity:[{position:0,opacity:100},{position:50,opacity:100},{position:100,opacity:20}]}));
 createRoot(document.getElementById('root')).render(<div style={{display:'grid',gridTemplateColumns:'200px 200px 200px 200px',gap:0}}>
 {types.map((s,i)=><React.Fragment key={i}><div style={{width:200,height:100,backgroundImage:gradientCss(s,200,100),backgroundSize:'100% 100%'}}/><svg width={200} height={100} viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><GradientPaintDef id={'f'+i} spec={s} width={200} height={100} viewWidth={1000} viewHeight={1000}/></defs><rect width={1000} height={1000} fill={'url(#f'+i+')'}/></svg><svg width={200} height={100} style={{overflow:'visible'}} viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><GradientPaintDef id={'s'+i} spec={s} width={200} height={100} viewWidth={1000} viewHeight={1000} padding={10}/></defs><rect x={100} y={100} width={800} height={800} fill="none" stroke={'url(#s'+i+')'} strokeWidth={10} vectorEffect="non-scaling-stroke"/></svg><div style={{width:200,height:100,backgroundImage:gradientCss({...s,dither:true},200,100),backgroundSize:'100% 100%'}}/></React.Fragment>)}
+<Graph width={200} height={100} color="#101010" kind="dual" presentation={presentation} live={live}/>
+<Graph width={200} height={100} color="#101010" kind="dual" presentation={presentation} live={live} strokeGradient={line} fillGradient={fill}/>
+<Graph width={200} height={100} color="#101010" kind="bars" presentation={{...presentation,style:'bars'}} live={live} fillGradient={fill}/>
+<Graph width={200} height={100} color="#101010" kind="framegen" presentation={{...presentation,maxFps:60}} live={{'graph.queued_fg':Array(30).fill(30)}} strokeGradient={line} fillGradient={fill}/>
 </div>);
 `;
 function pixels(buf){
@@ -37,7 +46,7 @@ try{
  const app=esbuild.buildSync({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:fixture},bundle:true,jsx:'automatic',write:false,define:{'process.env.NODE_ENV':'"production"'}});
  const html=path.join(dir,'fixture.html'),png=path.join(dir,'fixture.png');
  fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}</style><div id="root"></div><script>'+app.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
- execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--window-size=800,700','--virtual-time-budget=3000','--user-data-dir='+path.join(dir,'profile'),'--screenshot='+png,'file://'+html],{timeout:60000,stdio:['ignore','pipe','pipe']});
+ execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--window-size=800,800','--virtual-time-budget=3000','--user-data-dir='+path.join(dir,'profile'),'--screenshot='+png,'file://'+html],{timeout:60000,stdio:['ignore','pipe','pipe']});
  const p=pixels(fs.readFileSync(png));
  for(let row=0;row<7;row++){
   const y=row*100;
@@ -57,5 +66,17 @@ try{
  // compressed diamond reaches its outer color/opacity earlier.
  assert.ok(p(100,510)[2]<p(100,110)[2]-25,'Radial secondary axis expands vertically');
  assert.ok(p(100,620)[2]>p(100,420)[2]+25,'Diamond secondary axis contracts vertically');
- console.log('PASS real Chromium: all gradient geometries CSS and SVG fill/stroke, alpha, dithering');
+ // The graph uses the entire graph's coordinate space. Neither each bar
+ // nor every line slice should restart the gradient at its own local bounds.
+ for(const x of [200,600]){
+  near(p(x+20,752),[229,0,26],18,'Graph gradient line left');
+  near(p(x+180,752),[25,0,230],18,'Graph gradient line right');
+  near(p(x+20,780),[26,255,0],10,'Independent fill left');
+  near(p(x+180,780),[230,255,0],10,'Independent fill right');
+  near(p(x+20,725),[255,255,255],2,'No gradient outside series area');
+ }
+ near(p(423,780),[30,255,0],10,'Histogram fill left');
+ near(p(581,780),[231,255,0],10,'Histogram fill right');
+ near(p(20,780),[202,202,202],8,'Legacy solid fill opacity retained');
+ console.log('PASS real Chromium: gradients CSS and SVG fill/stroke, alpha, dithering; graph gradient line, area, histogram, SDK queued history, legacy fallback');
 }finally{fs.rmSync(dir,{recursive:true,force:true})}

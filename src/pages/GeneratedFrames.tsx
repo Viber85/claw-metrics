@@ -5,7 +5,16 @@ import { ButtonItem, DropdownItem, Field, PanelSectionRow, Router } from "@decky
 type CurrentGame = { appid: string; name: string };
 type EstimateBasis = "off" | "game" | "output";
 type EstimatePolicy = {basis: EstimateBasis; multiplier: number};
-type ExternalSource = {provider: "mako" | "lsfg-vk" | "xess-sr" | "xess-fg"; label: string; status: "active" | "inactive" | "detected"; estimate_mode?: "fixed" | "adaptive" | "partitioned" | "disabled"; estimate_multiplier?: number; telemetry?: "queued"; ambiguous?: boolean};
+type XeSSDiagnostic = {
+  stage: "missing-environment" | "invalid-environment" | "missing-file" | "invalid-file" | "reading" | "waiting-entrypoint" | "observed";
+  calls?: number; last_ordinal?: number; original?: string; original_error?: number;
+  relay?: string; relay_error?: number; swapchain_calls?: number; swapchain_result?: number;
+  present_id_calls?: number; present_id_result?: number; enable_calls?: number; enable_result?: number;
+  accepted?: number; rejected?: number; reason?: string; delta?: number; sdk_frames?: number;
+  sdk_return?: number; sdk_interpolation?: number; sdk_enabled?: number; count_result?: number;
+  requested_enabled?: number;
+};
+type ExternalSource = {provider: "mako" | "lsfg-vk" | "xess-sr" | "xess-fg"; label: string; status: "active" | "inactive" | "detected"; estimate_mode?: "fixed" | "adaptive" | "partitioned" | "disabled"; estimate_multiplier?: number; telemetry?: "queued"; ambiguous?: boolean; diagnostic?: XeSSDiagnostic};
 type AdapterState = {
   state?: "ready" | "enabled" | "setup" | "update" | "unavailable" | "waiting" | "checking" | "unsupported" | "restore_only";
   appid?: string;
@@ -138,9 +147,10 @@ function xessStatusText(xess: AdapterState) {
   switch (xess.state) {
     case "ready":
     case "setup":
-    case "update":
       return (xess.loaded ? "Compatible XeSS FG DLL loaded. " : "Compatible XeSS FG DLL found. ")
         + "Installing the optional observer replaces this verified DLL with a forwarding adapter and preserves the original for restoration. Only after the game closes.";
+    case "update":
+      return "Earlier verified XeSS observer installed. Update it before testing. The original Intel DLL remains preserved; changes apply only after the game closes.";
     case "enabled":
       return "Observer installed. Restart the game and turn on XeSS Frame Generation. The SDK provides queued Game, Generated and Output FPS counts, not display timings.";
     case "waiting":
@@ -157,6 +167,26 @@ function xessStatusText(xess: AdapterState) {
       return xess.message || "XeSS FG compatibility not checked.";
   }
 }
+
+function diagnosticStateText(diagnostic: XeSSDiagnostic) {
+  switch(diagnostic.stage) {
+    case "missing-environment": return "Observer relay environment is missing. Launch the game with the BetterOverlay Steam launch option.";
+    case "invalid-environment": return "Observer relay path was rejected. Check the BetterOverlay launch option.";
+    case "missing-file": return "Diagnostic relay was not created. Update the observer and restart the game.";
+    case "invalid-file": return "Diagnostic relay failed validation; no counts inferred.";
+    case "reading": return "Reading observer activity; updates automatically.";
+    case "waiting-entrypoint": return "The relay exists, but no XeSS observer export has reported activity. Enable XeSS FG in the game and enter gameplay.";
+    default: return `Original DLL: ${diagnostic.original} (${diagnostic.original_error}) · Relay: ${diagnostic.relay} (${diagnostic.relay_error}). Win32 status codes.`;
+  }
+}
+const captureReasons: Record<string,string> = {
+  waiting:"Waiting for SDK calls", "no-relay":"Relay not mapped", "ambiguous-contexts":"More than one swapchain context",
+  "no-swapchain":"No observed swapchain", "wrong-context":"Unobserved context", "dxgi-count-failed":"DXGI counter failed",
+  baseline:"Initial counter baseline", "no-new-present":"No new confirmed Present", "sdk-status-failed":"SDK status query failed",
+  "count-mismatch":"SDK frames and DXGI counter disagree", "invalid-sdk-status":"SDK status rejected",
+  accepted:"Confirmed queued group", "enable-reset":"Frame generation setting changed", destroyed:"Swapchain destroyed",
+  "query-interface-failed":"Swapchain QueryInterface failed", "swapchain-failed":"SDK swapchain query failed",
+};
 
 function externalStatusText(source: ExternalSource) {
   if (source.provider === "xess-sr")
@@ -258,6 +288,7 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
     ? source.estimate_multiplier : undefined;
   const xeEstimate = source?.provider === "xess-fg";
   const hasQueued = externalFG.some(s => s.provider === "xess-fg" && s.telemetry === "queued");
+  const xeDiagnostic=xessCanRestore?externalFG.find(s=>s.provider==="xess-fg"&&!s.ambiguous)?.diagnostic:undefined;
   const multiplier = xeEstimate && estimate.multiplier > 4 ? 2 : estimate.multiplier;
   const canEstimate = !!source && (source.provider === "mako"
     ? source.status === "active" && knownFactor !== undefined
@@ -349,8 +380,14 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
     <PanelSectionRow><ButtonItem layout="below" disabled={!ready || busy || !!waiting}
       onClick={checkXeGame}>Check XeSS FG compatibility</ButtonItem></PanelSectionRow>
     {xess && <PanelSectionRow><Field label="XeSS FG observer" description={xessStatusText(xess)}/></PanelSectionRow>}
+    {xeDiagnostic && <PanelSectionRow><Field label="XeSS observer diagnostics" description={diagnosticStateText(xeDiagnostic)}/></PanelSectionRow>}
+    {xeDiagnostic?.stage==="observed" && <>
+      <PanelSectionRow><Field label="SDK API activity" description={`Calls: ${xeDiagnostic.calls} · Swapchain: ${xeDiagnostic.swapchain_calls} (${xeDiagnostic.swapchain_result}) · Present ID: ${xeDiagnostic.present_id_calls} (${xeDiagnostic.present_id_result}) · Enable: ${xeDiagnostic.enable_calls} (${xeDiagnostic.enable_result}, requested ${xeDiagnostic.requested_enabled})`}/></PanelSectionRow>
+      <PanelSectionRow><Field label="Queued group checks" description={`Accepted: ${xeDiagnostic.accepted} · Rejected: ${xeDiagnostic.rejected}. Latest: ${captureReasons[xeDiagnostic.reason??""]??"Unknown"}.`}/></PanelSectionRow>
+      <PanelSectionRow><Field label="Latest SDK / DXGI status" description={`Counter delta: ${xeDiagnostic.delta} · SDK frames: ${xeDiagnostic.sdk_frames} · Enabled: ${xeDiagnostic.sdk_enabled} · SDK result: ${xeDiagnostic.sdk_return} · Interpolation: ${xeDiagnostic.sdk_interpolation} · DXGI result: ${xeDiagnostic.count_result}`}/></PanelSectionRow>
+    </>}
     {xessCanEnable && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !launchOption || !!waiting}
-      onClick={()=>changeXe(true)}>Install XeSS FG telemetry observer</ButtonItem></PanelSectionRow>}
+      onClick={()=>changeXe(true)}>{xess?.state==="update"?"Update XeSS FG telemetry observer":"Install XeSS FG telemetry observer"}</ButtonItem></PanelSectionRow>}
     {xessCanRestore && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !!waiting}
       onClick={()=>changeXe(false)}>Restore original Intel XeSS FG DLL</ButtonItem></PanelSectionRow>}
     {xess?.state === "waiting" && <PanelSectionRow><ButtonItem layout="below" disabled={busy}

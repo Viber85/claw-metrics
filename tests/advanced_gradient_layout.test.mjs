@@ -20,4 +20,24 @@ for(const mutate of [v=>v.scale=0,v=>v.aspect=0,v=>v.colors[0].position=5,v=>v.c
  const bad=structuredClone(doc);mutate(bad.root.children[0].fillGradient);assert.throws(()=>m.validate(bad));
 }
 const bad=structuredClone(doc);bad.root.children[1].strokeGradient=g;assert.throws(()=>m.validate(bad));
+// Graph paint fields are independent, detached and valid for both graph
+// tokens. Unknown fields in an older layout reader fall back to solid paint.
+const line={...g,type:'radial',reverse:false},fill={...g,type:'linear',opacity:[{position:0,opacity:0},{position:100,opacity:90}]};
+const normal=m.metric('graph',{graphStrokeGradient:line,graphFillGradient:fill,graphFillColor:'#AACC33'});
+const fg=m.metric('graph.framegen',{graphFillGradient:fill});
+const graphs={...doc,root:m.group('Overlay',[normal,fg])};
+const graphValid=m.validate(graphs);
+const graphWire=execFileSync('python3',['-c','import json,sys,claw_modular; from experiments.modular import schema; d=json.load(sys.stdin); a=claw_modular.validate_layout(d); assert a==schema.validate_layout(d); print(json.dumps(a))'],{input:JSON.stringify(graphValid),encoding:'utf8'});
+assert.deepEqual(JSON.parse(graphWire),graphValid);
+assert.deepEqual(graphValid.root.children[0].graphStrokeGradient,line);
+assert.deepEqual(graphValid.root.children[0].graphFillGradient,fill);
+assert.equal(graphValid.root.children[0].graphFillColor,'#AACC33');
+assert.equal(graphValid.root.children[1].graphStrokeGradient,undefined);
+assert.notEqual(graphValid.root.children[0].graphFillGradient, graphValid.root.children[1].graphFillGradient);
+for(const token of ['custom.shape','fps.value','indicator.gpu.load','separator'])for(const [field,value] of Object.entries({graphStrokeGradient:g,graphFillGradient:g,graphFillColor:'#000000'})){
+ const wrong={...doc,root:m.group('Overlay',[m.metric(token,{[field]:value})])};assert.throws(()=>m.validate(wrong));
+}
+for(const [field,value] of Object.entries({graphStrokeGradient:{...g,scale:0},graphFillGradient:{...g,colors:[{position:0,color:'url(evil)'},{position:100,color:'#FFFFFF'}]},graphFillColor:'transparent'})){
+ const wrong={...doc,root:m.group('Overlay',[m.metric('graph',{[field]:value})])};assert.throws(()=>m.validate(wrong));
+}
 console.log('PASS advanced gradient layout: frontend/backend parity, strict fields, detached paint channels and indicator threshold override');

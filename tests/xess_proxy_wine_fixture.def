@@ -1,0 +1,7 @@
+EXPORTS
+  fixture_ordinal @1 NONAME
+  xefgSwapChainD3D12GetSwapChainPtr @35
+  xefgSwapChainDestroy @42
+  xefgSwapChainGetLastPresentStatus @44
+  xefgSwapChainSetEnabled @49
+  xefgSwapChainSetPresentId @54

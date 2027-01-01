@@ -36,7 +36,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    check(checkbox('Battery').disabled,'Locked group can be selected');
    check(!button('Align'),'Align visible with zero selections');
    await pick('CPU');check(checkbox('CPU').getAttribute('aria-checked')==='true','Checkbox not checked');
-   check(!button('Align'),'Align visible with one group');
+   check(button('Align'),'Single-object Align missing');
    await pick('GPU');check(button('Align'),'Align missing with two groups');
    await pick('RAM');check(document.querySelectorAll('[data-multi-selected=true]').length===3,'Preview selection missing');
    check(!q('[data-move-handle]')&&!q('[data-resize-handle]'),'Single transform handles leaked');
@@ -99,7 +99,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Done');check(q('.cm-row[data-key-object=true] [aria-label="Key object"]'),'Layers key icon absent');
    await click('Align');await chooseKey('No key object');check(!node(a).dataset.keyObject,'Key clear failed');
    await click('Done');check(button('Align')&&checkbox('CPU').getAttribute('aria-checked')==='true','Done lost selection');
-   await pick('RAM');await pick('GPU');check(!button('Align'),'Align remains with one group');
+   await pick('RAM');await pick('GPU');check(button('Align'),'Single-object Align missing after reducing selection');
    await click('Clear');check(!q('[data-multi-selected=true]')&&!button('Align'),'Clear failed');
    // The visually lowest object must be the fixed endpoint even when a
    // shorter object's top is farther down. The real DOM initially overlaps.

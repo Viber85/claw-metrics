@@ -66,7 +66,7 @@ class GroupedQamTests(unittest.TestCase):
 
     def test_betteroverlay_qam_tabs_preserve_navigation_and_identity(self):
         entry=(SRC/'index.tsx').read_text()
-        self.assertIn('name: "Claw Metrics"', entry)  # loader/install identity
+        self.assertIn('name: "BetterOverlay"', entry)  # loader/install identity
         self.assertIn('titleView: <BetterOverlayTitle/>',entry)
         self.assertIn('<BetterOverlayWordmark/>',entry)
         self.assertIn('viewBox="0 0 2000 300" role="img" aria-label="BetterOverlay"',entry)
@@ -151,7 +151,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('aria-pressed={styleCategory===key}', SOURCE)
 
     def test_advanced_installed_version_comes_from_live_backend_not_literal(self):
-        self.assertIn('getInstalledVersion = callable<[], {version:string}>("get_installed_version")', SOURCE)
+        self.assertIn('getInstalledVersion = callable<[], {version:string; identity?:DeckyPluginIdentity}>("get_installed_version")', SOURCE)
         self.assertIn('withTimeout(getInstalledVersion())', SOURCE)
         self.assertIn('setInstalledVersion(result.version);', SOURCE)
         self.assertIn('installedVersionError', SOURCE)
@@ -656,7 +656,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('strOKButtonText="Install"', SOURCE)
         self.assertIn('release.notes', SOURCE)
         self.assertIn('installer.callable("utilities/install_plugin")', SOURCE)
-        self.assertIn('release.asset_url, "Claw Metrics", release.version', SOURCE)
+        self.assertIn('release.asset_url, currentIdentity, release.version', SOURCE)
         self.assertIn('release.sha256, 2 /* UPDATE */', SOURCE)
         self.assertIn('Decky Settings → Developer → Install Plugin from URL', SOURCE)
         self.assertIn('If the new interface does not appear', SOURCE)
@@ -664,7 +664,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('checkGithubRelease();', SOURCE)
         self.assertNotIn('fetch("https://api.github.com', SOURCE)
         # Manual consent only; no background updates or silent installations.
-        self.assertIn('onOK={()=>{ dialog.Close(); requestGithubInstall(release); }}', SOURCE)
+        self.assertIn('onOK={()=>{ dialog.Close(); requestGithubInstall(release,currentIdentity); }}', SOURCE)
         self.assertIn('onClick={()=>{ void checkGithubRelease(); }}', SOURCE)
 
     def test_github_check_uses_decky_https_and_safe_python_validation(self):

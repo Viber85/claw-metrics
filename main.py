@@ -569,11 +569,13 @@ def short_launcher_script():
         '    cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/claw-framegen\n'
         '    relay=\n'
         '    xess_relay=\n'
+        '    xess_diag=\n'
         '    if mkdir -p "$cache"; then relay=$(mktemp "$cache/frames.XXXXXXXX"); xess_relay=$(mktemp "$cache/xess.XXXXXXXX"); fi\n'
+        '    if [ -n "$xess_relay" ]; then if (set -C; : > "$xess_relay.diag") 2>/dev/null; then xess_diag="$xess_relay.diag"; truncate -s 96 "$xess_diag" || { rm -f "$xess_diag"; xess_diag=; }; fi; fi\n'
         '    umask "$original_umask"\n'
-        '    [ -n "${relay-}" ] || { [ -z "${xess_relay-}" ] || rm -f "$xess_relay"; exec "$@"; }\n'
-        "    trap 'rm -f \"$relay\" \"$xess_relay\"' EXIT\n"
-        '    truncate -s 6160 "$relay" || { rm -f "$relay" "$xess_relay"; exec "$@"; }\n'
+        '    [ -n "${relay-}" ] || { rm -f "$xess_relay" "$xess_diag"; exec "$@"; }\n'
+        "    trap 'rm -f \"$relay\" \"$xess_relay\" \"$xess_diag\"' EXIT\n"
+        '    truncate -s 6160 "$relay" || { rm -f "$relay" "$xess_relay" "$xess_diag"; exec "$@"; }\n'
         '    export CLAW_FRAMEGEN_FILE="$relay"\n'
         '    if [ -n "${xess_relay-}" ] && truncate -s 6160 "$xess_relay"; then export CLAW_XESS_FILE="$xess_relay"; fi\n'
         '    if [ -r ' + shlex.quote(str(native_framegen_hud_path())) + ' ]; then\n'
@@ -2681,7 +2683,18 @@ class Plugin:
             version = manifest.get("version") if isinstance(manifest, dict) else None
             if not isinstance(version, str) or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}", version):
                 raise ValueError("Invalid package version")
-            return {"version": version}
+            result = {"version": version}
+            # This is presentation metadata only; missing/older manifests must
+            # not disable the version or the main plugin. The updater validates
+            # the installed identity separately and refuses ambiguous names.
+            try:
+                plugin_manifest = json.loads(package.with_name("plugin.json").read_text(encoding="utf-8"))
+                identity = plugin_manifest.get("name") if isinstance(plugin_manifest, dict) else None
+                if identity in ("Claw Metrics", "BetterOverlay"):
+                    result["identity"] = identity
+            except (OSError, ValueError, TypeError):
+                pass
+            return result
         except (OSError, ValueError, TypeError) as error:
             raise RuntimeError("Unable to read the installed plugin package version.") from error
 

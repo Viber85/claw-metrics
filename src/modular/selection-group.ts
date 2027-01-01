@@ -51,13 +51,31 @@ export function groupSelectionTargets(l:Layout,ids:readonly string[]):{data:stri
  const selected=selectedMetrics(l,ids);if(!selected)return [];
  return flatten(l.root).filter(n=>editableGroup(l,n)&&selected.some(m=>parent(l.root,m.id)?.id!==n.id)).map(n=>({data:n.id,label:targetLabel(l,n)}));
 }
+/** Single-object Data / Move to group uses the same measured-coordinate
+ * transaction as multi-element grouping. Never use model.move(), which is
+ * intended for layer ordering and initializes a new parent's local offsets. */
+export function reparentTargets(l:Layout,id:string):{data:string;label:string}[]{
+ const n=find(l.root,id),source=n&&parent(l.root,id);
+ if(!n||!source||!selectableElement(l,n)||!editableGroup(l,source))return [];
+ return flatten(l.root).filter(g=>g.id!==source.id&&editableGroup(l,g)&&!find(n,g.id)).map(g=>({data:g.id,label:targetLabel(l,g)}));
+}
+export function reparentElement(l:Layout,id:string,boxes:Record<string,Box>,targetId:string,settings:FontDefaults={font_weight:'regular',token_weights:{}}):GroupSelectionResult{
+ const n=find(l.root,id),source=n&&parent(l.root,id);
+ if(!n||!source||!selectableElement(l,n))return {layout:l,error:'Select a visible, unlocked element.'};
+ if(targetId===source.id)return {layout:l,groupId:targetId};
+ if(find(n,targetId))return {layout:l,error:'An element cannot move into itself or its descendants.'};
+ return moveSelected(l,[n],boxes,{kind:'existing',targetId},settings);
+}
 export function groupSelection(l:Layout,ids:readonly string[],boxes:Record<string,Box>,action:GroupSelectionAction,settings:FontDefaults={font_weight:'regular',token_weights:{}}):GroupSelectionResult{
- const fail=(error:string)=>({layout:l,error});
  const selected=selectedMetrics(l,ids);
- if(!selected)return fail('Select at least two visible, unlocked metrics.');
+ if(!selected)return {layout:l,error:'Select at least two visible, unlocked metrics.'};
+ return moveSelected(l,selected,boxes,action,settings);
+}
+function moveSelected(l:Layout,selected:Node[],boxes:Record<string,Box>,action:GroupSelectionAction,settings:FontDefaults):GroupSelectionResult{
+ const fail=(error:string)=>({layout:l,error});
  const creating=action.kind==='new';
  const destination=creating?sharedOwner(l,selected):find(l.root,action.targetId);
- if(!destination||!editableGroup(l,destination))return fail('Choose a visible, unlocked Free Layout group.');
+ if(!destination||selected.some(n=>!!find(n,destination.id))||!editableGroup(l,destination))return fail('Choose a visible, unlocked Free Layout group.');
  if(selected.some(n=>!editableGroup(l,parent(l.root,n.id)!)))return fail('Unlock the source groups before moving their metrics.');
  const destinationBox=boxes[destination.id];
  if(!validBox(destinationBox)||selected.some(n=>!validBox(boxes[n.id])))return fail('Wait for the preview to finish measuring.');
@@ -79,19 +97,27 @@ export function groupSelection(l:Layout,ids:readonly string[],boxes:Record<strin
   const x=clean(boxes[node.id].x-localOrigin.x),y=clean(boxes[node.id].y-localOrigin.y);
   if(!inPositionRange(x)||!inPositionRange(y))return fail('A metric is outside the destination position range.');
   const change:Partial<Node>={freeX:x,freeY:y};
-  // Text font scale is inherited; its metric override must compensate
-  // for a changed ancestor multiplier. Non-text/custom-text dimensions
-  // are explicit px and therefore require no font-scale conversion.
-  if(isTextMetric(node.token)&&!isCustomText(node.token)){
+  // The rendered font size depends on the ancestor scale. A group can
+  // preserve every descendant with one compensated multiplier. For metrics,
+  // only regular text uses this inherited CSS scale; other sizes are px.
+  if(node.kind==='group'||(isTextMetric(node.token)&&!isCustomText(node.token))){
    const scale=clean(node.scale*scaleOf(srcPath)/scaleOf(destPath));
    if(scale<MIN_ELEMENT_SCALE||scale>MAX_ELEMENT_SCALE)return fail('Destination font scaling cannot preserve every metric. Choose a group with similar scaling.');
    if(Math.abs(scale-node.scale)>.0005)change.scale=scale;
-   const before=weightFor(node,srcPath,settings),after=weightFor(node,destPath,settings);
-   if(before!==after){
-    if(node.token==='tdp.value'&&!node.fontWeight&&!inheritedWeight(srcPath)&&(settings.token_weights['tdp.label']??settings.font_weight)!==before)return fail('Split the combined TDP reading before moving it to a differently styled group.');
-    change.fontWeight=before;
-   }
   }
+  const reweight=(n:Node,oldPath:Node[],newPath:Node[]):Node=>{
+   if(n.kind==='group')return {...n,children:n.children.map(child=>reweight(child,[...oldPath,n],[...newPath,n]))};
+   if(!isTextMetric(n.token))return n;
+   const before=weightFor(n,oldPath,settings),after=weightFor(n,newPath,settings);
+   if(before===after)return n;
+   if(n.token==='tdp.value'&&!n.fontWeight&&!inheritedWeight(oldPath)&&(settings.token_weights['tdp.label']??settings.font_weight)!==before)throw Error('Split the combined TDP reading before moving it to a differently styled group.');
+   return {...n,fontWeight:before};
+  };
+  try{
+   const styled=reweight(node,srcPath,destPath);
+   if(styled.fontWeight!==node.fontWeight)change.fontWeight=styled.fontWeight;
+   if(node.kind==='group')change.children=styled.children;
+  }catch(e){return fail(e instanceof Error?e.message:'Cannot preserve the existing text style.')}
   prepared.set(node.id,change);
  }
  const next=structuredClone(l);

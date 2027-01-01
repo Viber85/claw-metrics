@@ -72,7 +72,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    control('Expand CPU').click();await settle();
    await pick('CPU');await pick('Nested temp','element');await pick('Standalone FPS','element');
    check(checkbox('CPU').getAttribute('aria-checked')==='false','Group and descendant both selected');
-   check(!button('Align'),'Cross-parent align must remain unavailable');
+   check(button('Align'),'Cross-parent metric Align must be available');
    await click('Move selection');
    check(control('Selection X (px) exact value').textContent==='80','Cross-parent reference incorrect');
    control('Selection X (px) increase').click();await settle();

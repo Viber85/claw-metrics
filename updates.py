@@ -1,4 +1,4 @@
-"""Manual GitHub Releases update discovery for Claw Metrics.
+"""Manual GitHub Releases update discovery for BetterOverlay and its legacy bridge.
 
 The privileged plugin backend only reads release metadata. It never extracts or
 installs ZIPs: installation is delegated to Decky Loader's own confirmation
@@ -12,6 +12,11 @@ import urllib.error
 import urllib.request
 
 REPOSITORY = "Viber85/claw-metrics"
+# Decky uses plugin.json.name as its install and RPC identity. The renamed and
+# legacy archives are distinct builds, never aliases with a mismatched identity.
+PLUGIN_NAME = "BetterOverlay"
+LEGACY_PLUGIN_NAME = "Claw Metrics"
+ASSET_PREFIXES = {PLUGIN_NAME: "BetterOverlay", LEGACY_PLUGIN_NAME: "ClawMetrics"}
 RELEASES_API = "https://api.github.com/repos/" + REPOSITORY + "/releases?per_page=30"
 VERSION_PATTERN = re.compile(
     r"v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
@@ -55,7 +60,22 @@ def installed_version(package_file):
     return value
 
 
-def latest_compatible_release(releases):
+def installed_plugin_identity(package_file):
+    """Use the local installed manifest, never the display title or ZIP name."""
+    try:
+        data = json.loads(pathlib.Path(package_file).with_name("plugin.json").read_text(encoding="utf-8"))
+        identity = data.get("name") if isinstance(data, dict) else None
+    except (OSError, ValueError, TypeError) as error:
+        raise RuntimeError("Unable to read installed plugin identity.") from error
+    if not isinstance(identity, str) or identity not in ASSET_PREFIXES:
+        raise RuntimeError("Installed plugin identity is not supported. Use Decky Settings to recover.")
+    return identity
+
+
+def latest_compatible_release(releases, install_name=LEGACY_PLUGIN_NAME):
+    if not isinstance(install_name, str) or install_name not in ASSET_PREFIXES:
+        raise RuntimeError("Unknown install identity.")
+    prefix = ASSET_PREFIXES[install_name]
     best = None
     best_number = None
     if not isinstance(releases, list):
@@ -70,7 +90,7 @@ def latest_compatible_release(releases):
         version = tag.removeprefix("v")
         if version == HISTORICAL_TAG:
             continue
-        file_name = f"ClawMetrics-{tag}.zip"
+        file_name = f"{prefix}-{tag}.zip"
         expected_url = (
             f"https://github.com/{REPOSITORY}/releases/download/"
             f"{tag}/{file_name}"
@@ -95,6 +115,7 @@ def latest_compatible_release(releases):
                     "asset_url": expected_url,
                     "sha256": match.group(1).lower(),
                     "release_url": f"https://github.com/{REPOSITORY}/releases/tag/{tag}",
+                    "install_name": install_name,
                 }
                 best_number = number
                 break
@@ -114,11 +135,27 @@ def validate_github_feed(package_file, raw):
         releases = json.loads(raw)
     except ValueError as error:
         raise RuntimeError("GitHub returned invalid release data.") from error
-    candidate = latest_compatible_release(releases)
+    identity = installed_plugin_identity(package_file)
+    candidate = latest_compatible_release(releases, identity)
+    # The compatibility package is the safe entry point for older updaters.
+    # It may see a same-version branded release: that is an explicit manual
+    # migration, not an update. Decky's non-dev installer would uninstall by
+    # the caller's name, then assert plugin.json has that SAME name.
+    migration = None
+    if identity == LEGACY_PLUGIN_NAME:
+        migration = latest_compatible_release(releases, PLUGIN_NAME)
+        if migration and version_number(migration["version"]) < version_number(current):
+            migration = None
+        if migration and candidate and version_number(migration["version"]) < version_number(candidate["version"]):
+            # Keep a newer, valid legacy package updatable if no matching
+            # branded release has been published for that version yet.
+            migration = None
     return {
         "current": current,
-        "available": bool(candidate and version_number(candidate["version"]) > version_number(current)),
-        "latest": candidate,
+        "current_identity": identity,
+        "migration_required": bool(migration),
+        "available": not migration and bool(candidate and version_number(candidate["version"]) > version_number(current)),
+        "latest": migration or candidate,
     }
 
 
@@ -142,7 +179,7 @@ def check_github_update(package_file):
         RELEASES_API,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "ClawMetrics-UpdateCheck/1.0",
+            "User-Agent": "BetterOverlay-UpdateCheck/1.0",
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )

@@ -1,5 +1,13 @@
 # BetterOverlay
 
+## v0.4.35 — Decky identity and editor improvements
+
+The Decky manifest name is now **BetterOverlay**. Existing Claw Metrics installations require a one-time migration: close games, back up `~/.config/ClawMetrics/`, uninstall Claw Metrics in Decky, then use Decky Developer → Install Plugin from URL with the branded ZIP. Do not install both identities simultaneously. Saved presets, overlay JSON files, settings, launch scripts and FG registries use the unchanged legacy configuration directory. Older updaters receive the legacy-identity compatibility ZIP, whose interface offers a migration path to the branded package. Both ZIPs use the identical source and assets, with separately compiled Decky manifest/RPC identities. Subsequent BetterOverlay updates use the branded asset.
+
+- Editor preview uses triple-digit FPS; shared size controls replace duplicate graph/indicator/icon controls. Single-element alignment, equal-gap distribution and position-preserving group moves.
+- Frametime and Generated Frame Graph support configurable gradients.
+- Improved experimental XeSS FG observer initialization and diagnostics; genuine per-device runtime validation is still required.
+
 ## v0.4.34 — BetterOverlay
 
 The former Claw Metrics now has a new display name, the approved 03C vector wordmark and standalone icon and a reorganized Decky QAM: Overlay, My overlays and Setup. Existing overlays, layout/editor files, launch options and in-place updates retain their original compatibility identifiers. **Upgrade existing installations normally**; do not uninstall or rename the old plugin directory. Decky Loader uses the legacy `Claw Metrics` manifest identity for safe replacement, and older installers use the `ClawMetrics-v*.zip` alias. The branded and compatibility downloads contain the same tested package. Existing data remains under `~/.config/ClawMetrics/`.

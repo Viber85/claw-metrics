@@ -95,7 +95,7 @@ class XeSSFrameGen(unittest.TestCase):
 
     def test_loaded_fg_is_not_active_and_sr_is_not_fg(self):
         self.process(libs=('LIBXESS.DLL','libxess_fg.dll'),relay=False)
-        self.assertEqual(setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000),[SR,{**FG,"pid":42,"ticks":1234}])
+        self.assertEqual(setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000),[SR,{**FG,"pid":42,"ticks":1234,"diagnostic":{"stage":"missing-environment"}}])
         self.assertIsNone(adv.external_estimate_factor([SR],{'basis':'output','multiplier':2}))
         self.assertEqual(adv.external_estimate_factor([SR,FG],{'basis':'output','multiplier':2})[1],2)
         self.assertIsNone(adv.external_estimate_factor([FG],{'basis':'output','multiplier':8}))
@@ -141,6 +141,36 @@ class XeSSFrameGen(unittest.TestCase):
         self.assertTrue(src['ambiguous'])
         self.assertEqual(src['status'],'detected')
         self.assertIsNone(adv.external_estimate_factor([src],{'basis':'output','multiplier':2}))
+
+    def test_observer_diagnostic_is_bounded_and_never_telemetry(self):
+        self.process()
+        diagnostic=self.relay.with_name(self.relay.name+'.diag')
+        self.assertEqual(setup.xess_observer_diagnostic({},os.geteuid()),{'stage':'missing-environment'})
+        self.assertEqual(setup.xess_observer_diagnostic({b'CLAW_XESS_FILE':b'/tmp/evil'},os.geteuid()),{'stage':'invalid-environment'})
+        self.assertEqual(setup.xess_observer_diagnostic(self.env,os.geteuid()),{'stage':'missing-file'})
+        diagnostic.write_bytes(bytes(setup.XESS_DIAGNOSTIC_SIZE))
+        self.assertEqual(setup.xess_observer_diagnostic(self.env,os.geteuid()),{'stage':'waiting-entrypoint'})
+        # Original DLL could not be loaded (Win32 ERROR_MOD_NOT_FOUND=126),
+        # exported APIs were reached but no frame metrics may be synthesized.
+        values=[setup.XESS_DIAGNOSTIC_MAGIC,2,8,31,3,126,0,0,2,0xfffffc18,4,0xfffffc18,1,0xfffffc18,0,0,15,0,0,0,0,0,0,1]
+        diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*values))
+        result=setup.xess_observer_diagnostic(self.env,os.geteuid())
+        self.assertEqual(result['stage'],'observed')
+        self.assertEqual(result['original'],'load-failed')
+        self.assertEqual(result['original_error'],126)
+        self.assertEqual(result['present_id_result'],-1000)
+        self.assertEqual(result['reason'],'swapchain-failed')
+        source=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]
+        self.assertEqual(source['diagnostic'],result)
+        self.assertNotIn('telemetry',source)
+        self.assertIsNone(setup.xess_relay(self.env,os.geteuid(),NS))
+        # Torn/unrecognized snapshots are never surfaced as numeric state.
+        values[1]=3;diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*values))
+        self.assertEqual(setup.xess_observer_diagnostic(self.env,os.geteuid()),{'stage':'reading'})
+        values[1]=4;values[16]=100;diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*values))
+        self.assertEqual(setup.xess_observer_diagnostic(self.env,os.geteuid()),{'stage':'invalid-file'})
+        diagnostic.unlink();outside=self.root/'outside';outside.write_bytes(bytes(96));diagnostic.symlink_to(outside)
+        self.assertEqual(setup.xess_observer_diagnostic(self.env,os.geteuid()),{'stage':'invalid-file'})
 
     def test_real_fsr_or_other_provider_never_merged(self):
         active=self.rates()
@@ -236,9 +266,10 @@ class XeSSFrameGen(unittest.TestCase):
             main.native_framegen_hud_path().touch()
             main.write_xess_framegen_registry({APP:str(self.root)})
             script=self.root/'claw-launch';script.write_text(main.short_launcher_script());script.chmod(0o755)
-            probe="import os,pathlib,json; p=pathlib.Path(os.environ['CLAW_XESS_FILE']); assert p.stat().st_size==6160; print(json.dumps(str(p)))"
+            probe="import os,pathlib,json; p=pathlib.Path(os.environ['CLAW_XESS_FILE']); assert p.stat().st_size==6160; d=p.with_name(p.name+'.diag'); assert d.stat().st_size==96 and d.stat().st_mode & 0o777==0o600; print(json.dumps(str(p)))"
             path=Path(json.loads(subprocess.check_output([str(script),sys.executable,'-c',probe],env={'PATH':'/usr/bin:/bin','SteamAppId':APP,'HOME':str(self.root)},text=True)))
             self.assertFalse(path.exists())
+            self.assertFalse(path.with_name(path.name+'.diag').exists())
             self.assertEqual(path.parent.name,'claw-framegen')
 
 if __name__=='__main__':unittest.main()

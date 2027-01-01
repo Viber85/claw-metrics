@@ -70,9 +70,9 @@ createRoot(document.getElementById('root')).render(<>{p.titleView}{p.content}</>
     }
   };
   try{
-   for(let i=0;i<60&&(!q('.cm-open:not(:disabled)')||(!q('#root > div svg[aria-label="BetterOverlay"]')||!q('#root > div')?.textContent.includes('v0.4.34')));i++)await wait();
-   check(window.plugin.name==='Claw Metrics','Decky identity changed');
-   check(q('#root > div svg[aria-label="BetterOverlay"]')&&q('#root > div')?.textContent.includes('v0.4.34'),'Missing visible BetterOverlay header or installed version');
+   for(let i=0;i<60&&(!q('.cm-open:not(:disabled)')||(!q('#root > div svg[aria-label="BetterOverlay"]')||!q('#root > div')?.textContent.includes('v0.4.35')));i++)await wait();
+   check(window.plugin.name==='BetterOverlay','Decky identity changed');
+   check(q('#root > div svg[aria-label="BetterOverlay"]')&&q('#root > div')?.textContent.includes('v0.4.35'),'Missing visible BetterOverlay header or installed version');
    const checkBrand=()=>{const logo=q('#root > div svg[aria-label="BetterOverlay"]'),version=q('#root > div small'),l=logo.getBoundingClientRect(),v=version.getBoundingClientRect();check(logo.getAttribute('viewBox')==='0 0 2000 300'&&logo.querySelectorAll('path').length===3&&logo.querySelector('path:last-child').getAttribute('fill')==='#ffffff','Wrong 03C wordmark geometry or fill');check(l.width>=120&&l.height>=18&&l.right<=v.left+1&&v.right<=q('#root').getBoundingClientRect().right+1,'03C wordmark clipped or overlapping version')};
    checkBrand();
 

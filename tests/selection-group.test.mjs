@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const b=await build({stdin:{contents:"export * from './src/modular/model';export * from './src/modular/selection-group';",resolveDir:process.cwd()},bundle:true,format:'esm',write:false});
-const {group,metric,find,parent,flatten,validate,canGroupSelection,groupSelectionTargets,groupSelection}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const {group,metric,find,parent,flatten,validate,canGroupSelection,groupSelectionTargets,groupSelection,reparentElement,reparentTargets}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 const a=metric('cpu.load',{freeX:-15.25,freeY:30.5,color:'#abcdef',textAlignment:'right'});
 const kept=metric('gpu.load',{freeX:60,freeY:40});
 const b1=metric('fps.value',{freeX:20,freeY:40});
@@ -100,6 +100,24 @@ assert.equal(groupSelection(max,ids,boxes,{kind:'new'},prefs).layout,max);
 assert.equal(JSON.stringify(l),original);
 console.log('PASS existing/new group, measured offsets, cross-parent scale and weight, order, residents, negative coordinates, bounds and atomic failure');
 
+// Single reading move and complete nested-group move both preserve the measured
+// screen position, effective scale and font, without touching unrelated nodes.
+assert.ok(reparentTargets(l,a.id).some(t=>t.data===right.id));
+assert.ok(!reparentTargets(l,a.id).some(t=>t.data===left.id));
+const single=reparentElement(l,a.id,boxes,right.id,prefs);
+assert.equal(single.error,undefined);assert.equal(get(single.layout,a).freeX,-321.25);
+assert.equal(get(single.layout,a).freeY,10.5);assert.equal(get(single.layout,a).scale,200);
+assert.equal(get(single.layout,a).fontWeight,'bold');
+assert.deepEqual(get(single.layout,kept),get(l,kept));
+assert.deepEqual(get(single.layout,b1),get(l,b1));
+const groupMove=reparentElement(l,left.id,boxes,right.id,prefs);
+assert.equal(groupMove.error,undefined);
+assert.equal(get(groupMove.layout,left).scale,200);assert.equal(get(groupMove.layout,left).freeX,-311);assert.equal(get(groupMove.layout,left).freeY,-26);
+assert.deepEqual(get(groupMove.layout,left).children,get(l,left).children);
+assert.equal(reparentElement(l,left.id,boxes,left.id,prefs).layout,l);
+assert.equal(reparentElement(l,a.id,boxes,locked.id,prefs).layout,l);
+assert.equal(JSON.stringify(l),original);
+console.log('PASS single Move to group and complete group reparent, coordinate/font preservation and target bounds');
 // Optional real Chromium proof that coordinate reparenting matches the HUD
 // entry point, including parent padding, inherited font style and zoom.
 if(process.argv[2]){

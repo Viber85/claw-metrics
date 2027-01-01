@@ -57,7 +57,7 @@ export type TextOutline={color:string;width:number};
 // Optional explicit text content geometry, measured without padding. Legacy text stays intrinsic.
 export const MAX_TEXT_DIMENSION=2000;
 export type TextSize={width:number;height:number};
-export type Node=Padding & {backgroundGradient?:GradientSpec;fillGradient?:GradientSpec;strokeGradient?:GradientSpec;textOutline?:TextOutline;textSize?:TextSize;textWidthMode?:'reserved'|'fit';textAlignment?:'left'|'center'|'right';shape?:ShapeSpec;customText?:TextSpec;rotation?:number;skew?:number;free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
+export type Node=Padding & {backgroundGradient?:GradientSpec;fillGradient?:GradientSpec;strokeGradient?:GradientSpec;graphStrokeGradient?:GradientSpec;graphFillGradient?:GradientSpec;graphFillColor?:string;textOutline?:TextOutline;textSize?:TextSize;textWidthMode?:'reserved'|'fit';textAlignment?:'left'|'center'|'right';shape?:ShapeSpec;customText?:TextSpec;rotation?:number;skew?:number;free?:boolean;freeX?:number;freeY?:number;positionLocked?:boolean;id:string;kind:'group'|'metric';name:string;visible:boolean;axis:Axis;gap:number;padding:number;align:'start'|'center'|'end';selfAlign:'auto'|'start'|'center'|'end';scale:number;color:string;background:string;opacity:number;outline:boolean;minWidth?:number;outlineWidth?:number;outlineColor?:string;outlineOpacity?:number;cornerRadius?:number;backgroundSkew?:number;separatorOpacity?:number;graphPresentation?:GraphPresentation;indicator?:IndicatorSettings;iconRotation?:IconRotation;iconFlipX?:boolean;iconFlipY?:boolean;fontWeight?:FontWeight;fontFamily?:FontFamily;fontStyle?:"normal"|"italic";children:Node[];token:string;width:number;height:number};
 export const LEGACY_REFERENCE_WIDTH=1920, LEGACY_REFERENCE_HEIGHT=1200;
 export type Layout=Padding & {legacyRootBackground?:boolean;autoScale?:boolean;referenceWidth?:number;referenceHeight?:number;schema:'claw-modular-layout';version:1;anchor:string;x:number;y:number;root:Node};
 export const anchors=['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'];
@@ -216,6 +216,13 @@ export function validate(input:any):Layout{
   if(v.textAlignment!==undefined){if(v.kind!=='metric'||!isTextMetric(v.token)||isCustomText(v.token)||!['left','center','right'].includes(v.textAlignment))throw new Error('Invalid text alignment.');extras.textAlignment=v.textAlignment;}
   if(v.textSize!==undefined){const t=v.textSize;if(v.kind!=='metric'||!isTextMetric(v.token)||!t||typeof t!=='object'||Array.isArray(t))throw new Error('Invalid text dimensions.');extras.textSize={width:number(t.width,1,MAX_TEXT_DIMENSION),height:number(t.height,1,MAX_TEXT_DIMENSION)};}
   if(v.strokeGradient!==undefined){if(v.kind!=='metric'||!isCustomShape(v.token))throw new Error('Invalid stroke gradient.');extras.strokeGradient=validateGradient(v.strokeGradient);}
+  // Dedicated optional fields keep older layout readers compatible: they
+  // ignore graph paints rather than rejecting a graph with a shape paint.
+  for(const key of ['graphStrokeGradient','graphFillGradient'] as const)if(v[key]!==undefined){
+   if(v.kind!=='metric'||!isGraph(v.token))throw new Error('Invalid graph gradient.');
+   extras[key]=validateGradient(v[key]);
+  }
+  if(v.graphFillColor!==undefined){if(v.kind!=='metric'||!isGraph(v.token)||!color(v.graphFillColor))throw new Error('Invalid graph fill color.');extras.graphFillColor=v.graphFillColor;}
   if(v.positionLocked!==undefined){if(typeof v.positionLocked!=='boolean')throw new Error('Invalid position lock.');if(v.positionLocked)extras.positionLocked=true;}
   if(v.free!==undefined){if(v.kind!=='group'||typeof v.free!=='boolean')throw new Error('Invalid free layout group.');extras.free=v.free;}
   if(depth>0)for(const key of ['freeX','freeY'] as const)if(v[key]!==undefined)extras[key]=number(v[key],-2000,2000);

@@ -11,9 +11,9 @@ from unittest.mock import patch
 import updates
 
 
-def release(n, *, digest=None, draft=False, url=None):
+def release(n, *, digest=None, draft=False, url=None, identity=updates.LEGACY_PLUGIN_NAME):
     tag=f"v0.2.4-test.{n}" if isinstance(n, int) else n
-    filename=f"ClawMetrics-{tag}.zip"
+    filename=f"{updates.ASSET_PREFIXES[identity]}-{tag}.zip"
     asset=f"https://github.com/Viber85/claw-metrics/releases/download/{tag}/{filename}"
     return {
         "draft": draft, "tag_name": tag,
@@ -24,6 +24,10 @@ def release(n, *, digest=None, draft=False, url=None):
             "size": 3048697,
         }],
     }
+
+
+def write_manifest(package, identity=updates.LEGACY_PLUGIN_NAME):
+    Path(package).with_name("plugin.json").write_text(json.dumps({"name": identity}))
 
 
 class UpdateChecks(unittest.TestCase):
@@ -81,6 +85,7 @@ class UpdateChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory) / "package.json"
             package.write_text('{"version":"0.3.0-rc.3"}')
+            write_manifest(package)
             feed = json.dumps([release(123), release("v0.3.0"), release("v0.3.0-rc.3")])
             self.assertFalse(updates.validate_github_feed(package, feed)["available"])
 
@@ -150,6 +155,7 @@ class UpdateChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             package=Path(d)/"package.json"
             package.write_text('{"version":"0.2.4-test.40"}')
+            write_manifest(package)
             data=json.dumps([release(39),release(41)]).encode()
             with patch.object(updates.urllib.request,"urlopen",return_value=io.BytesIO(data)) as fetch:
                 info=updates.check_github_update(package)
@@ -165,6 +171,7 @@ class UpdateChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"package.json"
             path.write_text('{"version":"0.2.4-test.40"}')
+            write_manifest(path)
             with patch.object(updates.urllib.request,"urlopen",
                 return_value=io.BytesIO(json.dumps([release(39),release(40)]).encode())):
                 self.assertFalse(updates.check_github_update(path)["available"])
@@ -176,6 +183,7 @@ class UpdateChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             package=Path(d)/"package.json"
             package.write_text('{"version":"0.2.4-test.42"}')
+            write_manifest(package)
             raw=json.dumps([release(41),release(43)])
             checked=updates.validate_github_feed(package,raw)
             self.assertTrue(checked["available"])
@@ -186,6 +194,84 @@ class UpdateChecks(unittest.TestCase):
             for bad in ('', '{invalid', '{}', "X"*(updates.MAX_RESPONSE+1)):
                 with self.assertRaises(RuntimeError):
                     updates.validate_github_feed(package,bad)
+
+    def test_dual_release_identity_selects_separate_exact_assets(self):
+        legacy = release("v0.4.35", digest="sha256:" + "a"*64)
+        branded = release("v0.4.35", digest="sha256:" + "b"*64, identity=updates.PLUGIN_NAME)
+        feed = [{**legacy, "assets": branded["assets"] + legacy["assets"]}]
+        # Pre-v35 update discovery uses the old exact prefix and checksum;
+        # the two asset names are never aliases to the same manifest.
+        self.assertEqual(updates.latest_compatible_release(feed)["install_name"], updates.LEGACY_PLUGIN_NAME)
+        self.assertEqual(updates.latest_compatible_release(feed)["sha256"], "a"*64)
+        self.assertEqual(updates.latest_compatible_release(feed, updates.PLUGIN_NAME)["sha256"], "b"*64)
+        with tempfile.TemporaryDirectory() as d:
+            package = Path(d)/"package.json"
+            package.write_text('{"version":"0.4.34"}')
+            write_manifest(package, updates.PLUGIN_NAME)
+            result = updates.validate_github_feed(package,json.dumps(feed))
+            self.assertEqual(result["current_identity"], updates.PLUGIN_NAME)
+            self.assertTrue(result["available"])
+            self.assertFalse(result["migration_required"])
+            self.assertTrue(result["latest"]["asset_url"].endswith("BetterOverlay-v0.4.35.zip"))
+            # A renamed installation may NOT fall back to a legacy asset.
+            result = updates.validate_github_feed(package,json.dumps([legacy]))
+            self.assertFalse(result["available"])
+            self.assertIsNone(result["latest"])
+
+    def test_legacy_same_version_rename_requires_manual_install_not_update(self):
+        legacy = release("v0.4.35")
+        branded = release("v0.4.35", identity=updates.PLUGIN_NAME)
+        feed = [{**legacy, "assets": legacy["assets"] + branded["assets"]}]
+        with tempfile.TemporaryDirectory() as d:
+            package = Path(d)/"package.json"
+            write_manifest(package)
+            for version in ("0.4.34", "0.4.35"):
+                package.write_text(json.dumps({"version": version}))
+                result = updates.validate_github_feed(package,json.dumps(feed))
+                self.assertEqual(result["current_identity"], updates.LEGACY_PLUGIN_NAME)
+                self.assertTrue(result["migration_required"])
+                self.assertFalse(result["available"])
+                self.assertEqual(result["latest"]["install_name"], updates.PLUGIN_NAME)
+                self.assertTrue(result["latest"]["asset_url"].endswith("BetterOverlay-v0.4.35.zip"))
+            package.write_text('{"version":"0.4.36"}')
+            result = updates.validate_github_feed(package,json.dumps(feed))
+            self.assertFalse(result["migration_required"])
+            self.assertFalse(result["available"])
+            # Genuine legacy-only updates stay possible without changing the
+            # installed name. Newer legacy-only versions never offer an older rename.
+            result = updates.validate_github_feed(package,json.dumps(feed+[release("v0.4.37")]))
+            self.assertFalse(result["migration_required"])
+            self.assertTrue(result["available"])
+            self.assertEqual(result["latest"]["install_name"], updates.LEGACY_PLUGIN_NAME)
+
+    def test_rename_asset_validation_and_unknown_manifest_fail_closed(self):
+        feed = [release("v0.4.35", identity=updates.PLUGIN_NAME)]
+        with tempfile.TemporaryDirectory() as d:
+            package = Path(d)/"package.json"
+            package.write_text('{"version":"0.4.34"}')
+            with self.assertRaisesRegex(RuntimeError,"installed plugin identity"):
+                updates.validate_github_feed(package,json.dumps(feed))
+            write_manifest(package, "Another Plugin")
+            with self.assertRaisesRegex(RuntimeError,"identity is not supported"):
+                updates.validate_github_feed(package,json.dumps(feed))
+            write_manifest(package, updates.PLUGIN_NAME)
+            for item in (release("v0.4.35", identity=updates.PLUGIN_NAME, digest=""),
+                         release("v0.4.35", identity=updates.PLUGIN_NAME, url="https://bad.invalid/BetterOverlay-v0.4.35.zip")):
+                result = updates.validate_github_feed(package,json.dumps([item]))
+                self.assertFalse(result["available"])
+                self.assertIsNone(result["latest"])
+
+    def test_backend_installed_identity_is_local_but_optional_for_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            package = Path(d)/"package.json"
+            package.write_text('{"version":"0.4.35"}')
+            with patch.object(main,"__file__",str(Path(d)/"main.py")):
+                for name in (updates.PLUGIN_NAME, updates.LEGACY_PLUGIN_NAME):
+                    write_manifest(package,name)
+                    self.assertEqual(asyncio.run(main.Plugin().get_installed_version()),
+                                     {"version":"0.4.35","identity":name})
+                write_manifest(package, "unrelated")
+                self.assertEqual(asyncio.run(main.Plugin().get_installed_version()),{"version":"0.4.35"})
 
     def test_backend_check_never_throws_python_exception_on_network_error(self):
         p=main.Plugin()
@@ -204,7 +290,7 @@ class UpdateChecks(unittest.TestCase):
         self.assertIs(bad["ok"],False)
         self.assertIn("GitHub",bad["error"])
         self.assertEqual(bad["source"],"GitHub response")
-        good=asyncio.run(p.validate_github_releases(json.dumps([release(41)])))
+        good=asyncio.run(p.validate_github_releases(json.dumps([release(41, identity=updates.PLUGIN_NAME)])))
         self.assertIs(good["ok"],True)
         self.assertEqual(good["latest"]["tag"],"v0.2.4-test.41")
         self.assertFalse(good["available"])
@@ -213,6 +299,7 @@ class UpdateChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"package.json"
             path.write_text('{"version":"0.2.4-test.40"}')
+            write_manifest(path)
             with patch.object(updates.urllib.request,"urlopen",
                 return_value=io.BytesIO(b"x"*(updates.MAX_RESPONSE+5))):
                 with self.assertRaisesRegex(RuntimeError,"prevelik"):

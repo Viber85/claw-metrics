@@ -30,6 +30,7 @@ const {Builder,previewCanvasSize}=load('src/modular/Builder.tsx',name=>{
  if(name==='./CompactControls')return {};
  if(name==='./free-layout')return free;
  if(name==='./resize')return resize;
+ if(name==='./selection-group')return {}; // The legacy, non-Studio fixture retains its original model.move path.
  if(name==='./preview-touch')return previewTouch;
  if(name==='../style-presets')return styles;
  if(name==='./Hud')return {ModularHud:'preview',initialData:{}};

@@ -12,7 +12,7 @@ window.ids={first:first.id,second:second.id,framegen:framegen.id};
 const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[first,second,framegen],{free:true})};
 createRoot(document.getElementById('root')).render(<Builder initial={doc} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={(doc,appearance)=>window.applied={doc,appearance}} onSaveStyle={async(id,doc,a,name)=>{window.saved={id,doc,a,name};return {presets:{[id]:{...a,modular_layout:doc}},names:{[id]:name||'Graph control test'}}}}/>);
 const specimen=document.createElement('div');specimen.id='live-graph-specimen';document.body.appendChild(specimen);
-const graphRoot=createRoot(specimen);window.renderLive=(graph,live)=>graphRoot.render(<Graph width={300} height={60} kind="line" color="#FF8866" presentation={graph} live={live}/>);
+const graphRoot=createRoot(specimen);window.renderLive=(graph,live,paint={},kind='line')=>graphRoot.render(<Graph width={300} height={60} kind={kind} color="#FF8866" presentation={graph} live={live} {...paint}/>);
 `},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const GamepadButton={DIR_LEFT:1,DIR_RIGHT:2,DIR_UP:3,DIR_DOWN:4};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
  const probe=async()=>{
   const settle=()=>new Promise(r=>setTimeout(r,80)),q=s=>document.querySelector(s),buttons=()=>[...document.querySelectorAll('button')];
@@ -86,7 +86,46 @@ const graphRoot=createRoot(specimen);window.renderLive=(graph,live)=>graphRoot.r
    window.renderLive(saved,{});await settle();
    live=q('#live-graph-specimen svg');
    check(live.getAttribute('aria-label')==='No frame data'&&!live.querySelector('[data-graph-line]'),'Missing telemetry fabricated data');
-   document.body.dataset.result='PASS Graph controls in real Chromium: line, independent history/smoothing/scale/target, Undo/Redo, save, FG generated-only and truthful live/empty data';
+   node(first).click();await settle();await click('Style');
+   await change('Graph style','Line + fill');
+   await change('Graph line','Gradient');
+   const strokeId=svg(first).querySelector('[data-graph-line]').getAttribute('stroke');
+   check(strokeId.startsWith('url(#'),'Line gradient missing from graph');
+   check(!svg(first).querySelector('[data-graph-fill]').getAttribute('fill').startsWith('url('),'Line choice changed fill');
+   await click('Edit line gradient');
+   check(q('.cm-ge-custom-preview svg pattern'),'Graph line missing from Gradient Editor preview');
+   await click('Radial');await click('Done');await settle();
+   await change('Graph fill','Gradient');
+   await click('Edit fill gradient');await click('Diamond');await click('Done');await settle();
+   const line=svg(first).querySelector('[data-graph-line]'),fill=svg(first).querySelector('[data-graph-fill]');
+   check(line.getAttribute('stroke')!==fill.getAttribute('fill'),'Line and fill reference the same pattern');
+   check(svg(first).querySelectorAll('pattern').length===2,'Independent patterns not rendered');
+   await click('Apply layout');
+   check(details(first).graphStrokeGradient.type==='radial'&&details(first).graphFillGradient.type==='diamond','Saved graph paint fields missing');
+   check(!details(second).graphStrokeGradient&&!details(second).graphFillGradient,'Sibling graph paint changed');
+   await click('Edit fill gradient');await click('Angle');await click('Cancel');await click('Apply layout');
+   check(details(first).graphFillGradient.type==='diamond','Cancel overwrote committed gradient');
+   await change('Graph line','Solid');await click('Apply layout');
+   check(!details(first).graphStrokeGradient&&details(first).graphFillGradient.type==='diamond','Turning off line gradient removed fill');
+   await change('Graph line','Gradient');await click('Apply layout');
+   const paint={strokeGradient:details(first).graphStrokeGradient,fillGradient:details(first).graphFillGradient};
+   const savedGraph=details(first).graphPresentation;
+   window.renderLive({...savedGraph,style:'dual'},{graph:values},paint);await settle();
+   live=q('#live-graph-specimen svg');
+   check(live.querySelectorAll('pattern').length===2&&live.querySelector('[data-graph-line]').getAttribute('stroke').startsWith('url('),'Live graph lost independent gradients');
+   window.renderLive({...savedGraph,style:'dual'},{'graph.queued_fg':[20,30,40]},paint,'framegen');await settle();
+   live=q('#live-graph-specimen svg');
+   check(live.querySelector('[data-graph-series=queued_fg]')&&live.querySelectorAll('pattern').length===2,'SDK queued FPS graph lost paints');
+   node(framegen).click();await settle();await click('Style');
+   await change('Graph style','Histogram');await change('Graph fill','Gradient');
+   check(svg(framegen).querySelectorAll('pattern').length===1,'Bars gradient pattern missing');
+   const bars=Array.from(svg(framegen).querySelectorAll('[data-graph-series] rect'));
+   check(bars.length>1&&bars.every(b=>b.getAttribute('fill')===bars[0].getAttribute('fill'))&&bars[0].getAttribute('fill').startsWith('url('),'Bars are not painted in a shared gradient');
+   await click('Edit fill gradient');await click('Angle');await click('Done');await click('Apply layout');
+   check(details(framegen).graphFillGradient.type==='angle','Generated graph fill gradient lost');
+   await click('Save style');await click('Overwrite style');
+   check(get(window.saved.doc.root,first).graphFillGradient.type==='diamond'&&get(window.saved.doc.root,framegen).graphFillGradient.type==='angle','Saved style lost independent graph paints');
+   document.body.dataset.result='PASS Graph controls in real Chromium: independent gradient line/fill, preview/cancel/save, histogram fill, live and SDK queue paints, geometry and original graph behavior';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claw-graphs-'));const html=path.join(dir,'editor.html');
@@ -94,7 +133,7 @@ const graphRoot=createRoot(specimen);window.renderLive=(graph,live)=>graphRoot.r
  if(process.argv[2]==='--emit'){console.log(html);return}
  try{
   const browser=process.argv[2];assert.ok(browser,'Pass actual Chromium executable');
-  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+String(process.env.CLAW_GRAPH_VIEWPORT||'1280,800'),'--virtual-time-budget=30000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
   const result=dom.match(/data-result="([^"]+)"/)?.[1];assert.ok(result?.startsWith('PASS'),result||'Graph controls browser test did not finish');console.log(result);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(err=>{console.error(err);process.exit(1)});

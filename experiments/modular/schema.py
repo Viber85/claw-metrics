@@ -135,6 +135,14 @@ def validate_layout(value):
         if 'strokeGradient' in v:
             if v['kind']!='metric' or v['token']!='custom.shape': raise ValueError('Invalid stroke gradient')
             out['strokeGradient']=gradient(v['strokeGradient'])
+        # Older schema readers ignore these dedicated optional graph fields.
+        for key in ('graphStrokeGradient', 'graphFillGradient'):
+            if key in v:
+                if v['kind']!='metric' or v['token'] not in ('graph','graph.framegen'): raise ValueError('Invalid graph gradient')
+                out[key]=gradient(v[key])
+        if 'graphFillColor' in v:
+            if v['kind']!='metric' or v['token'] not in ('graph','graph.framegen') or not color(v['graphFillColor']): raise ValueError('Invalid graph fill color')
+            out['graphFillColor']=v['graphFillColor']
         if 'positionLocked' in v:
             if type(v['positionLocked']) is not bool:
                 raise ValueError('Invalid position lock')

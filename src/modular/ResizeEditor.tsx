@@ -54,7 +54,8 @@ export function useResizeEditor(p:Props){
    const node=Array.from(el.querySelectorAll<HTMLElement>('.hud-node[data-node-id]')).find(n=>n.dataset.nodeId===id);
    if(!node){setBox(null);return}
    const b=node.getBoundingClientRect(),host=el.getBoundingClientRect();
-   if(b.width<=0||b.height<=0||b.right<host.left||b.bottom<host.top||b.left>host.right||b.top>host.bottom){setBox(null);return}
+   // Size fields remain usable even when the element is outside the zoomed viewport.
+   if(b.width<=0||b.height<=0){setBox(null);return}
    const next={x:b.left-host.left,y:b.top-host.top,width:b.width,height:b.height};
    setBox(old=>old&&Object.keys(next).every(k=>Math.abs(old[k as keyof Box]-next[k as keyof Box])<.25)?old:next);
    const d=session.current;
@@ -113,7 +114,9 @@ export function useResizeEditor(p:Props){
   const k=e.detail.button,dx=k===GamepadButton.DIR_LEFT?-1:k===GamepadButton.DIR_RIGHT?1:0,dy=k===GamepadButton.DIR_UP?-1:k===GamepadButton.DIR_DOWN?1:0;
   if(step(dx,dy)){e.preventDefault();e.stopPropagation()}
  };
- const positions=box&&p.preview.current?touchHandlePositions(box,{width:p.preview.current.clientWidth,height:p.preview.current.clientHeight}):null;
+ const viewport=p.preview.current;
+ const intersects=box&&viewport&&box.x+box.width>=0&&box.y+box.height>=0&&box.x<=viewport.clientWidth&&box.y<=viewport.clientHeight;
+ const positions=box&&viewport&&intersects?touchHandlePositions(box,{width:viewport.clientWidth,height:viewport.clientHeight}):null;
  const selected=find(p.layout.root,id);
  const textElement=selected?.kind==='metric'&&isTextMetric(selected.token);
  const elementLocked=!!selected?.positionLocked;

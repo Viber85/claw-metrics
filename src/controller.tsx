@@ -295,18 +295,21 @@ export type RendererStatus = {
 };
 export const getRendererStatus = callable<[string | null], RendererStatus>("get_renderer_status");
 
+export type DeckyPluginIdentity = "Claw Metrics" | "BetterOverlay";
+export const isDeckyPluginIdentity = (value:unknown):value is DeckyPluginIdentity =>
+  value === "Claw Metrics" || value === "BetterOverlay";
 export type GithubRelease = {
   version:string;tag:string;notes:string;
-  asset_url:string;sha256:string;release_url:string;
+  asset_url:string;sha256:string;release_url:string;install_name:DeckyPluginIdentity;
 };
 export type GithubUpdateInfo = {
   ok:boolean; current?:string; available:boolean; latest:GithubRelease|null;
-  error?:string; source?:string;
+  error?:string; source?:string; current_identity?:DeckyPluginIdentity; migration_required?:boolean;
 };
 export type DeckyHttpResponse = {status:number;body:string};
 export const GITHUB_RELEASES_API = "https://api.github.com/repos/Viber85/claw-metrics/releases?per_page=30";
 export const checkUpdates = callable<[], GithubUpdateInfo>("check_updates");
-export const getInstalledVersion = callable<[], {version:string}>("get_installed_version");
+export const getInstalledVersion = callable<[], {version:string; identity?:DeckyPluginIdentity}>("get_installed_version");
 export const validateGithubReleases = callable<[string],GithubUpdateInfo>("validate_github_releases");
 
 // Decky Loader handles ZIP download, SHA-256 verification, unloading and
@@ -372,9 +375,18 @@ export function useClawController() {
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("Check manually for updates.");
   const [installedVersion,setInstalledVersion] = useState<string|null>(null);
+  const [installedIdentity,setInstalledIdentity] = useState<DeckyPluginIdentity|null>(null);
   const [installedVersionError,setInstalledVersionError] = useState("");
   const [updateFallback, setUpdateFallback] = useState<string|null>(null);
-  const requestGithubInstall = (release:GithubRelease) => {
+  const [migrationRequired,setMigrationRequired] = useState(false);
+  const [updateCopyStatus,setUpdateCopyStatus] = useState("");
+  const requestGithubInstall = (release:GithubRelease, currentIdentity:DeckyPluginIdentity) => {
+    // Never ask Decky to auto-install across identities: its non-dev installer
+    // uninstalls by the requested name and then asserts the manifest matches.
+    if (!isDeckyPluginIdentity(currentIdentity) || release.install_name!==currentIdentity) {
+      setUpdateStatus("Update identity does not match this installation. Use the migration instructions or check again.");
+      return;
+    }
     const installer=deckyInstaller();
     if (!installer || typeof installer.callable !== "function") {
       setUpdateFallback(release.asset_url);
@@ -387,8 +399,8 @@ export function useClawController() {
       const launch=installer.callable("utilities/install_plugin");
       if (typeof launch !== "function") throw new Error("Installation API is not supported.");
       setUpdateStatus("Update request sent to Decky. Confirm installation in its dialog.");
-      // Retain the manifest identity so upgrades from Claw Metrics replace the installed plugin.
-      void launch(release.asset_url, "Claw Metrics", release.version,
+      // The exact validated archive's identity must match the installed one.
+      void launch(release.asset_url, currentIdentity, release.version,
                   release.sha256, 2 /* UPDATE */).catch((error:unknown)=>{
         setUpdateFallback(release.asset_url);
         setUpdateStatus("Installation request failed: "+String(error));
@@ -398,10 +410,10 @@ export function useClawController() {
       setUpdateStatus("Installation API unavailable: "+String(error));
     }
   };
-  const confirmGithubInstall = (release:GithubRelease) => {
+  const confirmGithubInstall = (release:GithubRelease, currentIdentity:DeckyPluginIdentity) => {
     const dialog=showModal(<ConfirmModal strTitle={"BetterOverlay "+release.tag}
       strOKButtonText="Install" onCancel={()=>dialog.Close()}
-      onOK={()=>{ dialog.Close(); requestGithubInstall(release); }}>
+      onOK={()=>{ dialog.Close(); requestGithubInstall(release,currentIdentity); }}>
       <div style={{padding:"8px 4px",minWidth:0,maxWidth:"100%"}}>
         <p style={{fontSize:13,margin:"0 0 8px"}}>
           A new version is available. Review the changes before installing.
@@ -412,7 +424,7 @@ export function useClawController() {
           background:"#10283a",padding:10,borderRadius:8}}>{release.notes}</div>
         <p style={{fontSize:12,opacity:.83,marginBottom:0}}>
           Decky will download the ZIP, verify its SHA-256 checksum, and reload
-          the plugin. If the new interface does not appear, reload BetterOverlay (listed as Claw Metrics)
+          the plugin. If the new interface does not appear, reload {currentIdentity}
           in Decky Settings → Plugins or restart Decky Loader. Restart a running
           game to load the updated Vulkan renderer; no device reboot is needed.
         </p>
@@ -423,6 +435,8 @@ export function useClawController() {
     if (updateBusy) return;
     setUpdateBusy(true);
     setUpdateFallback(null);
+    setMigrationRequired(false);
+    setUpdateCopyStatus("");
     setUpdateStatus("Checking GitHub releases…");
     try {
       let result:GithubUpdateInfo|null=null;
@@ -466,13 +480,22 @@ export function useClawController() {
         }
         result=fallback;
       }
-      if (!result.available || !result.latest) {
+      if (result.migration_required && result.latest &&
+          result.current_identity==="Claw Metrics" && result.latest.install_name==="BetterOverlay") {
+        // Same-version migrations still need the new-name archive. No unload,
+        // uninstall or install request is made automatically by this plugin.
+        setUpdateStatus("BetterOverlay "+result.latest.tag+" is available under the new Decky name. Follow the one-time transfer below.");
+        setUpdateFallback(result.latest.asset_url);
+        setMigrationRequired(true);
+      } else if (!result.available || !result.latest) {
         setUpdateStatus("Installed version "+(result.current||"unknown")+
           " is up to date. No newer release.");
-      } else {
+      } else if (isDeckyPluginIdentity(result.current_identity) && result.latest.install_name===result.current_identity) {
         setUpdateStatus("New version available: "+result.latest.tag+
           " (installed: "+result.current+").");
-        confirmGithubInstall(result.latest);
+        confirmGithubInstall(result.latest,result.current_identity);
+      } else {
+        setUpdateStatus("Update identity could not be verified. No installation requested.");
       }
     } catch(error) {
       setUpdateStatus("Update check failed: "+String(error).slice(0,420));
@@ -601,10 +624,12 @@ export function useClawController() {
       if(typeof result?.version !== "string" || !result.version.trim())
         throw new Error("Invalid installed package version.");
       setInstalledVersion(result.version);
+      setInstalledIdentity(isDeckyPluginIdentity(result.identity)?result.identity:null);
       setInstalledVersionError("");
     }).catch(error=>{
       if(cancelled)return;
       setInstalledVersion(null);
+      setInstalledIdentity(null);
       setInstalledVersionError("Unable to read installed version: "+String(error));
     });
     return ()=>{cancelled=true;};
@@ -645,9 +670,24 @@ export function useClawController() {
       return;
     }
 
+    const copied=await copyDeckyText(command);
+    setCopyStatus(
+      copied
+        ? "Copied! Paste into Steam Launch Options."
+        : "Copy failed. Check clipboard permissions in SteamOS Game Mode."
+    );
+  };
+
+  const copyUpdateUrl=async()=>{
+    if(!updateFallback)return;
+    const copied=await copyDeckyText(updateFallback);
+    setUpdateCopyStatus(copied?(migrationRequired?"URL copied. Keep this before uninstalling Claw Metrics.":"URL copied."):"Copy failed. Use the URL shown above.");
+  };
+
+  async function copyDeckyText(value:string){
     let copied = false;
     const input = document.createElement("textarea");
-    input.value = command;
+    input.value = value;
     input.readOnly = true;
     input.style.position = "fixed";
     input.style.left = "-9999px";
@@ -658,25 +698,21 @@ export function useClawController() {
       input.select();
       copied = document.execCommand("copy");
     } catch (error) {
-      console.warn("Claw Metrics: execCommand copy failed", error);
+      console.warn("BetterOverlay: execCommand copy failed", error);
     } finally {
       input.remove();
     }
 
     if (!copied && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(command);
+        await navigator.clipboard.writeText(value);
         copied = true;
       } catch (error) {
-        console.warn("Claw Metrics: Clipboard API copy failed", error);
+        console.warn("BetterOverlay: Clipboard API copy failed", error);
       }
     }
-    setCopyStatus(
-      copied
-        ? "Copied! Paste into Steam Launch Options."
-        : "Copy failed. Check clipboard permissions in SteamOS Game Mode."
-    );
-  };
+    return copied;
+  }
 
   const renameMetric = (key:Group) => {
     const restoreFocus=()=>requestAnimationFrame(()=>{(document.querySelector('[data-metric="'+key+'"]') as HTMLElement)?.focus()});
@@ -805,7 +841,7 @@ export function useClawController() {
 
   // One central controller owns settings, Decky RPC and navigation state.
   // Cards only render this model; they never mount separate backend sessions.
-  return { settings, setSettings, info, setInfo, status, setStatus, copyStatus, setCopyStatus, connecting, setConnecting, connectionError, setConnectionError, connectionAttempt, layoutPanel, setLayoutPanel, toggleLayoutPanel, advancedPanel, setAdvancedPanel, toggleAdvancedPanel, showTechnical, setShowTechnical, rendererStatus, setRendererStatus, tdpStatus, setTdpStatus, rendererBusy, setRendererBusy, updateBusy, setUpdateBusy, updateStatus, setUpdateStatus, updateFallback, setUpdateFallback, requestGithubInstall, confirmGithubInstall, checkGithubRelease, verifyTdp, verifyRenderer, installedVersion, installedVersionError, expanded, setExpanded, openSection, setOpenSection, styleCategory, setStyleCategory, toggleSection, expandMetric, ready, setReady, current, revision, refresh, update, updateSlider, copyLaunchCommand, renameMetric, named, tokenTitle, styleTitle, renameStyle, confirmAction, loadedPreset, presetDirty, related, chooseStyleCategory, cycleTokenWeight, openTokenColorPicker, resetTokenColor, savePreset, addPreset, deletePreset, loadPreset, paletteLabel, openColorPicker, toggle, move, metric, visible, hidden, smallButton };
+  return { settings, setSettings, info, setInfo, status, setStatus, copyStatus, setCopyStatus, connecting, setConnecting, connectionError, setConnectionError, connectionAttempt, layoutPanel, setLayoutPanel, toggleLayoutPanel, advancedPanel, setAdvancedPanel, toggleAdvancedPanel, showTechnical, setShowTechnical, rendererStatus, setRendererStatus, tdpStatus, setTdpStatus, rendererBusy, setRendererBusy, updateBusy, setUpdateBusy, updateStatus, setUpdateStatus, updateFallback, setUpdateFallback, requestGithubInstall, confirmGithubInstall, checkGithubRelease, verifyTdp, verifyRenderer, installedVersion, installedIdentity, installedVersionError, migrationRequired, updateCopyStatus, copyUpdateUrl, expanded, setExpanded, openSection, setOpenSection, styleCategory, setStyleCategory, toggleSection, expandMetric, ready, setReady, current, revision, refresh, update, updateSlider, copyLaunchCommand, renameMetric, named, tokenTitle, styleTitle, renameStyle, confirmAction, loadedPreset, presetDirty, related, chooseStyleCategory, cycleTokenWeight, openTokenColorPicker, resetTokenColor, savePreset, addPreset, deletePreset, loadPreset, paletteLabel, openColorPicker, toggle, move, metric, visible, hidden, smallButton };
 }
 
 export type ClawController = ReturnType<typeof useClawController>;

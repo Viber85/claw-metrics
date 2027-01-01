@@ -130,3 +130,16 @@ assert.deepEqual(byId(nestedResult.layout,nested.id).children,nested.children);
 assert.deepEqual(byId(nestedResult.layout,top.id),top);
 assert.deepEqual(byId(nestedResult.layout,tall.id),tall);
 console.log('PASS negative descendant extent and authored offset preservation');
+
+// Align an individual metric against the current content box of its parent.
+const solo=metric('graph',{freeX:-10,freeY:32,width:80,height:20});
+const soloOwner=group('Padded',[solo],{free:true,paddingLeft:12,paddingRight:8,paddingTop:6,paddingBottom:14});
+const soloLayout={...l,root:group('Overlay',[soloOwner],{free:true})};
+const soloRects={[soloOwner.id]:{x:100,y:200,width:250,height:150},[solo.id]:{x:102,y:238,width:80,height:20}};
+for(const [align,axis,expected] of [['left','freeX',0],['center-x','freeX',75],['right','freeX',150],['top','freeY',0],['center-y','freeY',55],['bottom','freeY',110]]){
+ const outcome=arrangeGroups(soloLayout,[solo.id],soloRects,{align});
+ assert.equal(outcome.error,undefined);
+ assert.equal(outcome.layout.root.children[0].children[0][axis],expected,align);
+}
+assert.equal(arrangeGroups(soloLayout,[solo.id],soloRects,{axis:'x',between:true}).layout,soloLayout);
+console.log('PASS single selected metric aligns to parent content edges and centers on both axes');

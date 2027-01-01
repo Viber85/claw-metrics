@@ -1,9 +1,10 @@
 import type {GradientSpec} from './gradient-spec';
 import {TextPaint,GroupGradientBackground,FpsGlyphPaint} from './AppearancePaint';
+import {GradientPaintDef} from './GradientPaint';
 import {TextSizeBox} from './TextSizeBox';
 import {CustomShape} from './CustomShape';
 import {isCustomShape,isCustomText,textDefault,customTransform} from './custom-shapes';
-import React,{useLayoutEffect,useRef,useState} from 'react';
+import React,{useLayoutEffect,useRef,useState,useId} from 'react';
 import {graphDefault,flatten,isGraph,isIcon,isIndicator,type Layout,type Node,type GraphPresentation,type TextOutline} from './model';
 import {measureAdaptiveFree,freeReadingSlots,readingEnvelope} from './stable-readings';
 import {MetricIcon,PlugIcon} from './MetricIcon';
@@ -15,7 +16,7 @@ const weights:any={light:300,regular:400,semibold:600,bold:700};
 // Match the native renderer's reserved reading widths so alignment and spacing
 // do not change when sample values are shorter than live values.
 const slots:Record<string,string>={'fps.ms':'888.8 ms','cpu.load':'100%','cpu.temp':'888°C','cpu.clock':'8888 MHz','cpu.power':'88.8 W','gpu.load':'100%','gpu.temp':'888°C','gpu.clock':'8888 MHz','gpu.power':'88.8 W','gpu.junction':'888°C','gpu.fan':'88888 RPM','gpu.voltage':'8888 mV','ram.value':'888.8 GiB','vram.value':'888.8 GiB','vram.temp':'888°C','vram.clock':'8888 MHz','battery.value':'100%','battery.time':'88:88','time.value':'88:88','fps.average':'AVG 8888.8','fps.low1':'1% LOW 8888.8','ram.game':'GAME 888.8 GiB','ram.swap':'SWAP 888.8 GiB','tdp.reading':'100 W'};
-export const initialData={fps:84,ms:11.9,average:81,low1:62,cpu:36,cpuTemp:54,cpuClock:3500,cpuPower:8.6,gpu:72,gpuTemp:52,gpuClock:1750,gpuPower:12.4,ram:12.6,gameRam:3.2,swap:0.4,vram:7.4,battery:79,batteryStatus:'Discharging',batteryHours:2.25,draw:27,tdp:28};
+export const initialData={fps:120,ms:11.9,average:81,low1:62,cpu:36,cpuTemp:54,cpuClock:3500,cpuPower:8.6,gpu:72,gpuTemp:52,gpuClock:1750,gpuPower:12.4,ram:12.6,gameRam:3.2,swap:0.4,vram:7.4,battery:79,batteryStatus:'Discharging',batteryHours:2.25,draw:27,tdp:28};
 export function unitParts(token:string,value:string):[string,string]{
  const temperature=['cpu.temp','gpu.temp','gpu.junction','vram.temp'].includes(token);
  const suffix=temperature?(value.includes('°F')?'°F':'°C'):
@@ -122,9 +123,25 @@ function sampleFrametimes(game=false,output=false){
  const scale=output ? .5 : 1;
  return Array.from({length:120},(_,i)=>baseline+scale*(Math.sin(i*.27)*2.1+Math.cos(i*.59)*1.2+(i%2===0?2.9:-2.9)+(i===102?14:0)+(game ? .6 : 0)));
 }
-function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle='line'}:{width:number;height:number;color:string;kind:string;live?:Record<string,number[]>;presentation:GraphPresentation;overlayStyle?:string}){
+type GraphProps={width:number;height:number;color:string;kind:string;live?:Record<string,number[]>;presentation?:GraphPresentation;overlayStyle?:string;strokeGradient?:GradientSpec;fillGradient?:GradientSpec;fillColor?:string};
+type GraphPaintProps=Pick<GraphProps,'width'|'height'|'color'|'strokeGradient'|'fillGradient'|'fillColor'>&{paintId?:string};
+// Define both paints in graph coordinates, not each bar or line segment's box.
+// This keeps their colors stationary as telemetry scrolls and shares the
+// existing bounded gradient cache across both the editor and Advanced HUD.
+function graphPaint({width,height,color,strokeGradient,fillGradient,fillColor,paintId}:GraphPaintProps,style:string,thickness:number){
+ const line=style!=='bars',area=['area','dual','dual_layer','bars'].includes(style);
+ const lineId=paintId&&line&&strokeGradient?paintId+'-line':undefined;
+ const fillId=paintId&&area&&fillGradient?paintId+'-fill':undefined;
+ const stroke=lineId?'url(#'+lineId+')':color;
+ const fill=fillId?'url(#'+fillId+')':fillColor||color;
+ const defs=(lineId||fillId)?<defs>{lineId&&strokeGradient&&<GradientPaintDef id={lineId} spec={strokeGradient} width={width} height={height} viewWidth={300} viewHeight={80} padding={Math.max(4,thickness)}/>}{fillId&&fillGradient&&<GradientPaintDef id={fillId} spec={fillGradient} width={width} height={height} viewWidth={300} viewHeight={80}/>}</defs>:null;
+ const fillOpacity=fillId||style==='area'||style==='bars'?1:style==='dual'?.22:.14;
+ return {stroke,fill,defs,fillOpacity,marker:line?stroke:fill};
+}
+function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle='line',...paintProps}:GraphProps&{presentation:GraphPresentation;paintId?:string}){
  const framegen=kind==='framegen',estimated=kind==='estimated_fg',queued=kind==='queued_fg',fpsRate=estimated||queued;
  const style=presentation.style==='inherit'?(framegen||fpsRate?overlayStyle:kind):presentation.style;
+ const paint=graphPaint({width,height,color,...paintProps},style,presentation.thickness);
  const series=queued?[
    {key:'queued_fg',color,values:live?.['graph.queued_fg']??[]}
  ]:estimated?[
@@ -140,7 +157,7 @@ function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle
  const label=queued?'SDK queued generated FPS history':estimated?(live?'Estimated generated FPS history':'Simulated estimated FG FPS history'):live?(framegen?'Live generated-frame intervals':'Live frametime graph'):(framegen?'Simulated generated-frame intervals':'Simulated frametime graph');
  if(!frames.some(s=>s.raw.length))return <svg width={width} height={height} viewBox="0 0 300 80" aria-label={queued?"No SDK queued generated FPS data":estimated?"No estimated FG FPS data":"No frame data"}><text x="150" y="46" textAnchor="middle" fill={color} fontSize="16">--</text></svg>;
  return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={label} data-graph-style={style} data-graph-range-ms={fpsRate?undefined:range} data-graph-range-fps={fpsRate?range:undefined} data-graph-history={presentation.history}>
-
+  {paint.defs}
   {presentation.target&&target<=range&&<line data-graph-target-ms={fpsRate?undefined:target} data-graph-target-fps={fpsRate?target:undefined} x1={0} x2={300} y1={y(target)} y2={y(target)} stroke={color} strokeOpacity={.6} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke"><title>{fpsRate?presentation.targetFps+" generated FPS target":presentation.targetFps+" FPS · "+target.toFixed(2)+" ms target"}</title></line>}
   {frames.map(s=>{
     if(!s.raw.length)return null;
@@ -156,25 +173,26 @@ function ConfiguredGraph({width,height,color,kind,live,presentation,overlayStyle
     const area=line+' L'+points[points.length-1][0]+',80 L'+points[0][0]+',80 Z';
     let average=curve[0][1];const layer='M'+curve.map(([xx,yy])=>{average=.85*average+.15*yy;return `${xx},${average}`}).join(' L');
     return <g key={s.key} data-graph-series={s.key} data-graph-sample-count={s.raw.length}>
-     {style==='bars'?points.map(([xx,yy],i)=><rect key={i} x={Math.max(0,Math.min(299,xx))} y={yy} width={Math.min(300-xx||1,Math.max(.5,240/Math.max(1,points.length)))} height={80-yy} fill={s.color}/>):<>
-      {['area','dual','dual_layer'].includes(style)&&<path d={area} fill={s.color} fillOpacity={style==='area'?1:style==='dual'?.22:.14}/>}
-      {style==='dual_layer'&&<path d={layer} fill="none" stroke={s.color} strokeOpacity={.43} strokeWidth={Math.max(.5,presentation.thickness*.5)} vectorEffect="non-scaling-stroke"/>}
-      <polyline data-graph-line points={curve.map(p=>p.join(',')).join(' ')} fill="none" stroke={s.color} strokeWidth={presentation.thickness} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
-      {points.length===1&&<circle cx={points[0][0]} cy={points[0][1]} r={1.2} fill={s.color}/>}
+     {style==='bars'?points.map(([xx,yy],i)=><rect key={i} x={Math.max(0,Math.min(299,xx))} y={yy} width={Math.min(300-xx||1,Math.max(.5,240/Math.max(1,points.length)))} height={80-yy} fill={paint.fill}/>):<>
+      {['area','dual','dual_layer'].includes(style)&&<path data-graph-fill d={area} fill={paint.fill} fillOpacity={paint.fillOpacity}/>}
+      {style==='dual_layer'&&<path d={layer} fill="none" stroke={paint.stroke} strokeOpacity={.43} strokeWidth={Math.max(.5,presentation.thickness*.5)} vectorEffect="non-scaling-stroke"/>}
+      <polyline data-graph-line points={curve.map(p=>p.join(',')).join(' ')} fill="none" stroke={paint.stroke} strokeWidth={presentation.thickness} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+      {points.length===1&&<circle cx={points[0][0]} cy={points[0][1]} r={1.2} fill={paint.marker}/>}
      </>}
-     {s.raw.map((value,i)=>value>range||s.peaks.includes(i)?<circle key={i} data-graph-raw-peak-ms={fpsRate?undefined:value} data-graph-raw-peak-fps={fpsRate?value:undefined} data-graph-overflow={value>range?'true':undefined} cx={x(i,s.raw.length)} cy={y(value)} r={1.25} fill={s.color}><title>{value.toFixed(2)} {queued?'queued FPS':estimated?'estimated FPS':'ms'}{value>range?' (above range)':''}</title></circle>:null)}
+     {s.raw.map((value,i)=>value>range||s.peaks.includes(i)?<circle key={i} data-graph-raw-peak-ms={fpsRate?undefined:value} data-graph-raw-peak-fps={fpsRate?value:undefined} data-graph-overflow={value>range?'true':undefined} cx={x(i,s.raw.length)} cy={y(value)} r={1.25} fill={paint.marker}><title>{value.toFixed(2)} {queued?'queued FPS':estimated?'estimated FPS':'ms'}{value>range?' (above range)':''}</title></circle>:null)}
     </g>;
   })}
  </svg>;
 }
-export function Graph({width,height,color,kind,live,presentation,overlayStyle='line'}:{width:number;height:number;color:string;kind:string;live?:Record<string,number[]>;presentation?:GraphPresentation;overlayStyle?:string}){
+function renderGraph({width,height,color,kind,live,presentation,overlayStyle='line',...paintProps}:GraphProps&{paintId?:string}){
  // Classified intervals have priority. SDK queued counts provide an actual
  // rate, never per-generated-frame timing; estimates come last.
  const has=(key:string)=>!!live?.[key]?.some(n=>Number.isFinite(n)&&n>=0);
  const selectedKind=kind==='framegen'&&!!live&&!has('graph.generated')
    ?has('graph.queued_fg')?'queued_fg':has('graph.estimated_fg')?'estimated_fg':kind
    :kind;
- if(presentation||kind==='framegen')return <ConfiguredGraph width={width} height={height} color={color} kind={selectedKind} live={live} presentation={presentation??graphDefault('graph.framegen')} overlayStyle={overlayStyle}/>;
+ if(presentation||kind==='framegen')return <ConfiguredGraph width={width} height={height} color={color} kind={selectedKind} live={live} presentation={presentation??graphDefault('graph.framegen')} overlayStyle={overlayStyle} {...paintProps}/>;
+ const paint=graphPaint({width,height,color,...paintProps},kind,2);
  const normal=live?.graph??[];
  const range=Math.max(16.67,...normal);
  const plot=(samples:number[])=>samples.map((v,i)=>[i*300/Math.max(1,samples.length-1),78-v*72/range]);
@@ -189,11 +207,19 @@ export function Graph({width,height,color,kind,live,presentation,overlayStyle='l
  const line='M'+points.map(p=>p.join(',')).join(' L'),area=line+' L300,80 L0,80 Z';
  let average=points[0][1];const layer='M'+points.map(([x,y])=>{average=.85*average+.15*y;return `${x},${average}`}).join(' L');
  return <svg width={width} height={height} viewBox="0 0 300 80" preserveAspectRatio="none" aria-label={live?"Live frametime graph":"Simulated frametime graph"}>
- {kind==='bars'?pts.map(([x,y],i)=><rect key={i} x={x} y={y} width={live?Math.max(1,240/Math.max(1,pts.length)):4} height={80-y} fill={color}/>):<>
- {['area','dual','dual_layer'].includes(kind)&&<path d={area} fill={color} fillOpacity={kind==='area'?1:kind==='dual'?.22:.14}/>}
- {kind==='dual_layer'&&<path d={layer} fill="none" stroke={color} strokeOpacity={.43} strokeWidth="1" vectorEffect="non-scaling-stroke"/>}
- <path d={line} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke"/></>}
+ {paint.defs}
+ {kind==='bars'?pts.map(([x,y],i)=><rect key={i} x={x} y={y} width={live?Math.max(1,240/Math.max(1,pts.length)):4} height={80-y} fill={paint.fill}/>):<>
+ {['area','dual','dual_layer'].includes(kind)&&<path data-graph-fill d={area} fill={paint.fill} fillOpacity={paint.fillOpacity}/>}
+ {kind==='dual_layer'&&<path d={layer} fill="none" stroke={paint.stroke} strokeOpacity={.43} strokeWidth="1" vectorEffect="non-scaling-stroke"/>}
+ <path d={line} fill="none" stroke={paint.stroke} strokeWidth="2" vectorEffect="non-scaling-stroke"/></>}
  </svg>
+}
+function PaintedGraph(props:GraphProps){
+ const paintId='bo-graph-'+useId().replace(/[^a-zA-Z0-9_-]/g,'');
+ return renderGraph({...props,paintId});
+}
+export function Graph(props:GraphProps){
+ return props.strokeGradient||props.fillGradient?<PaintedGraph {...props}/>:renderGraph(props);
 }
 export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=true}:{layout:Layout;settings:any;data:any;selected:string;onSelect:(id:string)=>void;editing?:boolean}){
  const host=useRef<HTMLDivElement>(null),[fitWidths,setFitWidths]=useState<Record<string,number>>({});
@@ -336,7 +362,7 @@ export function ModularHud({layout,settings:s,data:d,selected,onSelect,editing=t
   if(n.token==='tdp.value')return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...(explicitText?minimumWidth:{}),color,fontWeight,flexDirection:'row',gap:'.25em',alignItems:'flex-start'}}><span data-tdp-part="label" style={{color:n.color||'#'+(s.token_colors?.['tdp.label']||s.colors.tdp||s.colors.text),fontWeight:s.sans?(weights[override||s.token_weights?.['tdp.label']||s.font_weight]||400):400,lineHeight:'1em',paddingTop:s.unit_superscript?'.18em':0}}>{paintText(s.custom_labels?.tdp||'TDP')}</span><span data-tdp-part="value" style={fixed?{position:'relative',display:'flex'}:undefined}>{(fixed?<><ReservedReading token='tdp.value' value={String(values['tdp.reading'])} reference={readingReference(String(values['tdp.reading']),'100 W')} superscript={s.unit_superscript} widest={widest} fixed={fixed}/><span style={{position:'absolute',left:0,...(n.textAlignment?{right:0,textAlign:alignment}:{}),top:0}}>{paintText(readingText('tdp.value',String(values['tdp.reading']),s.unit_superscript))}</span></>:paintText(readingText('tdp.value',baseline&&!tight?readingEnvelope('tdp.value',String(values['tdp.reading']),true):d.liveReadings?values['tdp.reading']:`${d.tdp} W`,s.unit_superscript)))}</span></div>;
   if(n.token==='battery.time'&&remaining.plugged&&tight)return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color}}><span style={{display:'flex',paddingTop:s.unit_superscript?'.18em':0}}><Plug rotation={n.iconRotation} flipX={n.iconFlipX} flipY={n.iconFlipY}/></span></div>;
   if(n.token==='battery.time'&&remaining.plugged&&!baseline)return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color}}><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token]??String(value))} superscript={s.unit_superscript} widest={widest} fixed={fixed}/><span style={{position:'absolute',left,right,top,display:'flex',justifyContent,paddingTop:s.unit_superscript?'.18em':0}}><Plug rotation={n.iconRotation} flipX={n.iconFlipX} flipY={n.iconFlipY}/></span></div>;
-  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?(baseline?<span style={{width:graphWidth,height:n.height}}/>:<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style} overlayStyle={s.graph_style} presentation={n.graphPresentation} live={d.liveReadings?(d.liveGraphs??{}):undefined}/>):n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:(!tight&&(slots[n.token]||fixed))?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token]??String(value))} superscript={s.unit_superscript} widest={widest} fixed={fixed}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{paintText(readingText(n.token,String(value),s.unit_superscript))}</span></>:paintText(readingText(n.token,String(value),s.unit_superscript))}</div>
+  return <div key={n.id} {...props} className="hud-node hud-metric" style={{...base,...minimumWidth,color,fontWeight,fontSize:`${n.scale/100}em`,...(isGraph(n.token)?{width:graphWidth,boxSizing:'content-box' as const}:{})}}>{isGraph(n.token)?(baseline?<span style={{width:graphWidth,height:n.height}}/>:<Graph width={graphWidth} height={n.height} color={color} kind={n.token==='graph.framegen'?'framegen':s.graph_style} overlayStyle={s.graph_style} presentation={n.graphPresentation} strokeGradient={n.graphStrokeGradient} fillGradient={n.graphFillGradient} fillColor={n.graphFillColor} live={d.liveReadings?(d.liveGraphs??{}):undefined}/>):n.token==='separator'?<span style={{display:'block',width:n.axis==='column'?n.height:n.width,height:n.axis==='column'?n.width:n.height,background:rgba(color,n.separatorOpacity??100),borderRadius:n.cornerRadius??0}}/>:(!tight&&(slots[n.token]||fixed))?<><ReservedReading token={n.token} value={String(value)} reference={readingReference(String(value),slots[n.token]??String(value))} superscript={s.unit_superscript} widest={widest} fixed={fixed}/><span style={{position:'absolute',left,right,top,textAlign:alignment}}>{paintText(readingText(n.token,String(value),s.unit_superscript))}</span></>:paintText(readingText(n.token,String(value),s.unit_superscript))}</div>
  }
  const bottom=layout.anchor.startsWith('bottom'),right=layout.anchor.endsWith('right'),center=layout.anchor.endsWith('center'),middle=layout.anchor.startsWith('center-');
  return s.enabled?<div ref={host} className="modular-hud" style={{position:'absolute',top:middle?`calc(50% + ${layout.y}px)`:bottom?undefined:layout.y,bottom:bottom?layout.y:undefined,left:center?'50%':right?undefined:layout.x,right:right?layout.x:undefined,transform:center?`translateX(calc(-50% + ${layout.x}px))`:middle?'translateY(-50%)':undefined,fontSize:s.fontsize,fontFamily:s.sans?(customCSS?'ClawFont-'+family+'-'+faceStyle:'ClawPreviewBarlow'):'ClawPreviewSans',fontWeight:s.sans?(weights[s.font_weight]||400):400,fontKerning:'none',fontVariantNumeric:'normal',fontVariantLigatures:'none',letterSpacing:0,lineHeight:1.2}}>{familyCSS.size>0&&<style>{[...familyCSS].join('\n')}</style>}{render(layout.root,true)}{reserveFree&&<div aria-hidden='true' style={{position:'absolute',left:0,top:0,width:'max-content',visibility:'hidden',pointerEvents:'none'}}><span data-reserve-ruler style={{display:'block',width:100,height:0}}/>{render(layout.root,true,'start','row',undefined,false,true)}</div>}</div>:null;

@@ -14,7 +14,7 @@ const { AccordionCard, ControlGroup } = Core;
 
 /** Standalone advanced presentation; all mutable state is owned by the Decky controller. */
 export function AdvancedCard({vm}:{vm:Core.ClawController}) {
-  const { info, installedVersion, installedVersionError, advancedPanel, toggleAdvancedPanel, showTechnical, setShowTechnical, rendererStatus, tdpStatus, rendererBusy, updateBusy, updateStatus, updateFallback, checkGithubRelease, verifyTdp, verifyRenderer, openSection, toggleSection, ready, refresh, copyLaunchCommand } = vm;
+  const { info, installedVersion, installedIdentity, installedVersionError, advancedPanel, toggleAdvancedPanel, showTechnical, setShowTechnical, rendererStatus, tdpStatus, rendererBusy, updateBusy, updateStatus, updateFallback, migrationRequired, updateCopyStatus, copyUpdateUrl, checkGithubRelease, verifyTdp, verifyRenderer, openSection, toggleSection, ready, refresh, copyLaunchCommand } = vm;
   return (
 <AccordionCard id="advanced" title="Advanced" subtitle={installedVersion?"v"+installedVersion:""}
           icon={<FiSliders />} open={openSection === "advanced"} onToggle={() => toggleSection("advanced")}>
@@ -26,14 +26,24 @@ export function AdvancedCard({vm}:{vm:Core.ClawController}) {
                 : installedVersionError || (ready?"Reading installed package…":"Waiting for backend connection…")} /></PanelSectionRow>
         <PanelSectionRow><Field label="GitHub updates"
           description="Check for releases and confirm installation through Decky Loader." /></PanelSectionRow>
+        {installedIdentity==="Claw Metrics" && <PanelSectionRow><Field label="Rename to BetterOverlay"
+          description="This compatibility build still appears as Claw Metrics in Decky. Check for updates to get the renamed package; the one-time transfer preserves saved designs and settings." /></PanelSectionRow>}
         <PanelSectionRow><ButtonItem disabled={!ready || updateBusy}
           layout="below" onClick={()=>{ void checkGithubRelease(); }}>
           <FaDownload style={{marginRight:8}} />
           {updateBusy ? "Checking GitHub…" : "Check for updates"}
         </ButtonItem></PanelSectionRow>
         <PanelSectionRow><Field label="Update status" description={updateStatus} /></PanelSectionRow>
-        {updateFallback && <PanelSectionRow><Field label="Manual install via Decky Settings → Developer"
-          description={updateFallback} /></PanelSectionRow>}
+        {updateFallback && <>
+          {migrationRequired && <PanelSectionRow><Field label="One-time rename"
+            description="Close any running game. Copy the download URL first. Uninstall Claw Metrics in Decky Settings → Plugins, then install BetterOverlay from the URL in Developer settings. Keep ~/.config/ClawMetrics and your launch options unchanged." /></PanelSectionRow>}
+          <PanelSectionRow><Field label="Manual install via Decky Settings → Developer"
+            description={updateFallback} /></PanelSectionRow>
+          <PanelSectionRow><ButtonItem layout="below" onClick={()=>{void copyUpdateUrl();}}>
+            <FaCopy style={{marginRight:8}}/> Copy download URL
+          </ButtonItem></PanelSectionRow>
+          {updateCopyStatus && <PanelSectionRow><Field label="Clipboard" description={updateCopyStatus}/></PanelSectionRow>}
+        </>}
 
           </ControlGroup>
           <ControlGroup title="Generated Frames" summary="Automatic FG source detection · optional telemetry"

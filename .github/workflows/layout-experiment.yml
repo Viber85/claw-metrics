@@ -1,7 +1,7 @@
-name: Build BetterOverlay v0.4.34 ZIP
+name: Build BetterOverlay v0.4.35 ZIP
 on:
   push:
-    branches: [test/preflight-0434, test/editor-046]
+    branches: [test/preflight-0435, test/editor-046]
   workflow_dispatch:
 
 permissions:
@@ -10,12 +10,12 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.34-${{ github.ref }}
+  group: claw-metrics-v0.4.35-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   layout-experiment:
-    if: github.ref == 'refs/heads/test/preflight-0434'
+    if: github.ref == 'refs/heads/test/preflight-0435'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +95,7 @@ jobs:
         run: |
           node tests/style_presets.test.mjs
           node tests/qam_saved_previews.test.cjs "$(command -v google-chrome)"
+          node tests/decky_rename_ui.test.cjs "$(command -v google-chrome)"
           node tests/slider_field.test.mjs
           node tests/settings_save.test.mjs
           node tests/restart_confirmation.test.cjs
@@ -122,6 +123,8 @@ jobs:
           node tests/align.test.mjs
           node tests/align_editor.test.cjs "$(command -v google-chrome)"
           CLAW_ALIGN_VIEWPORT=800,500 node tests/align_editor.test.cjs "$(command -v google-chrome)"
+          node tests/editor_geometry35.test.cjs "$(command -v google-chrome)"
+          CLAW_GEOMETRY_VIEWPORT=800,500 node tests/editor_geometry35.test.cjs "$(command -v google-chrome)"
           node tests/selection.test.mjs
           node tests/selection-group.test.mjs "$(command -v google-chrome)"
           node tests/multi-transform.test.mjs
@@ -142,6 +145,7 @@ jobs:
           node tests/color_picker.test.mjs
           node tests/color_picker_editor.test.cjs "$(command -v google-chrome)"
           node tests/graph_controls_editor.test.cjs "$(command -v google-chrome)"
+          CLAW_GRAPH_VIEWPORT=800,500 node tests/graph_controls_editor.test.cjs "$(command -v google-chrome)"
           CLAW_SELECTION_VIEWPORT=800,500 node tests/selection_editor.test.cjs "$(command -v google-chrome)"
           node tests/resize.test.mjs
           node tests/resize_editor.test.cjs "$(command -v google-chrome)"
@@ -166,7 +170,9 @@ jobs:
       - name: Type-check QAM
         run: npm run typecheck
       - name: Build QAM
-        run: npm run build
+        run: |
+          npm run build
+          node tests/decky_bundle_identity.test.mjs dist/index.js BetterOverlay
       - name: Check original ImGui geometry
         run: python3 tools/check_native_layout.py
       - name: Compare real browser preview and production ImGui padding geometry
@@ -223,15 +229,18 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, subprocess
-          base = '758b5c085a27f9e0a40146374cc6cbe4d77de3d9'
+          base = '44e5abccb56374fcab07560b1efaafc71746a77f'
           recipe = '.github/workflows/layout-experiment.yml'
           def section(text):
               return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0].replace(" && steps.native-key.outputs.reuse != 'true'",'')
           try:
               # experiments/framegen contains separately built Windows DLLs and
               # their install helper, not any source consumed by MangoHud.
-              # Every MangoHud patch, build tool and recipe still must match.
-              source_same = subprocess.run(['git','diff','--quiet',base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps',':(exclude)experiments/framegen/**']).returncode == 0
+              # experiments/modular/schema.py is only loaded by the fixture and
+              # transport tests run below; it does not compile into MangoHud.
+              # The Decky migration contract is solely a package installer test.
+              # Every native source, patch, build tool and recipe still must match.
+              source_same = subprocess.run(['git','diff','--quiet',base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps',':(exclude)experiments/framegen/**',':(exclude)experiments/modular/schema.py',':(exclude)tools/check_decky_rename_contract.py']).returncode == 0
               recipe_same = section(subprocess.check_output(['git','show',base+':'+recipe],text=True)) == section(pathlib.Path(recipe).read_text())
               reuse = source_same and recipe_same
           except (subprocess.CalledProcessError,IndexError):
@@ -249,11 +258,11 @@ jobs:
             native64
             native32
           key: ${{ steps.native-key.outputs.key }}
-      - name: Reuse exact native libraries from successful v0.4.33
+      - name: Reuse exact native libraries from successful v0.4.34
         if: steps.native-key.outputs.reuse == 'true'
         run: |
-          curl -fsSL --retry 3 'https://github.com/Viber85/claw-metrics/releases/download/v0.4.33/ClawMetrics-v0.4.33.zip' -o previous-native.zip
-          echo '62ea5e1a2007d59c73bf9b2ef4c42288847b1243357946a8e26a9f04a31d3a8c  previous-native.zip' | sha256sum -c
+          curl -fsSL --retry 3 'https://github.com/Viber85/claw-metrics/releases/download/v0.4.34/BetterOverlay-v0.4.34.zip' -o previous-native.zip
+          echo 'cc75e80df49a156eb5762acdd8d4ce2a9c3a6395e1ce6f8084c19f906bad789a  previous-native.zip' | sha256sum -c
           python3 - <<'PY_NATIVE'
           from pathlib import Path
           import hashlib, json, zipfile
@@ -265,7 +274,7 @@ jobs:
           }
           with zipfile.ZipFile('previous-native.zip') as z:
               assert z.testzip() is None
-              assert json.loads(z.read('ClawMetrics/package.json'))['version'] == '0.4.33'
+              assert json.loads(z.read('ClawMetrics/package.json'))['version'] == '0.4.34'
               for p, digest in expected.items():
                   data = z.read('ClawMetrics/'+p)
                   assert data[:5] == bytes([127,69,76,70,1 if p.startswith('native32') else 2])
@@ -457,10 +466,17 @@ jobs:
       - name: Build and verify optional XeSS FG observers
         run: |
           for version in 211 302; do
-            x86_64-w64-mingw32-g++-posix -std=c++17 -O2 -Wall -shared -static-libgcc -static-libstdc++ \
+            x86_64-w64-mingw32-g++-posix -std=c++17 -O2 -Wall -shared -static -static-libgcc -static-libstdc++ \
               -o "framegen/libxess_fg_${version}.dll" experiments/framegen/xess_proxy.cpp \
               "experiments/framegen/xess_${version}.S" "experiments/framegen/xess_${version}.def"
             x86_64-w64-mingw32-objdump -p "framegen/libxess_fg_${version}.dll" > "framegen/xess-${version}-exports.txt"
+            # Proton does not ship the MinGW libwinpthread runtime. No external
+            # MinGW DLL may be required by our forwarding adapter.
+            imports=$(awk '/DLL Name:/ {print tolower($3)}' "framegen/xess-${version}-exports.txt")
+            test -n "$imports"
+            if printf '%s\n' "$imports" | grep -Ev '^(kernel32|msvcrt)\.dll$'; then
+              echo "Unexpected DLL dependency in XeSS observer $version" >&2; exit 1
+            fi
             grep -q xefgSwapChainSetPresentId "framegen/xess-${version}-exports.txt"
             grep -q xefgSwapChainGetLastPresentStatus "framegen/xess-${version}-exports.txt"
             rm "framegen/xess-${version}-exports.txt"
@@ -482,6 +498,14 @@ jobs:
           PY_XESS
           g++ -std=c++17 -I . -Wall -Wextra -pedantic tests/native_xess_observer.cpp -o xess-observer-test
           ./xess-observer-test
+          # Windows consumer/forwarding fixture compiles against the same ABI.
+          # GPU/Proton execution remains a device validation, not a CI claim.
+          mkdir -p xess-pe-fixture
+          x86_64-w64-mingw32-g++-posix -std=c++17 -O2 -Wall -shared -static -DBUILD_ORIGINAL \
+            tests/xess_proxy_wine_fixture.cpp tests/xess_proxy_wine_fixture.def \
+            -o xess-pe-fixture/libxess_fg.claw-original.dll
+          x86_64-w64-mingw32-g++-posix -std=c++17 -O2 -Wall -static \
+            tests/xess_proxy_wine_fixture.cpp -o xess-pe-fixture/consumer.exe
       - name: Exercise OpenGL shim and modified renderer through GLX
         run: xvfb-run -a python3 tools/test_opengl_injection.py
       - name: Exercise new metrics and live style changes through Vulkan
@@ -527,10 +551,24 @@ jobs:
           cp node_modules/react/LICENSE artifact/ClawMetrics/licenses/react.txt
           cp node_modules/react-dom/LICENSE artifact/ClawMetrics/licenses/react-dom.txt
           cp experiments/framegen/manage_bridge.py artifact/ClawMetrics/framegen/
+          # Decky Rollup embeds the manifest name into its RPC identity.
+          # Rebuild the legacy frontend against the legacy manifest, never merely
+          # rewrite plugin.json while leaving the new name baked into dist/index.js.
+          cp plugin.json canonical-plugin.json
+          cp dist/index.js canonical-index.js
+          trap 'cp canonical-plugin.json plugin.json; cp canonical-index.js dist/index.js' EXIT
+          python3 -c 'import json,pathlib;p=pathlib.Path("plugin.json");d=json.loads(p.read_text());d["name"]="Claw Metrics";p.write_text(json.dumps(d,indent=2)+"\n")'
+          npm run build
+          node tests/decky_bundle_identity.test.mjs dist/index.js "Claw Metrics"
+          cp dist/index.js legacy-index.js
+          cp plugin.json legacy-plugin.json
+          cp canonical-plugin.json plugin.json
+          cp canonical-index.js dist/index.js
+          trap - EXIT
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('ClawMetrics-v0.4.34.zip')
+          archive=pathlib.Path('BetterOverlay-v0.4.35.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -560,8 +598,8 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.34', package['version']
-              assert json.loads(z.read('ClawMetrics/plugin.json'))['name'] == 'Claw Metrics', 'Breaking Decky update identity'
+              assert package['version'] == '0.4.35', package['version']
+              assert json.loads(z.read('ClawMetrics/plugin.json'))['name'] == 'BetterOverlay', 'Decky manifest not renamed'
               assert b'BetterOverlay' in z.read('ClawMetrics/dist/index.js'), 'New user-visible branding missing'
               for brand_file in ('BetterOverlay-03C.svg','BetterOverlay-03C-Logo.svg'):
                   path='assets/brand/'+brand_file
@@ -575,89 +613,60 @@ jobs:
                   encoded=re.search(r"data:image/webp;base64,([A-Za-z0-9+/=]+)",source).group(1).encode()
                   raw=base64.b64decode(encoded,validate=True)
                   assert raw[:4]==b'RIFF' and raw[8:12]==b'WEBP' and encoded in bundle, scene_name
-          assert archive.stat().st_size < 30 * 1024 * 1024, 'ZIP exceeds legacy updater discovery limit'
-          # Run the actual v0.4.13 discovery logic against the built file metadata,
-          # not merely a synthetic hardcoded success.
+          assert archive.stat().st_size < 64 * 1024 * 1024, 'ZIP exceeds updater discovery limit'
+          # Preserve legacy updater safety with a separate legacy identity ZIP.
+          # Both archives carry the same source; manifest identity and its compiled binding differ.
+          legacy=pathlib.Path('ClawMetrics-v0.4.35.zip')
+          with zipfile.ZipFile(archive) as source,zipfile.ZipFile(legacy,'w',zipfile.ZIP_DEFLATED) as out:
+              for info in source.infolist():
+                  raw=source.read(info.filename)
+                  if info.filename=='ClawMetrics/plugin.json':
+                      raw=pathlib.Path('legacy-plugin.json').read_bytes()
+                  elif info.filename=='ClawMetrics/dist/index.js':
+                      raw=pathlib.Path('legacy-index.js').read_bytes()
+                  out.writestr(info,raw)
+          with zipfile.ZipFile(archive) as a,zipfile.ZipFile(legacy) as b:
+              assert b.testzip() is None
+              assert a.namelist()==b.namelist()
+              assert json.loads(a.read('ClawMetrics/plugin.json'))['name']=='BetterOverlay'
+              different=[p for p in a.namelist() if a.read(p)!=b.read(p)]
+              assert set(different)=={'ClawMetrics/plugin.json','ClawMetrics/dist/index.js'}, different
+              expected=json.loads(a.read('ClawMetrics/plugin.json'));expected['name']='Claw Metrics'
+              assert json.loads(b.read('ClawMetrics/plugin.json'))==expected
+          assert legacy.stat().st_size < 30*1024*1024, 'ZIP exceeds v0.4.13 discovery limit'
           import subprocess, hashlib
-          legacy_updates={}
-          exec(subprocess.check_output(['git','show','f446527daeb3897480205917b13e479a48fb29c7:updates.py'],text=True),legacy_updates)
-          tag='v0.4.34'
-          digest=hashlib.sha256(archive.read_bytes()).hexdigest()
-          metadata={'tag_name':tag,'draft':False,'assets':[{'name':archive.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{archive.name}','digest':'sha256:'+digest,'size':archive.stat().st_size}]}
-          assert legacy_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          previous_updates={}
-          exec(subprocess.check_output(['git','show','0586562f4fb8697364e41d6b904976dcde44e4fc:updates.py'],text=True),previous_updates)
-          assert previous_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          current_updates={}
-          exec(subprocess.check_output(['git','show','c29d4398014e940399b730230157a55966febb7e:updates.py'],text=True),current_updates)
-          assert current_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_updates={}
-          exec(subprocess.check_output(['git','show','57a34eb1432d579a1fe2f7d84c6ac6ef69d5b7b7:updates.py'],text=True),latest_updates)
-          assert latest_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          last_updates={}
-          exec(subprocess.check_output(['git','show','69e2a81b2f09a1eef3ce09848e2e6e17f85c7183:updates.py'],text=True),last_updates)
-          assert last_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_018_updates={}
-          exec(subprocess.check_output(['git','show','486a15fa0241922ca1710ec56a551ae0c3dda631:updates.py'],text=True),latest_018_updates)
-          assert latest_018_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_019_updates={}
-          exec(subprocess.check_output(['git','show','f8953b23434a415a03c31fd353fc30b6e68edef5:updates.py'],text=True),latest_019_updates)
-          assert latest_019_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_020_updates={}
-          exec(subprocess.check_output(['git','show','cc4069b7103e863641dfcae6ef458f0c55fb157a:updates.py'],text=True),latest_020_updates)
-          assert latest_020_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_021_updates={}
-          exec(subprocess.check_output(['git','show','06186f5564d3700e345668a5aca1edbd80f16ab0:updates.py'],text=True),latest_021_updates)
-          assert latest_021_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_022_updates={}
-          exec(subprocess.check_output(['git','show','1091144817cba619ed16e05505db340d45958dbe:updates.py'],text=True),latest_022_updates)
-          assert latest_022_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_023_updates={}
-          exec(subprocess.check_output(['git','show','8ed852b26af4ef7aac1ca67440c15b6528a42536:updates.py'],text=True),latest_023_updates)
-          assert latest_023_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_024_updates={}
-          exec(subprocess.check_output(['git','show','725b88fbc378eb1ef294f1e5ca7665a4e62e3b8a:updates.py'],text=True),latest_024_updates)
-          assert latest_024_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_025_updates={}
-          exec(subprocess.check_output(['git','show','b51f1560f200f7cd8fdd0b0b5e12db126503e4da:updates.py'],text=True),latest_025_updates)
-          assert latest_025_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_026_updates={}
-          exec(subprocess.check_output(['git','show','c60c7b392a21d314eda2ebdcd44fd209cd20ed61:updates.py'],text=True),latest_026_updates)
-          assert latest_026_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_027_updates={}
-          exec(subprocess.check_output(['git','show','b63a90f1ea892c6e42ad65f2eb8ec175c8f49c77:updates.py'],text=True),latest_027_updates)
-          assert latest_027_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_028_updates={}
-          exec(subprocess.check_output(['git','show','8ea96c489da13007c4178674bcfdc4bf46fdc778:updates.py'],text=True),latest_028_updates)
-          assert latest_028_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_029_updates={}
-          exec(subprocess.check_output(['git','show','d2aca6d1af52b5d00b4f96a634a69073092f4878:updates.py'],text=True),latest_029_updates)
-          assert latest_029_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_030_updates={}
-          exec(subprocess.check_output(['git','show','e699d65806fa585e9905f456a3b71e21d09e2eef:updates.py'],text=True),latest_030_updates)
-          assert latest_030_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_031_updates={}
-          exec(subprocess.check_output(['git','show','c2ea37381045a0870e78fd58a252836b662daf2d:updates.py'],text=True),latest_031_updates)
-          assert latest_031_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_032_updates={}
-          exec(subprocess.check_output(['git','show','3105206d6f8bd14a13943a60d8864518a6caa753:updates.py'],text=True),latest_032_updates)
-          assert latest_032_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          latest_033_updates={}
-          exec(subprocess.check_output(['git','show','758b5c085a27f9e0a40146374cc6cbe4d77de3d9:updates.py'],text=True),latest_033_updates)
-          assert latest_033_updates['latest_compatible_release']([metadata])['version']=='0.4.34'
-          print(archive,archive.stat().st_size,'legacy updater accepts actual ZIP size and SHA-256')
+          import updates
+          tag='v0.4.35'
+          def asset(p,tag):
+              return {'name':p.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{p.name}','digest':'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
+          metadata={'tag_name':tag,'draft':False,'assets':[asset(archive,tag),asset(legacy,tag)]}
+          current=updates.latest_compatible_release([metadata],install_name='BetterOverlay')
+          assert current['version']=='0.4.35' and current['asset_url'].endswith(archive.name)
+          legacy_current=updates.latest_compatible_release([metadata],install_name='Claw Metrics')
+          assert legacy_current['version']=='0.4.35' and legacy_current['asset_url'].endswith(legacy.name)
+          for commit in ('f446527daeb3897480205917b13e479a48fb29c7','758b5c085a27f9e0a40146374cc6cbe4d77de3d9','44e5abccb56374fcab07560b1efaafc71746a77f'):
+              legacy_updates={}
+              exec(subprocess.check_output(['git','show',commit+':updates.py'],text=True),legacy_updates)
+              assert legacy_updates['latest_compatible_release']([metadata])['asset_url'].endswith(legacy.name),commit
+              assert legacy_updates['latest_compatible_release']([dict(metadata,assets=[asset(archive,tag)])]) is None,commit
+          print(archive,archive.stat().st_size,legacy,legacy.stat().st_size,'separate tested install identities; exact asset URLs and SHA-256 accepted')
           PY
+      - name: Exercise both ZIPs through the pinned Decky installer contract
+        run: |
+          curl -fsSL --retry 3 'https://raw.githubusercontent.com/SteamDeckHomebrew/decky-loader/545d74165458e75274fc199b61c894d53d6ca62f/backend/decky_loader/browser.py' -o decky-installer-pinned.py
+          python3 tools/check_decky_rename_contract.py decky-installer-pinned.py ClawMetrics-v0.4.35.zip BetterOverlay-v0.4.35.zip
       - name: Record tested candidate identity and digest
         run: |
-          sha256sum ClawMetrics-v0.4.34.zip > ClawMetrics-v0.4.34.sha256
+          sha256sum BetterOverlay-v0.4.35.zip ClawMetrics-v0.4.35.zip > BetterOverlay-v0.4.35.sha256
           printf '%s\n' "$GITHUB_SHA" > candidate-sha.txt
           printf '%s\n' "$GITHUB_RUN_ID" > candidate-run.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ClawMetrics-v0.4.34
+          name: BetterOverlay-v0.4.35
           path: |
-            ClawMetrics-v0.4.34.zip
-            ClawMetrics-v0.4.34.sha256
+            BetterOverlay-v0.4.35.zip
+            ClawMetrics-v0.4.35.zip
+            BetterOverlay-v0.4.35.sha256
             candidate-sha.txt
             candidate-run.txt
           if-no-files-found: error
@@ -672,34 +681,40 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          candidate=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/layout-experiment.yml/runs" -f branch=test/preflight-0434 -f head_sha="$GITHUB_SHA" -f status=success -f event=push | jq -r --arg sha "$GITHUB_SHA" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success" and .head_branch == "test/preflight-0434" and .event == "push")) | first | .id // empty')
+          candidate=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/layout-experiment.yml/runs" -f branch=test/preflight-0435 -f head_sha="$GITHUB_SHA" -f status=success -f event=push | jq -r --arg sha "$GITHUB_SHA" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success" and .head_branch == "test/preflight-0435" and .event == "push")) | first | .id // empty')
           test -n "$candidate"
-          gh run download "$candidate" --repo "$GITHUB_REPOSITORY" --name ClawMetrics-v0.4.34
+          gh run download "$candidate" --repo "$GITHUB_REPOSITORY" --name BetterOverlay-v0.4.35
           test "$(cat candidate-sha.txt)" = "$GITHUB_SHA"
           test "$(cat candidate-run.txt)" = "$candidate"
-          sha256sum -c ClawMetrics-v0.4.34.sha256
+          sha256sum -c BetterOverlay-v0.4.35.sha256
           python3 - <<'PY'
           import json, pathlib, zipfile
-          archive=pathlib.Path('ClawMetrics-v0.4.34.zip')
-          assert 0 < archive.stat().st_size < 30*1024*1024
+          archive=pathlib.Path('BetterOverlay-v0.4.35.zip')
+          assert 0 < archive.stat().st_size < 64*1024*1024
           with zipfile.ZipFile(archive) as z:
               assert z.testzip() is None
-              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.34'
+              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.35'
+              assert json.loads(z.read('ClawMetrics/plugin.json'))['name']=='BetterOverlay'
+          with zipfile.ZipFile('ClawMetrics-v0.4.35.zip') as z:
+              assert z.testzip() is None
+              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.35'
+              assert json.loads(z.read('ClawMetrics/plugin.json'))['name']=='Claw Metrics'
           PY
-      - name: Publish the prerelease and legacy updater entry
+      - name: Publish the exact tested BetterOverlay package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          BetterOverlay (formerly Claw Metrics): the selected 03C vector wordmark and standalone mark, a tabbed Overlay / My overlays / Setup quick-access layout, and experimental XeSS FG detection, optional reversible SDK observer (verified Intel SDK 2.1.0/2.1.1/3.0.2 DLLs only), generated FPS history and explicit nominal estimates. SDK queue counts are not measured display frametimes; physical Proton testing is still required. All previous saved overlays, templates, launch options and update compatibility are retained. Branded and legacy ZIPs are byte-identical; the Decky install identifier and legacy user configuration path remain unchanged for an in-place upgrade. The ZIP is promoted only from a fully successful test run for the same commit.
+          BetterOverlay v0.4.35: the Decky plugin list now shows BetterOverlay. Three-digit editor FPS preview; shared dimensions for graph/indicator/icon; single-element alignment and multi-element distribution; position-preserving group moves; graph gradients; and improved experimental XeSS FG observer diagnostics. Existing overlays, templates, settings, launcher and frame generation registries remain under ~/.config/ClawMetrics/.
+
+          ONE-TIME MIGRATION from v0.4.34 and earlier: close the game; back up ~/.config/ClawMetrics/ for safety, uninstall Claw Metrics in Decky, then install this BetterOverlay ZIP using Decky Developer → Install Plugin from URL. Do not install both identities side by side. Future updates from BetterOverlay use the new identity. The legacy ClawMetrics ZIP is a compatibility build for old updaters; it preserves the legacy Decky listing and guides the user through the one-time migration to the branded ZIP. The packages contain the same code and assets, separately built with the corresponding Decky manifest/RPC identity. XeSS real-world AMD/Proton telemetry must still be confirmed on-device; SDK queue counts are not measured display times.
           EOF
-          cp ClawMetrics-v0.4.34.zip BetterOverlay-v0.4.34.zip
-          gh release create v0.4.34 ClawMetrics-v0.4.34.zip BetterOverlay-v0.4.34.zip \
+          gh release create v0.4.35 BetterOverlay-v0.4.35.zip ClawMetrics-v0.4.35.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "BetterOverlay v0.4.34 – New identity and XeSS" \
+            --title "BetterOverlay v0.4.35 – Editor and XeSS improvements" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.34.zip ClawMetrics-v0.2.4-test.164.zip
-          gh release create v0.2.4-test.164 ClawMetrics-v0.2.4-test.164.zip \
+          cp ClawMetrics-v0.4.35.zip ClawMetrics-v0.2.4-test.165.zip
+          gh release create v0.2.4-test.165 ClawMetrics-v0.2.4-test.165.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "BetterOverlay v0.4.34 – Update from older test builds" \
+            --title "BetterOverlay v0.4.35 – Legacy install identity only" \
             --notes-file release-notes.txt

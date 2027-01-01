@@ -244,6 +244,7 @@ assert.equal(fitted['font-graph'],206,'font completion after unmount cannot upda
 console.log('PASS font loading: guarded auto-graph width refresh and no update after unmount.');
 
 const sample = module.exports.initialData;
+assert.equal(sample.fps,120,'Editor and saved previews use three-digit simulated FPS');
 const fgLayout = model.exports.preset('horizontal',{fps:true,frametime:true,metrics:{fps_game:true,fps_generated:true,fps_output:true,framegen_graph:true}});
 const fgNodes = walk(ModularHud({layout:fgLayout,settings,data:sample,selected:'none',onSelect:()=>{}}));
 assert(fgNodes.some(n=>n.type===module.exports.Graph&&n.props.kind==='framegen'));
