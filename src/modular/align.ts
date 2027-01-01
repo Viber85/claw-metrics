@@ -10,6 +10,21 @@ export type Arrange = {align:Alignment}|{axis:'x'|'y';between:true}|{axis:'x'|'y
 export function selectableGroup(l:Layout,n:Node):boolean {
  return n.kind==='group'&&selectableElement(l,n);
 }
+/** The selection box may not contain children with negative free coordinates.
+ * Distribution uses the full rendered extent of a selected group, including
+ * such visible descendants, without changing its authored origin. */
+export function distributionBoxes(l:Layout,ids:readonly string[],boxes:Record<string,Box>):Record<string,Box>{
+ const out={...boxes};
+ for(const id of ids){
+  const n=find(l.root,id),box=boxes[id];if(n?.kind!=='group'||!box)continue;
+  const visible=(item:Node):Box[]=>item.visible?[...(boxes[item.id]?[boxes[item.id]]:[]),...item.children.flatMap(visible)]:[];
+  const measured=visible(n);
+  const x=Math.min(...measured.map(b=>b.x)),y=Math.min(...measured.map(b=>b.y));
+  const right=Math.max(...measured.map(b=>b.x+b.width)),bottom=Math.max(...measured.map(b=>b.y+b.height));
+  if([x,y,right,bottom].every(Number.isFinite))out[id]={x,y,width:right-x,height:bottom-y};
+ }
+ return out;
+}
 export function arrangeGroups(l:Layout,ids:readonly string[],boxes:Record<string,Box>,operation:Arrange):{layout:Layout;error?:string}{
  const fail=(error:string)=>({layout:l,error});
  const selected=[...new Set(ids)].map(id=>find(l.root,id));
@@ -23,7 +38,8 @@ export function arrangeGroups(l:Layout,ids:readonly string[],boxes:Record<string
  const nodes=selected as Node[],owner=parent(l.root,nodes[0].id);
  if(!owner||nodes.some(n=>parent(l.root,n.id)?.id!==owner.id))return fail('Select elements within the same parent.');
  if(nodes.some(n=>!boxes[n.id]||!Number.isFinite(boxes[n.id].width)||!Number.isFinite(boxes[n.id].height)))return fail('Wait for the preview to finish measuring.');
- const dimensions=nodes.map(n=>({id:n.id,x:n.freeX??0,y:n.freeY??0,width:boxes[n.id].width,height:boxes[n.id].height}));
+ const measured=between?distributionBoxes(l,ids,boxes):boxes;
+ const dimensions=nodes.map(n=>({id:n.id,x:n.freeX??0,y:n.freeY??0,width:measured[n.id].width,height:measured[n.id].height}));
  const axis='align' in operation?(['left','center-x','right'].includes(operation.align)?'x':'y'):operation.axis;
  const size=axis==='x'?'width':'height';
  const positions=new Map<string,number>();
@@ -38,15 +54,26 @@ export function arrangeGroups(l:Layout,ids:readonly string[],boxes:Record<string
   const order=[...dimensions].sort((a,b)=>a[axis]-b[axis]||owner.children.findIndex(n=>n.id===a.id)-owner.children.findIndex(n=>n.id===b.id));
   if(between){
    if(order.length<3)return fail('Select at least three elements to distribute between endpoints.');
-   const first=order[0],last=order[order.length-1],interior=order.slice(1,-1);
-   const occupied=order.slice(0,-1).reduce((sum,b)=>sum+b[size],0);
-   const available=last[axis]-first[axis]-occupied;
+   // Use actual painted near/far edges rather than the last item's
+   // leading coordinate. A tall object may extend below (or to the right
+   // of) a later short one; that tall object is the true fixed endpoint.
+   const edge=(b:typeof order[number])=>measured[b.id][axis];
+   if(order.some(b=>!Number.isFinite(edge(b))||b[size]<0))return fail('Wait for the preview to finish measuring.');
+   const spatial=order.slice().sort((a,b)=>edge(a)-edge(b));
+   const first=spatial[0],last=spatial.reduce((far,b)=>edge(b)+b[size]>=edge(far)+far[size]?b:far,first);
+   if(first.id===last.id)return fail('Choose two distinct outer elements; one element spans the entire selection.');
+   const interior=spatial.filter(b=>b.id!==first.id&&b.id!==last.id);
+   const occupied=first[size]+interior.reduce((sum,b)=>sum+b[size],0);
+   const available=edge(last)-edge(first)-occupied;
    if(available<-.01)return fail('Not enough space between the outer elements.');
-   const gap=Math.max(0,available)/(order.length-1);
+   const gap=Math.max(0,available)/(spatial.length-1);
    positions.set(first.id,first[axis]);positions.set(last.id,last[axis]);
-   let cursor=first[axis]+first[size]+gap;
+   let cursor=edge(first)+first[size]+gap;
    for(const b of interior){
-    const value=Math.round(cursor);
+    // DOM rectangles include parent offsets, negative children and
+    // renderer adjustments. Translate from the measured edge back to the
+    // authored coordinate; do not write viewport coordinates into the model.
+    const value=Math.round(b[axis]+cursor-edge(b));
     if(value!==b[axis]&&find(l.root,b.id)!.positionLocked)return fail('Unlock the element between the endpoints.');
     positions.set(b.id,value);cursor+=b[size]+gap;
    }

@@ -84,7 +84,7 @@ const outerD=metric('fps.value',{freeX:180,freeY:160});
 const excluded=metric('battery.value',{freeX:20,freeY:100});
 const spanLayout={...l,root:group('Overlay',[outerD,innerB,excluded,outerA,innerC],{free:true})};
 const spanIds=[innerC.id,outerD.id,outerA.id,innerB.id];
-const spanBoxes={[outerA.id]:{width:20,height:30},[innerB.id]:{width:50,height:12},[innerC.id]:{width:30,height:38},[outerD.id]:{width:30,height:10}};
+const spanBoxes={[outerA.id]:{x:100,y:70,width:20,height:30},[innerB.id]:{x:210,y:130,width:50,height:12},[innerC.id]:{x:270,y:170,width:30,height:38},[outerD.id]:{x:380,y:260,width:30,height:10}};
 for(const [axis,expected] of [['x',[-20,90]],['y',[37,85]]]){
  const result=arrangeGroups(spanLayout,spanIds,spanBoxes,{axis,between:true});
  assert.equal(result.error,undefined);
@@ -96,10 +96,37 @@ for(const [axis,expected] of [['x',[-20,90]],['y',[37,85]]]){
  assert.deepEqual(result.layout.root.children.map(n=>n.id),spanLayout.root.children.map(n=>n.id));
 }
 assert.equal(arrangeGroups(spanLayout,[outerA.id,outerD.id],spanBoxes,{axis:'x',between:true}).layout,spanLayout);
-assert.equal(arrangeGroups(spanLayout,spanIds,{...spanBoxes,[innerB.id]:{width:1000,height:12}},{axis:'x',between:true}).layout,spanLayout);
+assert.equal(arrangeGroups(spanLayout,spanIds,{...spanBoxes,[innerB.id]:{...spanBoxes[innerB.id],width:190},[innerC.id]:{...spanBoxes[innerC.id],width:120}},{axis:'x',between:true}).layout,spanLayout);
 const lockedSpan=structuredClone(spanLayout);
 byId(lockedSpan,outerA.id).positionLocked=true;byId(lockedSpan,outerD.id).positionLocked=true;
 assert.equal(arrangeGroups(lockedSpan,spanIds,spanBoxes,{axis:'x',between:true}).error,undefined);
 byId(lockedSpan,innerB.id).positionLocked=true;
 assert.equal(arrangeGroups(lockedSpan,spanIds,spanBoxes,{axis:'x',between:true}).layout,lockedSpan);
 console.log('PASS equal spacing between fixed endpoints, unequal sizes, spatial order, negative coordinates, both axes, insufficient space, locks and untouched objects');
+
+
+// Lower outer edge is not necessarily the object with the lowest TOP.
+// Reproduce a taller graph/shape that extends below the last short metric.
+const top=metric('custom.shape',{freeX:10,freeY:0}),tall=metric('graph',{freeX:30,freeY:100}),short=metric('custom.text',{freeX:20,freeY:140});
+const overlap={...l,root:group('Overlay',[short,tall,top],{free:true})};
+const overlapBoxes={[top.id]:{x:20,y:10,width:20,height:30},[tall.id]:{x:40,y:110,width:50,height:180},[short.id]:{x:30,y:150,width:20,height:20}};
+const vertical=arrangeGroups(overlap,[short.id,tall.id,top.id],overlapBoxes,{axis:'y',between:true});
+assert.equal(vertical.error,undefined,'Actual bottom edge must fix the tall object, not the last top');
+assert.deepEqual(byId(vertical.layout,top.id),top);
+assert.deepEqual(byId(vertical.layout,tall.id),tall);
+assert.equal(byId(vertical.layout,short.id).freeY,55); // 25px clear gap on each side.
+assert.equal(byId(vertical.layout,short.id).freeX,20);
+console.log('PASS actual bottom-edge anchor with vertically overlapping unequal heights');
+
+// Negative children extend past the group's own CSS box. The model's
+// original Y remains the group's origin; move by the measured edge delta.
+const protruding=metric('custom.shape',{freeY:-15,width:20,height:30}),nested=group('Negative child',[protruding],{free:true,freeY:70});
+const groupCase={...l,root:group('Overlay',[top,nested,tall],{free:true})};
+const groupRects={[top.id]:{x:20,y:10,width:20,height:30},[nested.id]:{x:20,y:80,width:30,height:25},[protruding.id]:{x:20,y:65,width:20,height:30},[tall.id]:{x:40,y:110,width:50,height:180}};
+const nestedResult=arrangeGroups(groupCase,[top.id,nested.id,tall.id],groupRects,{axis:'y',between:true});
+assert.equal(nestedResult.error,undefined);
+assert.equal(byId(nestedResult.layout,nested.id).freeY,60); // measured group top goes from 65 to 55.
+assert.deepEqual(byId(nestedResult.layout,nested.id).children,nested.children);
+assert.deepEqual(byId(nestedResult.layout,top.id),top);
+assert.deepEqual(byId(nestedResult.layout,tall.id),tall);
+console.log('PASS negative descendant extent and authored offset preservation');

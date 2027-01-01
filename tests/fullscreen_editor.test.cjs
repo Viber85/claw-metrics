@@ -346,6 +346,8 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     await click('Backward');
     await click('Reorder CPU');
     await click('CPU');
+    assert.equal(q('.cm-tab[aria-pressed=true]').textContent,'Elements');
+    await click('Edit');
     assert.ok(!q('.cm-fields')?.textContent.includes('Move to group'),'Move to group must not be in Size & position');
     assert.equal(q('.cm-tab[aria-pressed=true]').textContent,'Edit');
     await click('Style');
@@ -430,7 +432,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     // Repeated percentage changes must not leave the group's small gaps
     // and padding at their original size while text grows.
     const cpu0=window.applied.doc.root.children.find(n=>n.name==='CPU');
-    await click('Elements');await click('CPU');await click('Size & position');
+    await click('Elements');await click('CPU');await click('Edit');await click('Size & position');
     const scaleButton='Element scale (%) increase';
     for(let i=0;i<5;i++)await click(scaleButton);
     await click('Apply layout');

@@ -28,7 +28,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    const pick=async name=>{const el=checkbox(name);check(el&&!el.disabled,'Missing group '+name);el.click();await settle();};
    const bg=id=>getComputedStyle(node(id).querySelector(':scope > [data-group-background]')||node(id)).backgroundColor;
    const initial=[bg(a),bg(b),bg(c),bg(locked)];const pos=[bounds(b),bounds(c),bounds(locked)];
-   await click('CPU');await click('Style');
+   await click('CPU');await click('Edit');await click('Style');
    const groupBox=bounds(a),childBox=bounds(child);
    const layer=()=>node(a).querySelector(':scope > [data-group-background]');
    const skew=()=>new DOMMatrix(getComputedStyle(layer()).transform).c;

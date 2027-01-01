@@ -7,8 +7,11 @@ import {Studio} from './src/modular/Studio';
 import {group,metric} from './src/modular/model';
 import {defaults} from './src/controller';
 const a=group('CPU',[metric('cpu.load',{freeX:10,positionLocked:true})],{free:true,freeX:20,freeY:90}),b=group('GPU',[metric('gpu.load')],{free:true,freeX:160,freeY:20}),c=group('RAM',[metric('ram.value')],{free:true,freeX:100,freeY:180}),locked=group('Battery',[metric('battery.value')],{free:true,freeX:300,freeY:260,positionLocked:true});
-window.ids={a:a.id,b:b.id,c:c.id,locked:locked.id,child:a.children[0].id};
-const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[a,b,c,locked],{free:true})};
+const top=group('Outer top',[metric('custom.shape',{width:20,height:30})],{free:true,freeX:450,freeY:400});
+const tall=group('Tall lower',[metric('custom.shape',{width:50,height:180})],{free:true,freeX:490,freeY:500});
+const short=group('Short overlap',[metric('custom.shape',{width:20,height:20})],{free:true,freeX:480,freeY:540});
+window.ids={a:a.id,b:b.id,c:c.id,locked:locked.id,child:a.children[0].id,top:top.id,tall:tall.id,short:short.id};
+const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[a,b,c,locked,top,tall,short],{free:true})};
 createRoot(document.getElementById('root')).render(<Builder initial={doc} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={doc=>window.applied=doc}/>);
 `},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const GamepadButton={DIR_LEFT:1,DIR_RIGHT:2,DIR_UP:3,DIR_DOWN:4};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
  const probe=async()=>{
@@ -25,7 +28,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
   try{
    for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
    await document.fonts.ready;await settle();
-   const {a,b,c,locked,child}=window.ids;
+   const {a,b,c,locked,child,top,tall,short}=window.ids;
    const checkbox=name=>q('[aria-label="Select group '+name+'"]');
    const control=name=>q('[aria-label="'+name+'"]');
    const button=text=>buttons().find(b=>b.textContent.trim()===text);
@@ -98,7 +101,22 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    await click('Done');check(button('Align')&&checkbox('CPU').getAttribute('aria-checked')==='true','Done lost selection');
    await pick('RAM');await pick('GPU');check(!button('Align'),'Align remains with one group');
    await click('Clear');check(!q('[data-multi-selected=true]')&&!button('Align'),'Clear failed');
-   document.body.dataset.result='PASS checkbox selection, contextual Align, measured endpoint spacing, fixed gaps, locked descendants and groups, keyed distribution, focus restoration, undo/redo, clear';
+   // The visually lowest object must be the fixed endpoint even when a
+   // shorter object's top is farther down. The real DOM initially overlaps.
+   check(bounds(tall).bottom>bounds(short).bottom&&bounds(tall).top<bounds(short).top,'Overlap fixture not realized');
+   await click('Apply layout');const outerBefore=structuredClone(window.applied);
+   await pick('Short overlap');await pick('Tall lower');await pick('Outer top');await click('Align');
+   await click('Distribute vertically');
+   check(!q('.cm-align-fields [role=alert]'),'Overlapping unequal height distribution rejected '+q('.cm-align-fields [role=alert]')?.textContent);
+   const upperGap=bounds(short).top-bounds(top).bottom,lowerGap=bounds(tall).top-bounds(short).bottom;
+   check(Math.abs(upperGap-lowerGap)<=1.05&&upperGap>=0,'Actual lower edge distribution unequal '+JSON.stringify([upperGap,lowerGap]));
+   await click('Apply layout');const outerAfter=window.applied;
+   for(const id of [top,tall,locked,a,b,c])check(JSON.stringify(get(outerBefore.root,id))===JSON.stringify(get(outerAfter.root,id)),'Fixed endpoint or unselected node moved '+id);
+   check(get(outerAfter.root,short).freeY!==get(outerBefore.root,short).freeY,'Overlapping interior node did not move');
+   check(get(outerAfter.root,short).freeX===get(outerBefore.root,short).freeX,'Overlapping interior X changed');
+   await click('Undo');await click('Apply layout');check(JSON.stringify(window.applied.root)===JSON.stringify(outerBefore.root),'Undo did not restore overlapping case');
+
+   document.body.dataset.result='PASS checkbox selection, contextual Align, measured endpoint spacing, fixed gaps, locked descendants and groups, keyed distribution, overlapping unequal-height outer edges, focus restoration, undo/redo, clear';
 
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };

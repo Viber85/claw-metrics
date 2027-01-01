@@ -58,7 +58,13 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    game(layer(performance),'button-down',10);await settle();check(order()===[front,performance,back].join(','),'Layer backward wrong');
    game(layer(performance),'cancel',2);await settle();check(order()===[performance,front,back].join(','),'Cancel changed order');
    await click('Apply layout');check(get(window.applied.root,performance).freeX===35,'Cancel changed position');
-   const groupName=layer(performance);groupName.click();await settle();check(q('.cm-section-head').textContent.includes('Performance'),'Group edit navigation failed');
+   const groupName=layer(performance);const expandedBefore=q('[aria-label="Collapse Performance"]')?.getAttribute('aria-expanded');
+   groupName.click();await settle();
+   check(q('.cm-tab[aria-pressed=true]').textContent==='Elements','Group name must stay in Layers');
+   check(row(performance).dataset.selected==='true','Group name did not select canvas group');
+   check(q('[aria-label="Collapse Performance"]')?.getAttribute('aria-expanded')===expandedBefore,'Group name changed expansion');
+   await click('Collapse Performance');check(row(performance).dataset.selected==='true'&&!layer(fps),'Arrow must collapse without changing selection');
+   await click('Edit');check(q('.cm-section-head').textContent.includes('Performance'),'Group edit navigation failed');
    document.body.dataset.result='PASS layer tree, tint, nested expansion, Decky D-pad position and layer reordering, repeat, cancellation';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };

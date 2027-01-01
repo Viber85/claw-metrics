@@ -1,3 +1,12 @@
+## v0.4.33 — Multi-selection and precise grouping
+
+- Select multiple metrics to add them to an existing group or create a new group while preserving their layout.
+- Select a group on the canvas by its Layers name; the arrow independently expands/collapses it.
+- Shared Move and Scale handles with optional Lock proportions, for a multi-object selection.
+- Between outer objects distribution uses measured outer edges, including negative child offsets, preserving the true outer anchors.
+
+Older updaters may show test.163.
+
 ## v0.4.32 — Live overlay switching stability
 
 Fix Vulkan font resource ownership when loading different saved overlays

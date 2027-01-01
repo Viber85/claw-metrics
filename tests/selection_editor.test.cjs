@@ -15,7 +15,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
   const settle=()=>new Promise(r=>setTimeout(r,70)),q=s=>document.querySelector(s),buttons=()=>[...document.querySelectorAll('button')];
   const click=async text=>{const el=buttons().find(b=>b.textContent.trim()===text);if(!el||el.disabled)throw Error('Missing button: '+text);el.click();await settle()};
   const check=(yes,msg)=>{if(!yes)throw Error(msg)};
-  const node=id=>q('[data-node-id="'+id+'"]'),bounds=id=>node(id).getBoundingClientRect();
+  const node=id=>q('[data-node-id="'+id+'"]'),bounds=id=>{const hud=q('.modular-hud'),box=node(id).getBoundingClientRect(),origin=hud.getBoundingClientRect(),zoom=new DOMMatrix(getComputedStyle(hud.parentElement).transform).a;return {x:(box.x-origin.x)/zoom,y:(box.y-origin.y)/zoom,width:box.width/zoom,height:box.height/zoom}};
   const setField=(label,value)=>{const input=[...document.querySelectorAll('label')].find(l=>l.textContent.trim()===label)?.querySelector('input');check(input,'Missing field '+label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(value));input.dispatchEvent(new Event('input',{bubbles:true}));};
   const get=(n,id)=>n.id===id?n:n.children.map(c=>get(c,id)).find(Boolean);
   try{
@@ -52,8 +52,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    check(control('Selection X (px) exact value').textContent==='80','Wrong X reference');
    check(control('Selection Y (px) exact value').textContent==='100','Wrong Y reference');
    await exact('Selection X (px)',120);
-   const z=parseFloat(q('.cm-preview-head output').textContent)/100;
-   check(Math.abs(bounds(a).x-before[0].x-40*z)<1.5&&Math.abs(bounds(c).x-before[2].x-40*z)<1.5,'Actual preview common X displacement failed');
+   check(Math.abs(bounds(a).x-before[0].x-40)<1.5&&Math.abs(bounds(c).x-before[2].x-40)<1.5,'Actual preview common X displacement failed');
    check(Math.abs(bounds(b).x-before[1].x)<1&&Math.abs(bounds(locked).x-before[3].x)<1,'Unselected items moved');
    control('Selection Y (px) decrease').click();await settle();
    await click('Apply layout');
@@ -81,7 +80,29 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    check(get(saved,nested).freeX===81&&get(saved,c).freeX===201&&get(saved,a).freeX===-20,'Cross-parent move or duplicate movement failed');
    await click('Elements');check(checkbox('Standalone FPS','element').getAttribute('aria-checked')==='true','Elements tab cleared selection');
    await click('Clear');
-   document.body.dataset.result='PASS mixed group and standalone selection, Edit X/Y, measured movement, exact negative coordinates, undo/redo, descendant exclusion, cross-parent movement';
+   // Group two actual readings belonging to different existing parents.
+   // Their measured positions must not jump in the preview when reparented.
+   const logical=bounds;
+   const sameBox=(a,b)=>Object.keys(a).every(k=>Math.abs(a[k]-b[k])<=1.1);
+   const chooseMetrics=async()=>{if(!checkbox('Nested temp','element'))await click('Expand CPU');await pick('Nested temp','element');await pick('Standalone FPS','element');};
+   await chooseMetrics();
+   if(location.search==='?inspect=grouping'){document.body.dataset.result='PASS visual grouping review';return;}
+   const geometry=[logical(nested),logical(c)];
+   await click('Apply layout');const groupingBefore=structuredClone(window.applied.root);
+   await click('Create new group');await click('Apply layout');
+   let created=window.applied.root.children.find(n=>n.name==='New group');
+   check(created&&created.children.some(n=>n.id===nested)&&created.children.some(n=>n.id===c),'New group does not own both selected metrics');
+   check(sameBox(geometry[0],logical(nested))&&sameBox(geometry[1],logical(c)),'Creating group moved visible metric positions '+JSON.stringify([geometry,logical(nested),logical(c)]));
+   check(q('[data-layer-id="'+created.id+'"]')?.closest('.cm-row')?.dataset.selected==='true','New group was not selected');
+   await click('Undo');await click('Apply layout');check(JSON.stringify(window.applied.root)===JSON.stringify(groupingBefore),'Group creation was not one undo step');
+   await chooseMetrics();control('Add to group').click();await settle();
+   const destination=[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.trim()==='Overlay / GPU');
+   check(destination,'Existing group destination missing');destination.click();await settle();
+   await click('Apply layout');const grouped=get(window.applied.root,b);
+   check(grouped.children.some(n=>n.id===nested)&&grouped.children.some(n=>n.id===c),'Existing group does not own selected metrics');
+   check(sameBox(geometry[0],logical(nested))&&sameBox(geometry[1],logical(c)),'Add to group moved visible metric positions '+JSON.stringify([geometry,logical(nested),logical(c)]));
+   await click('Undo');await click('Apply layout');check(JSON.stringify(window.applied.root)===JSON.stringify(groupingBefore),'Existing grouping was not one undo step');
+   document.body.dataset.result='PASS mixed group and standalone selection, Edit X/Y, measured movement, exact negative coordinates, undo/redo, descendant exclusion, cross-parent movement, Create new group and Add to group, measured position preservation and undo';
 
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
