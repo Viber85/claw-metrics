@@ -1,0 +1,28 @@
+name: Verify optional XeSS observer ABI
+on:
+  push:
+    branches: [test/xess-bridge-compile]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64
+      - name: Cross-compile both verified SDK ABI observers
+        run: |
+          mkdir -p framegen
+          for version in 211 302; do
+            x86_64-w64-mingw32-g++-posix -std=c++17 -O2 -Wall -shared -static-libgcc -static-libstdc++ \
+              -o "framegen/libxess_fg_${version}.dll" experiments/framegen/xess_proxy.cpp \
+              "experiments/framegen/xess_${version}.S" "experiments/framegen/xess_${version}.def"
+            x86_64-w64-mingw32-objdump -p "framegen/libxess_fg_${version}.dll" > "framegen/xess-${version}-exports.txt"
+            grep -q xefgSwapChainSetPresentId "framegen/xess-${version}-exports.txt"
+            grep -q xefgSwapChainGetLastPresentStatus "framegen/xess-${version}-exports.txt"
+          done
+          ls -l framegen/*.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xess-observer-dlls
+          path: framegen/
