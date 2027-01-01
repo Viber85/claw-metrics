@@ -1,3 +1,13 @@
+## v0.4.32 — Live overlay switching stability
+
+Fix Vulkan font resource ownership when loading different saved overlays
+while Advanced is rendering. Consecutive atlas reloads without a native
+draw/upload cannot destroy the same staging resources twice. Repeated
+teardown and three live saved-overlay changes are tested with actual Vulkan
+telemetry and native fallback. No layout or style format changes.
+Restart the game after installing so the updated native libraries are loaded.
+Older updaters may show test.162.
+
 ## v0.4.31 — Equal spacing between fixed outer objects
 
 In Align → Distribute spacing, Between outer objects is now the default.
