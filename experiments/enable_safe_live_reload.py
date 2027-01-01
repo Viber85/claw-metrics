@@ -73,6 +73,42 @@ replace('vulkan.cpp', 'static void compute_swapchain_display(struct swapchain_da
         'static void check_fonts(struct swapchain_data* data);\n\nstatic void compute_swapchain_display(struct swapchain_data *data)')
 replace('vulkan.cpp', '   ImGui::SetCurrentContext(data->imgui_context);\n   if (HUDElements.colors.update)',
         '   ImGui::SetCurrentContext(data->imgui_context);\n   check_fonts(data); // rebuild atlas before any ImGui frame uses its fonts\n   if (HUDElements.colors.update)')
+# Record the real atlas lifecycle for renderer regression runs only.
+replace('vulkan.cpp', '#include <assert.h>', '#include <assert.h>\n#include <cstdio>')
+replace('vulkan.cpp', '      SPDLOG_DEBUG("Recreating font image");',
+        '      SPDLOG_DEBUG("Recreating font image");\n'
+        '      if (getenv("CLAW_METRICS_VERIFY"))\n'
+        '         std::fprintf(stderr, "CLAW_VK_FONT_RELOAD size=%.0f old_uploaded=%d\\n", params.font_size, int(data->font_uploaded));')
+
+# Advanced can suppress native drawing for multiple consecutive font reloads.
+# check_fonts still replaces the atlas, but ensure_swapchain_fonts is skipped
+# when the frame has no vertices, so the old upload handles must never survive
+# their destruction. Otherwise the next reload/exit frees them a second time.
+replace('vulkan.cpp', """   device_data->vtable.DestroyImageView(device_data->device, data->font_image_view, NULL);
+   device_data->vtable.DestroyImage(device_data->device, data->font_image, NULL);
+   device_data->vtable.FreeMemory(device_data->device, data->font_mem, NULL);
+
+   device_data->vtable.DestroyBuffer(device_data->device, data->upload_font_buffer, NULL);
+   device_data->vtable.FreeMemory(device_data->device, data->upload_font_buffer_mem, NULL);""",
+"""   if (data->font_image_view != VK_NULL_HANDLE)
+      device_data->vtable.DestroyImageView(device_data->device, data->font_image_view, NULL);
+   if (data->font_image != VK_NULL_HANDLE)
+      device_data->vtable.DestroyImage(device_data->device, data->font_image, NULL);
+   if (data->font_mem != VK_NULL_HANDLE)
+      device_data->vtable.FreeMemory(device_data->device, data->font_mem, NULL);
+
+   if (data->upload_font_buffer != VK_NULL_HANDLE)
+      device_data->vtable.DestroyBuffer(device_data->device, data->upload_font_buffer, NULL);
+   if (data->upload_font_buffer_mem != VK_NULL_HANDLE)
+      device_data->vtable.FreeMemory(device_data->device, data->upload_font_buffer_mem, NULL);
+   // No native draw means no replacement upload allocation. Release ownership
+   // immediately, even when another reload (or swapchain exit) precedes upload.
+   data->font_image_view = VK_NULL_HANDLE;
+   data->font_image = VK_NULL_HANDLE;
+   data->font_mem = VK_NULL_HANDLE;
+   data->upload_font_buffer = VK_NULL_HANDLE;
+   data->upload_font_buffer_mem = VK_NULL_HANDLE;
+   data->font_uploaded = false;""")
 replace('gl/gl_hud.cpp', '    static int control_client = -1;',
         '    apply_pending_config(notifier);\n    static int control_client = -1;')
-print('Safe render-thread configuration reload and pre-frame Vulkan font refresh installed')
+print('Safe render-thread configuration reload, pre-frame Vulkan font refresh and idempotent font teardown installed')

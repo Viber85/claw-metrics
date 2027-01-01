@@ -1,7 +1,7 @@
 name: Build Claw Metrics v0.4.31 ZIP
 on:
   push:
-    branches: [test/preflight-0431, test/editor-046]
+    branches: [test/preflight-0431, test/diagnose-live-switch, test/editor-046]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   layout-experiment:
-    if: github.ref == 'refs/heads/test/preflight-0431'
+    if: github.ref == 'refs/heads/test/preflight-0431' || github.ref == 'refs/heads/test/diagnose-live-switch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -286,6 +286,7 @@ jobs:
           python3 ../experiments/enable_horizontal_graph_modes.py src
           python3 ../experiments/enable_safe_live_reload.py src
           python3 ../tools/check_live_reload.py src
+          python3 ../tools/check_vulkan_font_lifetime.py src/vulkan.cpp
           python3 ../experiments/enable_extra_metrics.py src
           python3 ../experiments/verify_graph_fill_alpha.py src
           python3 ../experiments/enable_overlay_background.py src
@@ -440,6 +441,7 @@ jobs:
         run: |
           python3 tools/test_modular_vulkan.py
           python3 tools/test_advanced_vulkan.py
+          python3 tools/test_advanced_overlay_switch_vulkan.py
       - uses: actions/upload-artifact@v4
         with:
           name: modular-render-fixtures
