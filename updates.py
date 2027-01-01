@@ -91,7 +91,7 @@ def latest_compatible_release(releases):
                 best = {
                     "version": version,
                     "tag": tag,
-                    "notes": notes or "Novo izdanje Claw Metricsa.",
+                    "notes": notes or "Novo izdanje BetterOverlaya.",
                     "asset_url": expected_url,
                     "sha256": match.group(1).lower(),
                     "release_url": f"https://github.com/{REPOSITORY}/releases/tag/{tag}",

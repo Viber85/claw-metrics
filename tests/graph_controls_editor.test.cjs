@@ -74,7 +74,7 @@ const graphRoot=createRoot(specimen);window.renderLive=(graph,live)=>graphRoot.r
    await change('History length','30 points');
    check([...svg(framegen).querySelectorAll('[data-graph-series]')].every(line=>line.getAttribute('data-graph-sample-count')==='30'),'Framegen history mismatch');
    await change('Y-axis scale','Fixed');
-   await adjust('Estimated max (FPS)',140);
+   await adjust('Generated max (FPS)',140);
    await click('Save style');await click('Save new style');
    check(get(window.saved.doc.root,first).graphPresentation.target&&get(window.saved.doc.root,framegen).graphPresentation.history===30&&get(window.saved.doc.root,framegen).graphPresentation.maxFps===140,'Saved style lost graph controls');
    const values=Array.from({length:120},(_,i)=>i===103?88:i%2===0?10:20);

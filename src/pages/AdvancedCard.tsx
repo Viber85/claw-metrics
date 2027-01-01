@@ -22,7 +22,7 @@ export function AdvancedCard({vm}:{vm:Core.ClawController}) {
             open={advancedPanel==="updates"} onToggle={()=>toggleAdvancedPanel("updates")}>
             <PanelSectionRow><Field label="Installed version"
               description={installedVersion
-                ? "Claw Metrics "+installedVersion
+                ? "BetterOverlay "+installedVersion
                 : installedVersionError || (ready?"Reading installed package…":"Waiting for backend connection…")} /></PanelSectionRow>
         <PanelSectionRow><Field label="GitHub updates"
           description="Check for releases and confirm installation through Decky Loader." /></PanelSectionRow>
@@ -81,7 +81,7 @@ export function AdvancedCard({vm}:{vm:Core.ClawController}) {
             onClick={()=>{ void copyLaunchCommand(true); }}>
             <FaCopy style={{marginRight:8}}/> Copy extended Vulkan command
           </ButtonItem></PanelSectionRow>
-          <PanelSectionRow><Field label="Stock MangoHud (without Claw renderer)"
+          <PanelSectionRow><Field label="Stock MangoHud (without BetterOverlay renderer)"
             description={info?.launch_option ?? "Unavailable"} /></PanelSectionRow>
           <PanelSectionRow><ButtonItem disabled={!info?.launch_option} layout="below"
             onClick={()=>{ void copyLaunchCommand(); }}>

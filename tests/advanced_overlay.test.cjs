@@ -5,8 +5,8 @@ import {createRoot} from 'react-dom/client';
 import {AdvancedOverlay} from './src/modular/AdvancedOverlay';
 import {defaults} from './src/controller';
 import {group,metric,graphRecommended} from './src/modular/model';
-window.settings={...defaults,font_family:'sciencegothic',font_italic:true,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph',{graphPresentation:{...graphRecommended(),axis:'fixed',maxMs:17,target:true}}),metric('graph.framegen',{graphPresentation:{...graphRecommended(),style:'bars',axis:'fixed',maxMs:40}}),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load'),metric('indicator.fps.ms',{width:128,height:16,indicator:{shape:'segmented',min:0,max:50,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[],segmentCount:12,segmentGap:3}}),metric('indicator.gpu.temp',{width:72,height:72,indicator:{shape:'radial-segments',min:0,max:100,thickness:8,rounded:false,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:60,color:'#FFAA00'}],segmentCount:16,segmentGap:2}})])}};
-window.active=true;window.estimated=false;window.calls=[];window.requests=[];
+window.settings={...defaults,font_family:'sciencegothic',font_italic:true,renderer_mode:'advanced',modular_enabled:true,modular_layout:{schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:12,paddingX:4,paddingY:3,root:group('HUD',[metric('fps.value',{scale:300}),metric('gpu.temp'),metric('icon.cpu',{width:36,height:36,color:'#ABCDEF'}),metric('ram.value'),metric('graph',{graphPresentation:{...graphRecommended(),axis:'fixed',maxMs:17,target:true}}),metric('graph.framegen',{graphPresentation:{...graphRecommended(),style:'bars',axis:'fixed',maxMs:40,maxFps:120,target:true}}),metric('fps.game',{id:'fg-test-game',textWidthMode:'fit'}),metric('fps.generated',{id:'fg-test-generated',textWidthMode:'fit'}),metric('fps.output',{id:'fg-test-output',textWidthMode:'fit'}),metric('indicator.fps.value',{color:'#123456',indicator:{shape:'ring',min:0,max:100,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:50,color:'#00FF00'}]}}),metric('indicator.gpu.load'),metric('indicator.fps.ms',{width:128,height:16,indicator:{shape:'segmented',min:0,max:50,thickness:8,rounded:true,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[],segmentCount:12,segmentGap:3}}),metric('indicator.gpu.temp',{width:72,height:72,indicator:{shape:'radial-segments',min:0,max:100,thickness:8,rounded:false,fillOpacity:100,trackOpacity:80,trackColor:'#50545C',thresholds:[{value:60,color:'#FFAA00'}],segmentCount:16,segmentGap:2}})])}};
+window.active=true;window.fgMode='measured';window.calls=[];window.requests=[];
 window.SteamUIStore={WindowStore:{GamepadUIMainWindowInstance:{m_locationPathname:'/apprunning',BrowserWindow:window,CompositionStateStore:{
  AddMinimumCompositionStateRequest:(...x)=>window.requests.push(['add',...x]),
  RemoveMinimumCompositionStateRequest:(...x)=>window.requests.push(['remove',...x])
@@ -18,7 +18,7 @@ const root=createRoot(document.getElementById('root'));root.render(<AdvancedOver
 export * from './devlab/decky-ui';export const Router={MainRunningApp:{appid:123}};
 export const findSP=()=>window,findModuleChild=()=>null;
 export const ButtonItem=({children})=><button>{children}</button>,Field=({label})=><span>{label}</span>,PanelSectionRow=({children})=><div>{children}</div>,Navigation={};
-`:`export const callable=(name)=>async(app,source,revision)=>{if(name!=='get_advanced_snapshot')return {};window.calls.push([app,source,revision]);return window.active?{active:true,revision:'1',settings:window.settings,sample:{source:999,identity:'99-123',at:Date.now()/1000,readings:{'fps.value':'59','fps.ms':'16.9 ms','gpu.temp':'62°C'},graphs:window.estimated?{graph:[16,19,18],'graph.generated':[],'graph.estimated_fg':[55,60,65]}:{graph:[16,19,18],'graph.game':[3,4,5],'graph.output':[7,8,9],'graph.generated':[20,22,25]}}}:{active:false}};`}))
+`:`export const callable=(name)=>async(app,source,revision)=>{if(name!=='get_advanced_snapshot')return {};window.calls.push([app,source,revision]);const mode=window.fgMode;const data=mode==='measured'?{'fps.game':'GAME 45','fps.generated':'FG 45','fps.output':'OUT 90'}:mode==='queued'?{'fps.game':'GAME 40','fps.generated':'FG 40','fps.output':'OUT 80'}:mode==='estimated'?{'fps.game':'GAME ~30','fps.generated':'FG ~30','fps.output':'OUT 60'}:{};const graphs={graph:[16,19,18],...(mode==='measured'?{'graph.game':[3,4,5],'graph.output':[7,8,9],'graph.generated':[20,22,25],'graph.queued_fg':[41,43],'graph.estimated_fg':[55,60,65]}:mode==='queued'?{'graph.generated':[],'graph.queued_fg':[38,40,130],'graph.estimated_fg':[55,60,65]}:mode==='estimated'?{'graph.generated':[],'graph.estimated_fg':[28,30,31]}:{})};return window.active?{active:true,revision:'1',settings:window.settings,sample:{source:999,identity:'99-123',at:Date.now()/1000,readings:{'fps.value':'59','fps.ms':'16.9 ms','gpu.temp':'62°C',...data},graphs}}:{active:false}};`}))
  }}]});
  if(process.argv[2]){
   const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{execFileSync}=require('node:child_process');
@@ -48,11 +48,23 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       if(!liveGraph||liveGraph.getAttribute('data-graph-range-ms')!=='17'||liveGraph.querySelector('[data-graph-line]').getAttribute('stroke-width')!=='1'||!liveGraph.querySelector('[data-graph-overflow="true"][data-graph-raw-peak-ms="19"]')||+liveGraph.querySelector('[data-graph-target-ms]').getAttribute('data-graph-target-ms')!==1000/60)throw Error('Live Advanced graph controls ignored real telemetry');
       const fgGraph=host.querySelector('[aria-label="Live generated-frame intervals"]');
       if(!fgGraph||fgGraph.getAttribute('data-graph-style')!=='bars'||fgGraph.querySelectorAll('[data-graph-series]').length!==1||fgGraph.querySelector('[data-graph-series=generated]').getAttribute('data-graph-sample-count')!=='3'||fgGraph.querySelectorAll('rect').length!==3)throw Error('Live Advanced FG graph is not generated-only');
-      window.estimated=true;
+      const reading=(key)=>host.querySelector('[data-node-id="fg-test-'+key+'"]').textContent;
+      if(reading('game')!=='GAME 45'||reading('generated')!=='FG 45'||reading('output')!=='OUT 90')throw Error('FSR actual counters unavailable');
+      window.fgMode='queued';
+      for(let i=0;i<15&&!host.querySelector('[aria-label="SDK queued generated FPS history"]');i++)await settle();
+      const queued=host.querySelector('[aria-label="SDK queued generated FPS history"]');
+      if(!queued||queued.getAttribute('data-graph-range-fps')!=='120'||queued.hasAttribute('data-graph-range-ms')||queued.querySelectorAll('[data-graph-series]').length!==1||queued.querySelector('[data-graph-series=queued_fg]').getAttribute('data-graph-sample-count')!=='3'||queued.querySelector('[data-graph-target-fps]').getAttribute('data-graph-target-fps')!=='60'||queued.querySelector('[data-graph-target-ms]')||!queued.querySelector('[data-graph-overflow="true"][data-graph-raw-peak-fps="130"]')||queued.querySelector('[data-graph-raw-peak-ms]'))throw Error('SDK queued counts must render one FPS series with truthful controls');
+      if(reading('game')!=='GAME 40'||reading('generated')!=='FG 40'||reading('output')!=='OUT 80')throw Error('SDK queued counters missing or marked as estimated');
+      window.fgMode='estimated';
       for(let i=0;i<15&&!host.querySelector('[aria-label="Estimated generated FPS history"]');i++)await settle();
       const est=host.querySelector('[aria-label="Estimated generated FPS history"]');
       if(!est||est.textContent.includes('~ FG FPS')||est.getAttribute('data-graph-range-fps')!=='120'||est.hasAttribute('data-graph-range-ms')||est.querySelector('[data-graph-series=estimated_fg]').getAttribute('data-graph-sample-count')!=='3')throw Error('Estimated FG graph must switch to FPS units without visual legend');
-      window.estimated=false;
+      if(reading('game')!=='GAME ~30'||reading('generated')!=='FG ~30'||reading('output')!=='OUT 60')throw Error('Nominal estimates must retain explicit markers');
+      window.fgMode='off';
+      for(let i=0;i<15&&!host.querySelector('[aria-label="No frame data"]');i++)await settle();
+      const empty=host.querySelector('[aria-label="No frame data"]');
+      if(!empty||empty.querySelector('[data-graph-series]')||reading('game')!=='--'||reading('generated')!=='--'||reading('output')!=='--')throw Error('Missing FG telemetry fabricated live values');
+      window.fgMode='measured';
       for(let i=0;i<15&&!host.querySelector('[aria-label="Live generated-frame intervals"]');i++)await settle();
       if(!host.querySelector('[aria-label="Live generated-frame intervals"]')||host.querySelector('[aria-label="Estimated generated FPS history"]'))throw Error('Measured FG graph did not take priority again');
       // Explicit authored template resolution and toggle apply through real
@@ -87,7 +99,7 @@ export const ButtonItem=({children})=><button>{children}</button>,Field=({label}
       if(!window.calls.some(x=>x[1]===999))throw Error('Lease not acknowledged');
       window.active=false;await new Promise(r=>setTimeout(r,650));
       if(document.querySelector('#claw-metrics-advanced')||window.requests.at(-1)[0]!=='remove')throw Error('Composition leaked');
-      document.body.dataset.result='PASS '+Math.round(box.width)+'x'+Math.round(box.height)+' vector FPS';
+      document.body.dataset.result='PASS '+Math.round(box.width)+'x'+Math.round(box.height)+' vector FPS; FSR intervals, XeSS queued rates, nominal estimates, no data';
     }catch(error){document.body.dataset.result='FAIL '+error.message}
   };
   fs.writeFileSync(html,'<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#222;color:white}</style><div id="root"></div><script>'+bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><script>('+probe.toString()+')()</script>');

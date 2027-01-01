@@ -77,7 +77,7 @@ const esbuild=require('esbuild');
     fire('loader/plugin_download_info');await advance(2000);assert.equal(modals.length,0);
     fire('loader/plugin_download_finish');await advance(1800);
     assert.equal(modals.length,1);assert.equal(restarts(),0);
-    assert.equal(modals[0].element.props.strTitle,'Claw Metrics 0.4.6 installed');
+    assert.equal(modals[0].element.props.strTitle,'BetterOverlay 0.4.6 installed');
     assert.equal(modals[0].element.props.strOKButtonText,'Restart Decky');
     assert.equal(modals[0].element.props.strCancelButtonText,'Later');
     modals[0].element.props.onCancel();await settle();

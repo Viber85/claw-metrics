@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,useMemo} from "react";
-import {DialogButton} from "@decky/ui";
-import {FiMoreHorizontal} from "react-icons/fi";
+import {DialogButton,Focusable} from "@decky/ui";
+import {FiMoreHorizontal,FiCheck,FiMonitor,FiChevronDown,FiChevronRight} from "react-icons/fi";
 import type {ClawController} from "../controller";
 import {initialData,ModularHud} from "../modular/Hud";
 import {preset, type Layout} from "../modular/model";
@@ -33,34 +33,58 @@ function Thumbnail({layout,settings}:{layout:Layout;settings:ClawController['set
      <ModularHud layout={layout} settings={{...settings,enabled:true}} data={initialData} editing={false} selected="" onSelect={()=>{}}/>
     </div>
    </div>
+   <span className="bo-preview-label" aria-hidden="true">Preview</span>
  </div>
 }
-export function OverlayCard({vm}:{vm:ClawController}){
- const {settings:s,ready,connecting,status}=vm;
- const [runtimeStatus,setRuntimeStatus]=useState(advancedStatus);
- useEffect(()=>watchAdvancedStatus(setRuntimeStatus),[]);
- const layout=useMemo<Layout>(()=>{
+function usePreviewLayout(s:ClawController['settings']){
+ return useMemo<Layout>(()=>{
    if(s.modular_enabled&&s.modular_layout)return s.modular_layout;
    const legacy=preset(s.hud_orientation,s);
    return {...legacy,anchor:s.hud_position,x:Math.max(0,s.offset_x),y:s.hud_position.startsWith('center-')?s.offset_y:Math.max(0,s.offset_y),paddingX:s.padding_x,paddingY:s.padding_y};
  },[s]);
+}
+export function OverlayCard({vm}:{vm:ClawController}){
+ const {settings:s,ready,connecting}=vm;
+ const layout=usePreviewLayout(s);
  const name=vm.loadedPreset&&s.active_style?vm.styleTitle(s.active_style):designName(layout);
  return <>
   <style>{previewFontCSS}</style>
   <DialogButton className="cm-power" aria-pressed={s.enabled} disabled={!ready} onClick={()=>vm.update({enabled:!s.enabled})}>
-    <span>Performance overlay<small style={{color:ready?'#62ce94':'#d7a642'}}>● {ready?'Connected':connecting?'Connecting…':'Disconnected'}</small></span>
+    <span>Performance overlay<small><span className="bo-dot" data-connected={ready}/>{ready?'Connected':connecting?'Connecting…':'Disconnected'}</small></span>
     <span className="cm-switch" aria-hidden="true"/>
   </DialogButton>
-  {ready&&<div style={{display:"flex",gap:6,marginBottom:8}}>
-    <DialogButton style={{flex:1,minWidth:0}} aria-pressed={s.renderer_mode!=="advanced"} onClick={()=>vm.update({renderer_mode:"native"})}>Native</DialogButton>
-    <DialogButton style={{flex:1,minWidth:0}} aria-pressed={s.renderer_mode==="advanced"} onClick={()=>vm.update({renderer_mode:"advanced",modular_enabled:true,modular_layout:layout})}>Advanced (beta)</DialogButton>
-  </div>}
-  {s.renderer_mode==="advanced"&&<small style={{display:"block",marginBottom:8,color:"#aeb9ca"}}>{runtimeStatus}<br/>HTML/SVG overlay · same launch command. Native fallback if unavailable.</small>}
-  {status.startsWith('Save failed')&&<div role="alert">{status}</div>}
   <div className="cm-current">
     <div><small>{s.enabled?'Active overlay':'Overlay off'}</small><strong>{name}{vm.presetDirty?' · modified':''}</strong></div>
+    {ready&&s.enabled&&<span className="bo-active"><FiCheck aria-hidden="true"/>Active</span>}
     <DialogButton aria-label="Overlay actions" aria-expanded={vm.openSection==='overlay'} onClick={()=>vm.toggleSection('overlay')}><FiMoreHorizontal/></DialogButton>
   </div>
   {ready&&<Thumbnail layout={layout} settings={s}/>}
  </>
+}
+
+
+// Renderer choice and status remain available in the main overlay page,
+// but the explicit selector opens only when requested.
+export function RendererCard({vm}:{vm:ClawController}){
+ const {settings:s,ready}=vm;
+ const layout=usePreviewLayout(s);
+ const [open,setOpen]=useState(false);
+ const [runtimeStatus,setRuntimeStatus]=useState(advancedStatus);
+ useEffect(()=>watchAdvancedStatus(setRuntimeStatus),[]);
+ return <div className="cm-section" data-section="renderer">
+  <div className="claw-accordion-header bo-renderer-header">
+   <DialogButton aria-expanded={open} onClick={()=>setOpen(!open)}>
+    <span className="claw-accordion-icon"><FiMonitor/></span>
+    <strong>Renderer</strong><small>{s.renderer_mode==='advanced'?'Advanced':'Native'}</small>
+    {open?<FiChevronDown/>:<FiChevronRight/>}
+   </DialogButton>
+  </div>
+  {open&&<div className="cm-drawer">
+    <Focusable flow-children="row" className="bo-renderer-options">
+      <DialogButton disabled={!ready} aria-pressed={s.renderer_mode!=='advanced'} onClick={()=>vm.update({renderer_mode:"native"})}>Native</DialogButton>
+      <DialogButton disabled={!ready} aria-pressed={s.renderer_mode==='advanced'} onClick={()=>vm.update({renderer_mode:"advanced",modular_enabled:true,modular_layout:layout})}>Advanced (beta)</DialogButton>
+    </Focusable>
+    {s.renderer_mode==='advanced'&&<small className="bo-runtime">{runtimeStatus}<br/>HTML/SVG overlay · same launch command. Native fallback if unavailable.</small>}
+  </div>}
+ </div>
 }

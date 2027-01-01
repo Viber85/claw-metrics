@@ -43,12 +43,30 @@ const api = {
       case 'check_current_framegen':
         result = args[0] && args[1] === 'FSR game'
           ? {state:'ready', appid:args[0],name:args[1],provider:'FSR'}
+          : args[1] === 'XeSS game'
+          ? {state:'unavailable',appid:args[0],name:args[1],message:'No FSR module found.',external_sources:[
+              {provider:'xess-sr',label:'XeSS Super Resolution',status:'detected'},
+              {provider:'xess-fg',label:'XeSS Frame Generation',status:'detected'},
+            ]}
+          : args[1] === 'XeSS SR game'
+          ? {state:'unavailable',appid:args[0],name:args[1],message:'No FSR module found.',external_sources:[
+              {provider:'xess-sr',label:'XeSS Super Resolution',status:'detected'},
+            ]}
           : args[1] === 'External game'
           ? {state:'unavailable',appid:args[0],name:args[1],message:'No FSR module found.',external_sources:[
               {provider:'mako',label:'MAKO LSFG 4.0',status:'active'},
               {provider:'lsfg-vk',label:'LSFG-VK',status:'detected'},
             ]}
           : {state:'unavailable',message:args[0] ? 'No FSR module found.' : 'Start a game in Steam and try again.'};
+        return {...result};
+      case 'check_current_xess_framegen':
+        result={...result,xess:{appid:args[0],state:'ready',loaded:true,provider:'XeSS FG'}};
+        return {...result};
+      case 'change_current_xess_framegen':
+        result={...result,xess:{...result.xess,state:'waiting',pending:args[0]?'enable':'disable'}};
+        return {...result};
+      case 'cancel_current_xess_framegen':
+        result={...result,xess:{...result.xess,state:'ready',pending:null}};
         return {...result};
       case 'set_external_fg_estimate':
         result={...result,estimate_policy:{basis:args[1],multiplier:args[2]}};
@@ -169,5 +187,69 @@ const factor=container.querySelector('select[aria-label="Fixed FG multiplier"]')
 assert.ok(factor);
 await act(async()=>{factor.value='4';factor.dispatchEvent(new window.Event('change',{bubbles:true}));});
 assert.deepEqual(calls.filter(([method])=>method==='set_external_fg_estimate').at(-1),['set_external_fg_estimate','123','output',4]);
+
+// XeSS-SR is never considered a frame-generation source. Detecting a loaded
+// FG library does not establish activation and never installs a DLL.
+router.MainRunningApp={appid:-268435444,display_name:'XeSS SR game'};
+await act(async()=>button(check).click());
+assert.match(container.textContent,/upscaling, not frame generation/);
+assert.ok(!basis());
+assert.doesNotMatch(container.textContent,/Multiple potential FG sources/);
+router.MainRunningApp={appid:-268435444,display_name:'XeSS game'};
+await act(async()=>button(check).click());
+assert.match(container.textContent,/Activation and separate counts are unverified/);
+assert.doesNotMatch(container.textContent,/Multiple potential FG sources/);
+assert.ok(basis());
+result={...result,external_sources:[
+ {provider:'xess-sr',label:'XeSS Super Resolution',status:'detected'},
+ {provider:'xess-fg',label:'XeSS Frame Generation',status:'detected',ambiguous:true}
+]};
+await act(async()=>await new Promise(resolve=>setTimeout(resolve,2500)));
+assert.match(container.textContent,/Multiple XeSS FG processes detected/);
+assert.ok(!basis());
+await act(async()=>button(check).click());
+const installXe='Install XeSS FG telemetry observer',restoreXe='Restore original Intel XeSS FG DLL';
+assert.ok(!button(installXe)); // Loaded is not sufficient compatibility.
+await act(async()=>{basis().value='game';basis().dispatchEvent(new window.Event('change',{bubbles:true}));});
+const xeFactor=container.querySelector('select[aria-label="Fixed FG multiplier"]');
+assert.deepEqual([...xeFactor.options].map(n=>n.value),['2','3','4']);
+await act(async()=>{xeFactor.value='3';xeFactor.dispatchEvent(new window.Event('change',{bubbles:true}));});
+assert.deepEqual(calls.filter(([method])=>method==='set_external_fg_estimate').at(-1),['set_external_fg_estimate','4026531852','game',3]);
+await act(async()=>button('Check XeSS FG compatibility').click());
+assert.ok(button(installXe));
+assert.match(container.textContent,/preserves the original for restoration/);
+assert.equal(calls.filter(([method])=>method==='change_current_xess_framegen').length,0);
+router.MainRunningApp={appid:123,display_name:'Other game'};
+await act(async()=>button(installXe).click());
+assert.match(container.textContent,/current game changed/);
+assert.equal(calls.filter(([method])=>method==='change_current_xess_framegen').length,0);
+router.MainRunningApp={appid:-268435444,display_name:'XeSS game'};
+await act(async()=>button(installXe).click());
+assert.ok(button('Cancel pending XeSS change'));
+assert.ok(button(check).disabled);
+assert.match(container.textContent,/No files are changed while the game is running/);
+assert.deepEqual(calls.filter(([method])=>method==='change_current_xess_framegen').at(-1),['change_current_xess_framegen',true,'4026531852']);
+await act(async()=>button('Cancel pending XeSS change').click());
+assert.ok(button(installXe));
+await act(async()=>button(installXe).click());
+result={...result,xess:{...result.xess,state:'enabled',pending:null},external_sources:[
+ {provider:'xess-sr',label:'XeSS Super Resolution',status:'detected'},
+ {provider:'xess-fg',label:'XeSS Frame Generation',status:'active',telemetry:'queued'}
+]};
+await act(async()=>await new Promise(resolve=>setTimeout(resolve,1300)));
+assert.match(container.textContent,/SDK confirms generation/);
+assert.match(container.textContent,/queued frames; individual displayed-frame times are unavailable/);
+assert.ok(!basis());
+assert.ok(button(restoreXe));
+assert.ok(!button(installXe));
+result={...result,external_sources:[
+ {provider:'xess-fg',label:'XeSS Frame Generation',status:'inactive',telemetry:'queued'}
+]};
+await act(async()=>await new Promise(resolve=>setTimeout(resolve,2500)));
+assert.match(container.textContent,/SDK confirms frame generation is off/);
+assert.ok(!basis());
+await act(async()=>button(restoreXe).click());
+assert.deepEqual(calls.filter(([method])=>method==='change_current_xess_framegen').at(-1),['change_current_xess_framegen',false,'4026531852']);
+assert.match(container.textContent,/Close the game to restore the original Intel XeSS FG DLL/);
 await act(async()=>root.unmount());
-console.log('PASS manual and automatic current-game detection, combined API, shortcut identity, explicit activation after exit and Steam launch options with mocked Decky controls.');
+console.log('PASS manual and automatic current-game detection, combined API, shortcut identity, explicit activation after exit, XeSS SR/FG distinction, optional observer opt-in and restore, queued/estimate states, and Steam launch options with mocked Decky controls.');

@@ -1,0 +1,58 @@
+EXPORTS
+  proxy_export_1 @1 NONAME
+  proxy_export_2 @2 NONAME
+  proxy_export_3 @3 NONAME
+  proxy_export_4 @4 NONAME
+  proxy_export_5 @5 NONAME
+  proxy_export_6 @6 NONAME
+  proxy_export_7 @7 NONAME
+  proxy_export_8 @8 NONAME
+  proxy_export_9 @9 NONAME
+  proxy_export_10 @10 NONAME
+  proxy_export_11 @11 NONAME
+  proxy_export_12 @12 NONAME
+  proxy_export_13 @13 NONAME
+  proxy_export_14 @14 NONAME
+  proxy_export_15 @15 NONAME
+  proxy_export_16 @16 NONAME
+  proxy_export_17 @17 NONAME
+  proxy_export_18 @18 NONAME
+  proxy_export_19 @19 NONAME
+  proxy_export_20 @20 NONAME
+  proxy_export_21 @21 NONAME
+  proxy_export_22 @22 NONAME
+  proxy_export_23 @23 NONAME
+  proxy_export_24 @24 NONAME
+  proxy_export_25 @25 NONAME
+  proxy_export_26 @26 NONAME
+  "xefgAILGetDecision"=proxy_export_27 @27
+  "xefgAILGetVersion"=proxy_export_28 @28
+  "xefgAILSetAppXeFGVersion"=proxy_export_29 @29
+  "xefgSwapChainD3D12BuildPipelines"=proxy_export_30 @30
+  "xefgSwapChainD3D12CreateContext"=proxy_export_31 @31
+  "xefgSwapChainD3D12GetInitializationParameters"=proxy_export_32 @32
+  "xefgSwapChainD3D12GetProfilingData"=proxy_export_33 @33
+  "xefgSwapChainD3D12GetProperties"=proxy_export_34 @34
+  "xefgSwapChainD3D12GetSwapChainPtr"=observe_get_swapchain @35
+  "xefgSwapChainD3D12InitFromSwapChain"=proxy_export_36 @36
+  "xefgSwapChainD3D12InitFromSwapChainDesc"=proxy_export_37 @37
+  "xefgSwapChainD3D12SetDescriptorHeap"=proxy_export_38 @38
+  "xefgSwapChainD3D12SetDiagnosticCallbacks"=proxy_export_39 @39
+  "xefgSwapChainD3D12TagFrameResource"=proxy_export_40 @40
+  "xefgSwapChainD3D12UpdateExternalHeapOnResize"=proxy_export_41 @41
+  "xefgSwapChainDestroy"=observe_destroy @42
+  "xefgSwapChainEnableDebugFeature"=proxy_export_43 @43
+  "xefgSwapChainGetLastPresentStatus"=proxy_export_44 @44
+  "xefgSwapChainGetParameterP"=proxy_export_45 @45
+  "xefgSwapChainGetPipelineBuildStatus"=proxy_export_46 @46
+  "xefgSwapChainGetProperties"=proxy_export_47 @47
+  "xefgSwapChainGetVersion"=proxy_export_48 @48
+  "xefgSwapChainSetEnabled"=observe_enabled @49
+  "xefgSwapChainSetLatencyReduction"=proxy_export_50 @50
+  "xefgSwapChainSetLoggingCallback"=proxy_export_51 @51
+  "xefgSwapChainSetNumInterpolatedFrames"=proxy_export_52 @52
+  "xefgSwapChainSetParameterP"=proxy_export_53 @53
+  "xefgSwapChainSetPresentId"=observe_present_id @54
+  "xefgSwapChainSetSceneChangeThreshold"=proxy_export_55 @55
+  "xefgSwapChainSetUiCompositionState"=proxy_export_56 @56
+  "xefgSwapChainTagFrameConstants"=proxy_export_57 @57

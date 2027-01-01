@@ -485,6 +485,22 @@ def write_framegen_registry(games):
     write_atomic(framegen_registry(), "".join(f"{key}:{json.dumps(folder)}\n" for key, folder in games.items()))
 
 
+def xess_framegen_registry():
+    return BASE / "xess-framegen-games"
+
+
+def read_xess_framegen_registry():
+    try:
+        records=xess_framegen_registry().read_text().splitlines()
+    except FileNotFoundError:
+        return {}
+    return {key:json.loads(value) for key,value in (record.split(":",1) for record in records)}
+
+
+def write_xess_framegen_registry(games):
+    write_atomic(xess_framegen_registry(),"".join(f"{key}:{json.dumps(folder)}\n" for key,folder in games.items()))
+
+
 def framegen_command(action, appid=None, path=None, module=None):
     import pwd
     home = user_home()
@@ -541,7 +557,7 @@ def short_launcher_script():
         "fi\n"
         'for claw_appid in "${SteamAppId-}" "${STEAM_COMPAT_APP_ID-}" "${SteamGameId-}"; do\n'
         '    case "$claw_appid" in ""|*[!0-9-]*) continue ;; esac\n'
-        '    if grep -q -- "^$claw_appid:" ' + shlex.quote(str(framegen_registry())) + ' 2>/dev/null; then\n'
+        '    if grep -q -- "^$claw_appid:" ' + shlex.quote(str(framegen_registry())) + ' 2>/dev/null || grep -q -- "^$claw_appid:" ' + shlex.quote(str(xess_framegen_registry())) + ' 2>/dev/null; then\n'
         '        CLAW_FRAMEGEN=1; break\n'
         '    fi\n'
         '    if [ "$claw_appid" = ' + LEGACY_FRAMEGEN_APP_ID + ' ] && [ -f '
@@ -552,12 +568,14 @@ def short_launcher_script():
         '    umask 077\n'
         '    cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/claw-framegen\n'
         '    relay=\n'
-        '    if mkdir -p "$cache"; then relay=$(mktemp "$cache/frames.XXXXXXXX"); fi\n'
+        '    xess_relay=\n'
+        '    if mkdir -p "$cache"; then relay=$(mktemp "$cache/frames.XXXXXXXX"); xess_relay=$(mktemp "$cache/xess.XXXXXXXX"); fi\n'
         '    umask "$original_umask"\n'
-        '    [ -n "${relay-}" ] || exec "$@"\n'
-        "    trap 'rm -f \"$relay\"' EXIT\n"
-        '    truncate -s 6160 "$relay" || { rm -f "$relay"; exec "$@"; }\n'
+        '    [ -n "${relay-}" ] || { [ -z "${xess_relay-}" ] || rm -f "$xess_relay"; exec "$@"; }\n'
+        "    trap 'rm -f \"$relay\" \"$xess_relay\"' EXIT\n"
+        '    truncate -s 6160 "$relay" || { rm -f "$relay" "$xess_relay"; exec "$@"; }\n'
         '    export CLAW_FRAMEGEN_FILE="$relay"\n'
+        '    if [ -n "${xess_relay-}" ] && truncate -s 6160 "$xess_relay"; then export CLAW_XESS_FILE="$xess_relay"; fi\n'
         '    if [ -r ' + shlex.quote(str(native_framegen_hud_path())) + ' ]; then\n'
         '        export MANGOHUD_CONFIGFILE=' + shlex.quote(str(native_framegen_hud_path())) + '\n'
         '    fi\n'
@@ -1788,7 +1806,7 @@ def update_error_message(error):
         return describe_error(error)
     except Exception:
         if isinstance(error, ModuleNotFoundError):
-            return "Update helper is missing. Reinstall Claw Metrics from its release ZIP."
+            return "Update helper is missing. Reinstall BetterOverlay from its release ZIP."
         return type(error).__name__ + ": " + str(error)[:220]
 
 
@@ -1973,12 +1991,15 @@ class Plugin:
         appid = result.get("appid")
         sources = self._fresh_external_sources(appid)
         if sources:
-            result["external_sources"] = sources
+            result["external_sources"] = [{k:v for k,v in entry.items() if k not in ("pid","ticks")} for entry in sources]
             policy = estimate_policy(self._external_estimate_policies().get(appid))
-            available = {s["provider"] for s in sources if s.get("status") in ("active","detected")}
+            available = {s["provider"] for s in sources if s["provider"]!="xess-sr" and s.get("status") in ("active","detected")}
             if policy.get("provider") and available != {policy["provider"]}:
                 policy = estimate_policy(None)
             result["estimate_policy"] = policy
+        xess=getattr(self,"_xess_result",{})
+        if (xess.get("appid")==appid and appid) or xess.get("state")=="waiting":
+            result["xess"]={k:v for k,v in xess.items() if k not in ("folder","module")}
         return result
 
     async def set_external_fg_estimate(self, appid, basis, multiplier):
@@ -2010,6 +2031,12 @@ class Plugin:
             if task and not task.done():
                 task.cancel()
             self._external_fg_game = appid
+            # Re-check a new gameplay session, but retain the last closed game's
+            # explicit setup result for a restore action while it is closed.
+            if appid and getattr(self,"_xess_result",{}).get("state")!="waiting":
+                self._xess_result={}
+            if getattr(self,"_queued_fps_history",None) is not None:
+                self._queued_fps_history.clear()
             if getattr(self,"_estimated_fps_history",None) is not None:
                 self._estimated_fps_history.clear()
             self._external_fg_sources = []
@@ -2043,8 +2070,8 @@ class Plugin:
         self._external_fg_sources = [
             {"provider": source["provider"], "label": source["label"], "status": source["status"]}
             for source in sources[:8] if isinstance(source, dict)
-            and source.get("provider") in ("mako", "lsfg-vk")
-            and source.get("label") in ("MAKO", "MAKO FG", "MAKO LSFG", "MAKO LSFG 3.1", "MAKO LSFG 4.0", "LSFG-VK")
+            and source.get("provider") in ("mako", "lsfg-vk", "xess-fg", "xess-sr")
+            and source.get("label") in ("MAKO", "MAKO FG", "MAKO LSFG", "MAKO LSFG 3.1", "MAKO LSFG 4.0", "LSFG-VK", "XeSS Frame Generation", "XeSS Super Resolution")
             and source.get("status") in ("active", "inactive", "detected")
         ]
         # Retain only the known nominal-policy metadata; it is not measured
@@ -2055,12 +2082,26 @@ class Plugin:
             if len(matching) != 1:
                 continue
             source = matching[0]
+            if entry["provider"]=="xess-fg" and source.get("telemetry")=="queued":
+                entry["telemetry"]="queued"
+            if entry["provider"]=="xess-fg":
+                if source.get("ambiguous") is True:entry["ambiguous"]=True
+                if type(source.get("pid")) is int and source["pid"]>0 and type(source.get("ticks")) is int and source["ticks"]>0:
+                    entry.update(pid=source["pid"],ticks=source["ticks"])
             mode, factor = source.get("estimate_mode"), source.get("estimate_multiplier")
             if mode in ("fixed", "adaptive", "partitioned", "disabled"):
                 entry["estimate_mode"] = mode
             if type(factor) is int and 1 <= factor <= 8:
                 entry["estimate_multiplier"] = factor
         self._external_fg_checked = time.monotonic()
+        # Separate opt-in XeSS setup, discovered only when its module is loaded.
+        # FSR and XeSS may both be installed in one game; never select one
+        # implicitly or replace a game DLL from a read-only discovery call.
+        if any(source["provider"]=="xess-fg" for source in self._external_fg_sources):
+            if getattr(self,"_xess_result",{}).get("appid")!=appid and getattr(self,"_xess_result",{}).get("state")!="waiting":
+                result=await self._xess_action("check",appid)
+                if appid==getattr(self,"_external_fg_game",None) and generation==getattr(self,"_external_fg_generation",0) and getattr(self,"_xess_result",{}).get("appid")!=appid and getattr(self,"_xess_result",{}).get("state")!="waiting":
+                    self._xess_result={**result,"appid":appid}
 
     async def report_current_framegen_game(self, appid=None, name=""):
         """Read-only launch detection, independent of opening the QAM card.
@@ -2081,7 +2122,8 @@ class Plugin:
             return {"ok": True}
         async with self._framegen_action_lock():
             self._framegen_context_game = appid
-            if getattr(self, "_framegen_result", {}).get("state") == "waiting":
+            if (getattr(self, "_framegen_result", {}).get("state") == "waiting"
+                    or getattr(self,"_xess_result",{}).get("state")=="waiting"):
                 self._framegen_scan_deferred = True
                 return {"ok": True}
             self._framegen_scan_deferred = False
@@ -2099,7 +2141,8 @@ class Plugin:
         for delay in FRAMEGEN_AUTO_RETRY_DELAYS:
             await asyncio.sleep(delay)
             async with self._framegen_action_lock():
-                if self._framegen_context_game != appid or getattr(self, "_framegen_result", {}).get("state") == "waiting":
+                if (self._framegen_context_game != appid or getattr(self, "_framegen_result", {}).get("state") == "waiting"
+                        or getattr(self,"_xess_result",{}).get("state")=="waiting"):
                     return
                 result = await self._framegen_action("check", appid)
                 if self._framegen_context_game != appid:
@@ -2113,7 +2156,8 @@ class Plugin:
 
     async def check_current_framegen(self, appid=None, name=""):
         async with self._framegen_action_lock():
-            if getattr(self, "_framegen_result", {}).get("state") == "waiting":
+            if (getattr(self, "_framegen_result", {}).get("state") == "waiting"
+                    or getattr(self,"_xess_result",{}).get("state")=="waiting"):
                 return await self.get_current_framegen_result()
             if (not isinstance(appid, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", appid)
                     or int(appid) > 0xffffffff):
@@ -2135,6 +2179,8 @@ class Plugin:
 
     async def change_current_framegen(self, enabled, appid):
         async with self._framegen_action_lock():
+            if getattr(self,"_xess_result",{}).get("state")=="waiting":
+                return await self.get_current_framegen_result()
             status = getattr(self, "_framegen_result", {})
             allowed = ("ready", "setup", "update") if enabled is True else ("enabled", "setup", "update", "restore_only")
             if (type(enabled) is not bool or appid != status.get("appid") or not status.get("folder")
@@ -2167,6 +2213,72 @@ class Plugin:
                 self._framegen_result = await self._finish_framegen_change(status, action)
                 if self._framegen_result["state"] != "waiting":
                     return
+
+    async def check_current_xess_framegen(self, appid):
+        from framegen_setup import game_id
+        async with self._framegen_action_lock():
+            current=getattr(self,"_framegen_context_game",None)
+            if game_id(appid) and current in (None,appid) and getattr(self,"_xess_result",{}).get("state")!="waiting":
+                if not getattr(self,"_framegen_result",{}).get("appid"):
+                    self._framegen_result={"appid":appid,"state":"unavailable"}
+                self._xess_result={**await self._xess_action("check",appid),"appid":appid}
+            return await self.get_current_framegen_result()
+
+    async def _xess_action(self, action, appid, folder=None, module=None):
+        try:
+            from framegen_setup import launch_ids
+            games=read_xess_framegen_registry()
+            current_folder=games.get(appid)
+            result=await asyncio.to_thread(framegen_command,"xess-"+action,appid,folder or current_folder,module)
+            if result["state"] in ("unavailable","waiting","unsupported"):
+                return result
+            folder=result["folder"]
+            if action=="enable":
+                for key in launch_ids(appid): games[key]=folder
+                write_xess_framegen_registry(games)
+            elif action=="disable":
+                write_xess_framegen_registry({key:value for key,value in games.items() if value!=folder})
+            elif result["state"]=="enabled" and current_folder!=folder:
+                result["state"]="setup"
+            return result
+        except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as error:
+            return {"state":"unavailable","message":"XeSS FG setup failed. "+str(error)[:180]}
+
+    async def _finish_xess_change(self,status,action):
+        result=await self._xess_action(action,status["appid"],status["folder"],status.get("module"))
+        return {**status,**result,"pending":action if result["state"]=="waiting" else None}
+
+    async def change_current_xess_framegen(self,enabled,appid):
+        async with self._framegen_action_lock():
+            if (getattr(self,"_framegen_result",{}).get("state")=="waiting"
+                    or getattr(self,"_framegen_context_game",None) not in (None,appid)):
+                return await self.get_current_framegen_result()
+            status=getattr(self,"_xess_result",{})
+            allowed=("ready","setup","update") if enabled is True else ("enabled","setup","update","restore_only")
+            if type(enabled) is not bool or status.get("appid")!=appid or not status.get("folder") or status.get("state") not in allowed:
+                return await self.get_current_framegen_result()
+            action="enable" if enabled else "disable"
+            self._xess_result=await self._finish_xess_change(status,action)
+            if self._xess_result["state"]=="waiting":
+                self._xess_waiting=asyncio.create_task(self._wait_xess_change(action))
+            return await self.get_current_framegen_result()
+
+    async def _wait_xess_change(self,action):
+        while True:
+            await asyncio.sleep(FRAMEGEN_EXIT_POLL_SECONDS)
+            async with self._framegen_action_lock():
+                status=getattr(self,"_xess_result",{})
+                if status.get("state")!="waiting": return
+                self._xess_result=await self._finish_xess_change(status,action)
+                if self._xess_result["state"]!="waiting": return
+
+    async def cancel_current_xess_framegen(self):
+        async with self._framegen_action_lock():
+            if getattr(self,"_xess_result",{}).get("state")=="waiting":
+                task=getattr(self,"_xess_waiting",None)
+                if task: task.cancel()
+                self._xess_result={"state":"unavailable","appid":self._xess_result.get("appid"),"message":"XeSS setup canceled."}
+            return await self.get_current_framegen_result()
 
     async def _framegen_action(self, action, appid, folder=None, module=None):
         try:
@@ -2303,7 +2415,7 @@ class Plugin:
         recorder = getattr(self, "_recorder", None)
         if recorder:
             await recorder.stop("plugin_unloaded")
-        for key in ("_draw_task", "_tdp_task", "_framegen_waiting", "_framegen_scan_task", "_external_fg_task"):
+        for key in ("_draw_task", "_tdp_task", "_framegen_waiting", "_framegen_scan_task", "_external_fg_task", "_xess_waiting"):
             task = getattr(self, key, None)
             if task is not None:
                 task.cancel()
@@ -2405,10 +2517,25 @@ class Plugin:
             if not sample:
                 if getattr(self,"_estimated_fps_history",None) is not None:
                     self._estimated_fps_history.clear()
+                if getattr(self,"_queued_fps_history",None) is not None:
+                    self._queued_fps_history.clear()
                 return {"active": False}
             # Only Advanced renders nominal external estimates, when the
             # current game's user explicitly selected the counter's basis.
             sources = self._fresh_external_sources(appid)
+            from claw_advanced import apply_xess_queued, QueuedFpsHistory
+            from framegen_setup import xess_relay_for_pid
+            # The Advanced receiver authenticated this sample's PID and app ID.
+            # Only trust the same user's bounded launcher-created observer ring.
+            eligible=next((s for s in sources if s.get("provider")=="xess-fg" and not s.get("ambiguous")
+                           and s.get("pid")==sample["source"] and type(s.get("ticks")) is int),None)
+            xess=xess_relay_for_pid(sample["source"],user_home().stat().st_uid,
+                                    expected_ticks=eligible["ticks"]) if eligible else None
+            if xess is not None:
+                sample=apply_xess_queued(sample,xess,sources)
+            if getattr(self,"_queued_fps_history",None) is None:
+                self._queued_fps_history=QueuedFpsHistory()
+            sample=self._queued_fps_history.update(appid,sample)
             if sources:
                 from claw_advanced import estimate_external_framegen
                 sample = estimate_external_framegen(sample, sources,

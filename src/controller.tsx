@@ -387,6 +387,7 @@ export function useClawController() {
       const launch=installer.callable("utilities/install_plugin");
       if (typeof launch !== "function") throw new Error("Installation API is not supported.");
       setUpdateStatus("Update request sent to Decky. Confirm installation in its dialog.");
+      // Retain the manifest identity so upgrades from Claw Metrics replace the installed plugin.
       void launch(release.asset_url, "Claw Metrics", release.version,
                   release.sha256, 2 /* UPDATE */).catch((error:unknown)=>{
         setUpdateFallback(release.asset_url);
@@ -398,7 +399,7 @@ export function useClawController() {
     }
   };
   const confirmGithubInstall = (release:GithubRelease) => {
-    const dialog=showModal(<ConfirmModal strTitle={"Claw Metrics "+release.tag}
+    const dialog=showModal(<ConfirmModal strTitle={"BetterOverlay "+release.tag}
       strOKButtonText="Install" onCancel={()=>dialog.Close()}
       onOK={()=>{ dialog.Close(); requestGithubInstall(release); }}>
       <div style={{padding:"8px 4px",minWidth:0,maxWidth:"100%"}}>
@@ -411,7 +412,7 @@ export function useClawController() {
           background:"#10283a",padding:10,borderRadius:8}}>{release.notes}</div>
         <p style={{fontSize:12,opacity:.83,marginBottom:0}}>
           Decky will download the ZIP, verify its SHA-256 checksum, and reload
-          the plugin. If the new interface does not appear, reload Claw Metrics
+          the plugin. If the new interface does not appear, reload BetterOverlay (listed as Claw Metrics)
           in Decky Settings → Plugins or restart Decky Loader. Restart a running
           game to load the updated Vulkan renderer; no device reboot is needed.
         </p>

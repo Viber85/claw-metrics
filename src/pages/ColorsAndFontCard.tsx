@@ -1,6 +1,6 @@
-import {FiFolder} from "react-icons/fi";
+import {FiChevronRight} from "react-icons/fi";
 import {BackgroundEditor} from "./BackgroundEditor";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ButtonItem,
   DialogButton,
@@ -15,6 +15,8 @@ import { FaPalette, FaChevronRight, FaPlay, FaPen } from "react-icons/fa";
 import * as Core from "../controller";
 import {styleSlotIds,styleLayoutFrom,styleMetricUpdatesFrom,independentColors} from "../style-presets";
 import {SavedOverlayPreview} from "../modular/SavedOverlayPreview";
+import {gameScenes} from "../modular/scene";
+import {previewFontCSS} from "../modular/preview-fonts";
 import {preset,validate} from "../modular/model";
 import {fontPreviewChoices} from "../modular/font-preview";
 import {fontFamily,fontItalicLabel,fontWeightNames} from "../modular/font-options";
@@ -168,29 +170,75 @@ export function ColorsAndFontCard({vm}:{vm:Core.ClawController}) {
 }
 
 export function MyOverlays({vm}:{vm:Core.ClawController}){
- return <AccordionCard id="colors" title="My overlays" subtitle={styleSlotIds.filter(id=>vm.settings.style_presets?.[id]).length+" saved"} icon={<FiFolder/>}
-   open={vm.openSection==="colors"} onToggle={()=>vm.toggleSection("colors")}>
-    <SavedList vm={vm}/>
- </AccordionCard>
+ const count=styleSlotIds.filter(id=>vm.settings.style_presets?.[id]).length;
+ return <div data-section="colors" className="bo-library">
+   <style>{previewFontCSS}</style>
+   <div className="bo-library-heading"><strong>My overlays</strong><small>{count} saved</small></div>
+   <SavedList vm={vm}/>
+ </div>
 }
 /** Project each saved slot using the very same settings that Load would apply.
  * This is sample-only: the current overlay, RPCs and the stored slot are untouched.
  */
+function savedPreview(settings:Core.Settings,slot:string){
+ try{
+   const saved=settings.style_presets[slot];
+   if(!saved)return null;
+   const data:Core.Settings={...settings,...styleLayoutFrom(saved),...styleMetricUpdatesFrom(saved,settings),
+     colors:independentColors(saved.colors,Core.defaultColors),font_weight:saved.font_weight,
+     fps_bold:saved.fps_bold,token_weights:{...saved.token_weights},token_colors:{...saved.token_colors}};
+   const layout=validate(data.modular_enabled&&data.modular_layout?data.modular_layout:preset(data.hud_orientation,data));
+   return {data,layout};
+ }catch{return null}
+}
 function SavedSlotPreview({settings,slot}:{settings:Core.Settings;slot:string}){
- const preview=useMemo(()=>{
-   try{
-     const saved=settings.style_presets[slot];
-     if(!saved)return null;
-     const data:Core.Settings={...settings,...styleLayoutFrom(saved),...styleMetricUpdatesFrom(saved,settings),
-       colors:independentColors(saved.colors,Core.defaultColors),font_weight:saved.font_weight,
-       fps_bold:saved.fps_bold,token_weights:{...saved.token_weights},token_colors:{...saved.token_colors}};
-     const layout=validate(data.modular_enabled&&data.modular_layout?data.modular_layout:preset(data.hud_orientation,data));
-     return {data,layout};
-   }catch{return null}
- },[settings,slot]);
+ const preview=useMemo(()=>savedPreview(settings,slot),[settings,slot]);
  return <div className="claw-preset-preview" aria-hidden="true">
    {preview?<SavedOverlayPreview layout={preview.layout} settings={preview.data} maxHeight={128}/>:<div className="cm-saved-preview"><small>Preview unavailable</small></div>}
  </div>;
+}
+// Session-local history is rebuilt from confirmed active slots, not by guessing
+// from arbitrary slot IDs or from optimistic writes that have not succeeded.
+let recentSlots:string[]=[];
+export function useRecentOverlays(vm:Core.ClawController){
+ const [recent,setRecent]=useState(()=>recentSlots);
+ const {settings,ready,status,loadedPreset}=vm;
+ useEffect(()=>{
+   const slot=settings.active_style;
+   if(!ready||!slot||!loadedPreset||status.startsWith('Saving')||status.startsWith('Save failed')||slot===recentSlots[0])return;
+   recentSlots=[slot,...recentSlots.filter(id=>id!==slot)].slice(0,12);
+   setRecent(recentSlots);
+ },[settings.active_style,ready,status,loadedPreset]);
+ return recent;
+}
+function QuickOverlayCard({vm,slot,index}:{vm:Core.ClawController;slot:string;index:number}){
+ const preview=useMemo(()=>savedPreview(vm.settings,slot),[vm.settings,slot]);
+ const title=vm.styleTitle(slot);
+ const load=()=>{if(vm.ready&&preview)vm.loadPreset(slot)};
+ return <div className="bo-recent-card">
+   {/* Native Steam buttons may paint a background above child artwork.
+       Keep the sample a sibling and the label the sole focusable target. */}
+   <div className="bo-recent-art" aria-hidden="true" style={{background:'center/cover url('+[gameScenes.Fantasy,gameScenes.Racing][index%2]+')'}}>
+     <div className="claw-preset-preview">
+       {preview?<SavedOverlayPreview layout={preview.layout} settings={preview.data} minHeight={72} maxHeight={72}/>:<div className="cm-saved-preview"><small>Preview unavailable</small></div>}
+     </div>
+   </div>
+   <DialogButton className="bo-recent-load" aria-label={"Load "+title} disabled={!vm.ready||!preview} onClick={load}>
+     <span>{title}</span><FiChevronRight aria-hidden="true"/>
+   </DialogButton>
+ </div>;
+}
+export function RecentOverlays({vm,recent}:{vm:Core.ClawController;recent:string[]}){
+ const saved=styleSlotIds.filter(id=>vm.settings.style_presets?.[id]);
+ const candidates=saved.filter(id=>id!==vm.settings.active_style);
+ const recentSaved=recent.filter(id=>candidates.includes(id));
+ const shown=[...recentSaved,...candidates.filter(id=>!recentSaved.includes(id))].slice(0,2);
+ return <section className="bo-recent">
+   <div className="bo-recent-title"><strong>{recentSaved.length>=shown.length&&shown.length>0?'Recent overlays':'Saved overlays'}</strong><small>{saved.length} saved</small></div>
+   {shown.length>0?<Focusable flow-children="row" className="bo-recent-grid">
+      {shown.map((slot,index)=><QuickOverlayCard key={slot} slot={slot} index={index} vm={vm}/>)}
+    </Focusable>:<div className="bo-empty">{saved.length?'No other saved overlays.':'Save a design from the editor to see it here.'}</div>}
+ </section>;
 }
 function SavedList({vm}:{vm:Core.ClawController}){
  const {settings,loadedPreset,styleTitle,presetDirty,ready,loadPreset,renameStyle,confirmAction,deletePreset}=vm;

@@ -3,6 +3,7 @@ const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),pat
 (async()=>{
  const app=await esbuild.build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
 import {createRoot} from 'react-dom/client';
+import pkg from './package.json';
 import plugin from './src/index';
 import {defaults} from './src/controller';
 import {group,metric} from './src/modular/model';
@@ -31,12 +32,12 @@ window.rpc=async(name,...args)=>{
  if(name==='get_settings')return structuredClone(settings);
  if(name==='get_info')return {config_readable:true,layout_spacing_supported:true};
  if(name==='get_modular_info')return {home:'/home'};
- if(name==='get_installed_version')return {version:'0.4.33'};
+ if(name==='get_installed_version')return {version:pkg.version};
  if(name==='get_restart_offer')return {pending:false};
  return {ok:true};
 };
 const p=plugin();window.plugin=p;
-createRoot(document.getElementById('root')).render(p.content);
+createRoot(document.getElementById('root')).render(<>{p.titleView}{p.content}</>);
 `},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock-decky',setup(b){
  b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));
  b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?
@@ -69,9 +70,41 @@ createRoot(document.getElementById('root')).render(p.content);
     }
   };
   try{
-   for(let i=0;i<60&&!q('.cm-open:not(:disabled)');i++)await wait();
+   for(let i=0;i<60&&(!q('.cm-open:not(:disabled)')||!q('#root > div')?.textContent.startsWith('BetterOverlayv'));i++)await wait();
+   check(window.plugin.name==='Claw Metrics','Decky identity changed');
+   check(q('#root > div')?.textContent.startsWith('BetterOverlayv'),'Missing visible BetterOverlay header or installed version');
+   const tab=(label)=>all('.bo-tab').find(b=>b.textContent===label);
+   check(all('.bo-tab').map(b=>b.textContent).join('|')==='Overlay|My overlays|Setup','Missing QAM tabs');
+   check(tab('Overlay').getAttribute('aria-pressed')==='true','Overlay not selected by default');
+   check(q('.cm-thumb')&&q('.bo-recent-card')&&q('[data-section="layout"]')&&q('[data-section="renderer"]'),'Missing overlay controls');
+   check(all('.bo-recent-load').length===2,'Missing two alternate saved previews');
+   check(!q('[data-section="activation"]')&&!section(),'Setup / library not separated from Overlay');
+   const checkTabGeometry=()=>{
+      const root=q('#root').getBoundingClientRect();
+      for(const b of all('.bo-tab,.cm-open,.cm-power,.bo-recent-load,.cm-current button,.claw-accordion-header button')){
+        const box=b.getBoundingClientRect();
+        check(box.height>=44&&box.left>=root.left-1&&box.right<=root.right+1,'QAM target overflow/too small: '+b.textContent);
+      }
+   };
+   checkTabGeometry();
+   await click(q('[data-section="renderer"] button'));
+   check(all('.bo-renderer-options button').length===2,'Native/advanced renderer controls lost');
+   await click(q('[data-section="renderer"] button'));
+   await click(q('[aria-label="Overlay actions"]'));
+   check(q('.cm-actions')?.textContent.includes('Import JSON')&&q('.cm-actions')?.textContent.includes('Previous design'),'Overlay actions lost');
+   await click(q('[aria-label="Overlay actions"]'));
+   await click(tab('Setup'));
+   check(q('[data-section="activation"]')&&q('[data-section="advanced"]'),'Setup controls missing');
+   check(!q('.cm-open')&&!q('.bo-recent-card'),'Overlay still mounted in Setup tab');
+   checkTabGeometry();
+   await click(q('[data-section="activation"] .claw-accordion-header button'));
+   check(q('[data-section="activation"]').textContent.includes('Copy launch command'),'Activation lost');
+   await click(q('[data-section="advanced"] .claw-accordion-header button'));
+   check(q('[data-section="advanced"]').textContent.includes('Updates')&&q('[data-section="advanced"]').textContent.includes('Generated Frames')&&q('[data-section="advanced"]').textContent.includes('Diagnostics'),'Advanced controls lost');
+   await click(tab('My overlays'));
    check(section(),'Missing My overlays QAM section (real src/index.tsx)');
-   await click(q('.claw-accordion-header button',section()));
+   check(!q('[data-section="activation"]'),'Setup remains mounted in library');
+
    await document.fonts.ready;await wait();await checkGeometry();
    check(q('.claw-preset-preview-note',section()).textContent==='Previews use sample readings.','No sample disclosure');
    check(q('.claw-preset-heading',cards()[0]).getAttribute('aria-expanded')==='true','Loaded slot expansion changed');
@@ -94,6 +127,7 @@ createRoot(document.getElementById('root')).render(p.content);
    await click(q('.claw-preset-heading',cards()[1]));
    check(window.calls.slice(originalRpc).every(([name])=>name==='set_tdp_game_context'||name==='report_current_framegen_game'||name==='get_restart_offer'),'Expanding/collapsing previews requested telemetry or changed state');
    document.getElementById('root').style.width='256px';await wait();await checkGeometry();
+   checkTabGeometry();
    await click(q('.claw-preset-heading',cards()[1]));
    await click(q('.claw-preset-actions button',cards()[1]));
    for(let i=0;i<60&&!savedCalls().length;i++)await wait();
@@ -101,7 +135,26 @@ createRoot(document.getElementById('root')).render(p.content);
    check(sent?.active_style==='2'&&sent.modular_layout.root.children[0].id==='saved-icon','Load action changed');
    check(sent.style_presets[1].modular_layout.root.children[0].id==='saved-fps','Load action mutated another slot');
    check(q('[data-loaded="true"] .claw-preset-heading-name',section())?.textContent==='Vertical','Loaded status did not change');
-   document.body.dataset.result='PASS actual QAM entrypoint: saved previews, collapsed & expanded slots, legacy/fallback, per-style styling, no extra RPCs, 320/256px widths, original Load action';
+   await click(tab('Overlay'));
+   checkTabGeometry();
+   check(q('.cm-current strong').textContent.includes('Vertical'),'Active name not updated after library load');
+   const recent=all('.bo-recent-load').find(b=>b.getAttribute('aria-label')==='Load Horizontal');
+   const writesBefore=savedCalls().length;
+   await click(recent);
+   for(let i=0;i<60&&savedCalls().length===writesBefore;i++)await wait();
+   check(savedCalls().length===writesBefore+1,'Quick load did not use exactly one settings write');
+   check(savedCalls().at(-1)?.[1]?.active_style==='1'&&savedCalls().at(-1)?.[1]?.modular_layout.root.children[0].id==='saved-fps','Quick load did not use original saved layout path');
+   check(savedCalls().at(-1)?.[1]?.style_presets[2].modular_layout.root.children[0].id==='saved-icon','Quick load mutated another slot');
+   check(q('.cm-current strong').textContent.includes('Horizontal'),'Active name not updated after quick load');
+   const art=all('.bo-recent-card').find(c=>q('.bo-recent-load',c).getAttribute('aria-label')==='Load Vertical')?.querySelector('.bo-recent-art');
+   const artWrites=savedCalls().length;
+   const artRect=art?.getBoundingClientRect();
+   const artTarget=document.elementFromPoint(artRect.left+artRect.width/2,artRect.top+artRect.height/2);
+   check(artTarget?.classList.contains('bo-recent-load'),'Artwork was not covered by the native button hit area');
+   await click(artTarget);
+   for(let i=0;i<60&&savedCalls().length===artWrites;i++)await wait();
+   check(savedCalls().length===artWrites+1&&savedCalls().at(-1)?.[1]?.active_style==='2','Touching artwork did not call same load action once');
+   document.body.dataset.result='PASS actual QAM entrypoint: BetterOverlay tabs/identity, renderer/actions/setup, safe quick load, saved previews, collapsed & expanded slots, legacy/fallback, per-style styling, no extra RPCs, 320/256px widths, original Load action';
   }catch(e){document.body.dataset.result='FAIL '+e.message}
   finally{window.plugin?.onDismount();document.getElementById('root').remove();}
  };

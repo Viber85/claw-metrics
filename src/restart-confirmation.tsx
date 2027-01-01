@@ -71,7 +71,7 @@ export function installRestartConfirmation():()=>void {
         if(!stopped)errorDialog("The restart was not confirmed. If Decky is still running, restart Decky Loader from Decky Settings.");
       }
     };
-    modal=showModal(<ConfirmModal strTitle={"Claw Metrics "+offer.version+" installed"}
+    modal=showModal(<ConfirmModal strTitle={"BetterOverlay "+offer.version+" installed"}
       strOKButtonText="Restart Decky" strCancelButtonText="Later"
       onOK={()=>{void finish(true)}} onCancel={()=>{void finish(false)}}>
       <div style={{fontSize:14,lineHeight:1.5,overflowWrap:"anywhere"}}>

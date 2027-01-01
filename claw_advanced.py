@@ -113,12 +113,12 @@ def estimate_policy(value):
     if type(multiplier) is not int or not 2 <= multiplier <= 8:
         multiplier = 2
     return {"basis": basis, "multiplier": multiplier,
-            **({"provider": value["provider"]} if value.get("provider") in ("mako","lsfg-vk") else {})}
+            **({"provider": value["provider"]} if value.get("provider") in ("mako","lsfg-vk","xess-fg") else {})}
 
 
 def external_estimate_factor(sources, policy):
     """Only one current source and a nominal fixed factor; never infer activation."""
-    possible = [s for s in sources if s.get("status") in ("active", "detected")]
+    possible = [s for s in sources if s.get("provider")!="xess-sr" and s.get("status") in ("active", "detected")]
     if len(possible) != 1:
         return None
     source = possible[0]
@@ -137,6 +137,14 @@ def external_estimate_factor(sources, policy):
             pass
         else:
             factor = estimate_policy(policy)["multiplier"]
+    elif source.get("provider") == "xess-fg":
+        # Explicit user assertion only for a loaded, unobserved Intel runtime.
+        # If SDK telemetry exists, prefer counts even when FG is disabled.
+        if source.get("status")!="detected" or source.get("telemetry")=="queued" or source.get("ambiguous"):
+            return None
+        factor=estimate_policy(policy)["multiplier"]
+        if not 2<=factor<=4:
+            return None
     else:
         return None
     return source, factor
@@ -150,7 +158,7 @@ def estimate_external_framegen(sample, sources, policy):
     Classified internal FG always takes priority; do not combine providers.
     """
     policy = estimate_policy(policy)
-    if policy["basis"] == "off":
+    if sample.get("xess_queued") or policy["basis"] == "off":
         return sample
     chosen = external_estimate_factor(sources, policy)
     if not chosen:
@@ -224,3 +232,55 @@ class EstimatedFpsHistory:
             self.points = self.points[-120:]
         return {**sample, "graphs": {**sample.get("graphs", {}),
                   "graph.estimated_fg": [fps for _, fps in self.points]}}
+
+def apply_xess_queued(sample, observed, sources):
+    """Use actual SDK/DXGI corroborated queued groups, not displayed timings.
+    Group timestamps only delimit a rate sampling window; generated frametime
+    data is intentionally empty. Real classified FSR has strict priority.
+    """
+    readings=sample.get("readings",{})
+    internal=re.fullmatch(r"FG\s+([0-9]+(?:\.[0-9]+)?)",str(readings.get("fps.generated","")))
+    if (internal and float(internal[1])>0) or sample.get("graphs",{}).get("graph.generated"):
+        return sample
+    other=[s for s in sources if s.get("provider") not in ("xess-sr","xess-fg")
+           and s.get("status") in ("active","detected")]
+    xess=[s for s in sources if s.get("provider")=="xess-fg"]
+    if other or len(xess)!=1 or xess[0].get("ambiguous"):
+        return sample
+    # In warm-up, an observed SDK status still blocks a stale nominal estimate.
+    if not all(key in observed for key in ("game","output","generated")):
+        return {**sample,"xess_queued":{"at":observed["at"],"enabled":observed["enabled"]}}
+    game,output=round(observed["game"]),round(observed["output"])
+    generated=max(0,output-game)
+    return {**sample,
+            "readings":{**readings,"fps.game":f"GAME {game}","fps.generated":f"FG {generated}",
+                        "fps.output":f"OUT {output}"},
+            "graphs":{**sample.get("graphs",{}),"graph.generated":[],"graph.game":[],"graph.output":[]},
+            "xess_queued":{"at":observed["at"],"enabled":observed["enabled"],"generated_fps":generated}}
+
+
+class QueuedFpsHistory:
+    """Rate history based on validated SDK group counts (not an estimate
+    and not timestamps of individual generated display frames)."""
+    def __init__(self):
+        self.clear()
+    def clear(self):
+        self.key=None
+        self.points=[]
+    def update(self,appid,sample):
+        queued=sample.get("xess_queued")
+        if not queued or not queued.get("enabled") or "generated_fps" not in queued:
+            self.clear()
+            return sample
+        key=(appid,sample.get("source"),sample.get("identity"))
+        stamp=queued.get("at")
+        if type(stamp) not in (int,float) or not math.isfinite(stamp):
+            self.clear()
+            return sample
+        if key!=self.key or (self.points and (stamp<self.points[-1][0] or stamp-self.points[-1][0]>STALE)):
+            self.points=[]
+            self.key=key
+        if not self.points or stamp>self.points[-1][0]:
+            self.points.append((stamp,queued["generated_fps"]))
+            self.points=self.points[-120:]
+        return {**sample,"graphs":{**sample.get("graphs",{}),"graph.queued_fg":[n for _,n in self.points]}}

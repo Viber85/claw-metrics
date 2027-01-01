@@ -1,3 +1,34 @@
+# BetterOverlay
+
+## v0.4.34 — BetterOverlay
+
+The former Claw Metrics now has a new display name, an indigo vector icon and a reorganized Decky QAM: Overlay, My overlays and Setup. Existing overlays, layout/editor files, launch options and in-place updates retain their original compatibility identifiers. **Upgrade existing installations normally**; do not uninstall or rename the old plugin directory. Decky Loader uses the legacy `Claw Metrics` manifest identity for safe replacement, and older installers use the `ClawMetrics-v*.zip` alias. The branded and compatibility downloads contain the same tested package. Existing data remains under `~/.config/ClawMetrics/`.
+
+### XeSS Frame Generation (experimental on Proton)
+
+- In a running game's QAM, open **Setup → Advanced → Generated Frames**.
+  XeSS Super Resolution and XeSS FG library detection are distinct. A loaded
+  DLL does not establish that upscaling or frame generation is active.
+- **Check XeSS FG compatibility** identifies the game's library. Optional
+  **Install XeSS FG telemetry observer** is explicit, reversible and waits
+  for the game to close; it accepts only exact Intel SDK 2.1.0, 2.1.1 and
+  3.0.2 DLL hashes and matching export names and ordinals.
+  **Restore original Intel XeSS FG DLL** reverses the installation.
+  Unknown or ambiguous versions remain unchanged.
+- Launch again using the existing BetterOverlay launch command and toggle
+  XeSS FG in the game. Add Game FPS, Generated FPS, Output FPS and Generated
+  Frame Graph in the Advanced editor. SDK/DXGI-corroborated counts are queued
+  frames, not proof of actual display or individual generated-frame timing.
+  The graph uses generated FPS history (FPS axis), not fabricated frametimes.
+  When only the library is detected, the optional user-selected Game/Output
+  FPS basis and nominal multiplier 2–4 yield explicitly marked estimates.
+  The app will not merge multiple FG providers or override verified FSR.
+- Cross-compilation, exact PE exports, synthetic observer/rate and UI tests
+  are automated. Physical Proton game compatibility is still experimental.
+  Test offline/single-player first; do not install observers in games whose
+  anti-cheat or integrity policy disallows DLL replacement.
+
+
 ## v0.4.33 — Multi-selection and precise grouping
 
 - Select multiple metrics to add them to an existing group or create a new group while preserving their layout.

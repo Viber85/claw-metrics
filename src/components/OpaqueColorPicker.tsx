@@ -150,7 +150,7 @@ export function OpaqueColorPicker({title,hex,closeModal,onConfirm}:OpaqueColorPi
   const ta=doc.createElement('textarea');ta.value=text;ta.readOnly=true;ta.style.position='fixed';ta.style.left='-9999px';doc.body.appendChild(ta);
   try{ta.select();copied=doc.execCommand('copy')}catch{}finally{ta.remove();active?.focus()}
   if(!copied){try{await doc.defaultView?.navigator.clipboard?.writeText(text);copied=!!doc.defaultView?.navigator.clipboard?.writeText}catch{}}
-  setMessage(copied?'HEX copied.':'HEX copied within Claw Metrics.');
+  setMessage(copied?'HEX copied.':'HEX copied within BetterOverlay.');
  };
  const paste=async()=>{
   let value:string|null=null;

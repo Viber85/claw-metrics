@@ -25,6 +25,7 @@ SUPPORTED_DLLS = {DLL, COMBINED}
 DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
 BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    'daca6693d3c500ea7cb36aaacc30b6d1a2b7e9c55d82dd2cc9d90eac19887836',  # v0.4.33
     '250dff78806e1fa4fcdc38e3c9a6d57be9c8717ae31d5eff48f08ee84420e598',  # v0.4.32
     'f4543484c656c117f6ffa349f0234fe7c90e9c2bc19b21320732ba7c0f3863b0',  # v0.4.31
     '72d91b58a8af441ecdeed5374d1977ece621fb638e6ccfa05d018b58fbecbb01',  # v0.4.30
@@ -316,6 +317,108 @@ def process_matches(process, ids):
 # below are documented external interfaces, not an FPS counting interface.
 # https://git.lsfg-vk.dev/lsfg-vk/tree/lsfg-vk-layer/CMakeLists.txt
 # https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/RUNTIME-TRANSITIONS.md#context-records
+XESS_FG = 'libxess_fg.dll'
+XESS_SR = {'libxess.dll','libxess_dx11.dll'}
+XESS_BACKUP = 'libxess_fg.claw-original.dll'
+# Official Intel SDK releases (SHA-256 of bin/libxess_fg.dll). Never guess an
+# unknown DLL's ABI, or replace a game/mod-provided implementation.
+XESS_ORIGINALS = {
+    '7fa2116e987a6fcc621e7be791461ca49988490ee3a4bc008ebb9796a057e1db': '211',  # SDK 2.1.0
+    'e042a111df5e4d3e5fe9d1779b54890f42a54d3ea47487673b07003b931f2568': '211',  # SDK 2.1.1
+    'ec5e0c65e075570c6ede72618bb666d0be0c2e10b2ea9762c0fe8cb8e375ab27': '302',  # SDK 3.0.2
+}
+# Keep prior *verified, published* observer hashes here on version bumps so
+# users can restore or update without an obsolete installer.
+PREVIOUS_XESS_PROXIES = set()
+XESS_WIRE = struct.Struct('<IIQ')
+XESS_EVENT = struct.Struct('<QQII')
+XESS_WIRE_SIZE = XESS_WIRE.size + 256 * XESS_EVENT.size
+
+def xess_relay(env, uid, now_ns=None):
+    """Read an observer ring, scoped to a same-user game's launcher env.
+    Each record represents ONE accepted app Present group, not a per-frame time.
+    """
+    raw = env.get(b'CLAW_XESS_FILE')
+    if not raw:
+        return None
+    path = Path(os.fsdecode(raw))
+    if (not path.is_absolute() or path.parent.name != 'claw-framegen'
+            or not re.fullmatch(r'xess\.[A-Za-z0-9]{8}', path.name)):
+        return None
+    now_ns = time.time_ns() if now_ns is None else now_ns
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != uid or st.st_size != XESS_WIRE_SIZE:
+            return None
+        before = os.pread(fd,4,4)
+        data = os.pread(fd,XESS_WIRE_SIZE,0)
+        after = os.pread(fd,4,4)
+        if len(data)!=XESS_WIRE_SIZE or len(before)!=4 or before!=after:
+            return None
+        magic,guard,last = XESS_WIRE.unpack_from(data)
+        if magic != 0x31474658 or guard % 2 or before != struct.pack('<I',guard) or not last:
+            return None
+        points=[]
+        for seq in range(max(1,last-255),last+1):
+            stamp,actual,count,enabled=XESS_EVENT.unpack_from(data,16+((seq-1)%256)*24)
+            if actual!=seq or not 1<=count<=4 or enabled not in (0,1) or (not enabled and count!=1):
+                return None
+            if stamp>now_ns or now_ns-stamp>2_000_000_000:
+                continue
+            if points and stamp<=points[-1][0]:
+                return None
+            points.append((stamp,count,enabled))
+        if not points or now_ns-points[-1][0]>500_000_000:
+            return None
+        for i in range(len(points)-1,0,-1):
+            if points[i][0]-points[i-1][0]>500_000_000 or points[i][2]!=points[i-1][2]:
+                points=points[i:]
+                break
+        points=[p for p in points if points[-1][0]-p[0]<=1_000_000_000]
+        state='inactive' if not points[-1][2] else 'active' if any(p[1]>1 for p in points) else 'detected'
+        result={'status':state,'at':points[-1][0]/1e9,'enabled':bool(points[-1][2])}
+        duration=(points[-1][0]-points[0][0])/1e9
+        if duration>=.25:
+            game=(len(points)-1)/duration
+            output=sum(p[1] for p in points[1:])/duration
+            if 0<game<=1000 and game<=output<=4000:
+                result.update(game=game,output=output,generated=output-game)
+        return result
+    except (OSError,ValueError,OverflowError,struct.error):
+        return None
+    finally:
+        if fd is not None: os.close(fd)
+
+
+def xess_relay_for_pid(pid, uid, proc=Path('/proc'), now_ns=None, expected_ticks=None):
+    try:
+        process=proc/str(pid)
+        if type(pid) is not int or pid<1 or process.stat().st_uid!=uid:
+            return None
+        ticks=process_ticks(process)
+        with (process/'environ').open('rb') as file:
+            env=dict(x.split(b'=',1) for x in file.read(131072).split(b'\0') if b'=' in x)
+        # Runtime helper already verified the exact PID/start identity and
+        # executable module. Skip expensive maps scans on each overlay poll.
+        if expected_ticks is not None:
+            if ticks!=expected_ticks: return None
+        else:
+            with (process/'maps').open(encoding='utf-8',errors='surrogateescape') as file:
+                mapped=False
+                for line in file.read(4*1024*1024).splitlines():
+                    fields=line.split(maxsplit=5)
+                    if len(fields)==6 and 'x' in fields[1] and fields[4]!='0' and Path(fields[5]).name.casefold()==XESS_FG:
+                        mapped=True
+                        break
+            if not mapped: return None
+        result=xess_relay(env,uid,now_ns)
+        return result if ticks and process_ticks(process)==ticks else None
+    except (OSError,ValueError,TypeError):
+        return None
+
+
 LSFG_LAYER = re.compile(r'^liblsfg-vk(?:-layer)?(?:\.x86)?\.so(?:\.[0-9]+)*$')
 MAKO_LAYER = re.compile(r'^libmako-render\.so(?:\.[0-9]+)*$')
 MAKO_RECORD = re.compile(r'([1-9][0-9]*)-([1-9][0-9]*)-frame-generation-([0-9]+)\.json')
@@ -372,6 +475,11 @@ def external_game_processes(appid, proc):
                         layers.add('mako')
                     if LSFG_LAYER.fullmatch(name):
                         layers.add('lsfg-vk')
+                    # Presence of a Proton PE module does not prove active FG or SR.
+                    if name.casefold() == XESS_FG:
+                        layers.add('xess-fg')
+                    if name.casefold() in XESS_SR:
+                        layers.add('xess-sr')
             if layers and process_ticks(process) == ticks and process.stat().st_uid == os.geteuid():
                 yield process, ticks, layers, env
         except (OSError, RuntimeError, ValueError):
@@ -549,7 +657,14 @@ def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
     mako_loaded = lsfg_loaded = False
     contexts = set()
     lsfg_factors = set()
+    xess_sr=False
+    xess_states=[]
     for process, ticks, layers, env in islice(external_game_processes(appid, proc), MAX_EXTERNAL_PROCESSES):
+        if 'xess-sr' in layers:
+            xess_sr=True
+        if 'xess-fg' in layers:
+            measured=xess_relay(env,os.geteuid(),now_ms*1_000_000)
+            xess_states.append((int(process.name),ticks,measured))
         if 'mako' in layers:
             mako_loaded = True
             contexts.update(mako_contexts(home, process, ticks, env, now_ms))
@@ -584,6 +699,18 @@ def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
             if factor is not None:
                 source['estimate_mode'] = 'fixed' if factor > 1 else 'disabled'
                 source['estimate_multiplier'] = factor
+        sources.append(source)
+    if xess_sr:
+        sources.append({'provider':'xess-sr','label':'XeSS Super Resolution','status':'detected'})
+    if xess_states:
+        verified_states=[v for _,_,v in xess_states if v]
+        source={'provider':'xess-fg','label':'XeSS Frame Generation','status':'detected'}
+        if len(xess_states)==1:
+            source.update(pid=xess_states[0][0],ticks=xess_states[0][1])
+            if len(verified_states)==1:
+                source.update(status=verified_states[0]['status'],telemetry='queued')
+        elif len(xess_states)>1:
+            source['ambiguous']=True
         sources.append(source)
     return sources
 
@@ -640,7 +767,7 @@ def game_running(folder, appid, proc=Path('/proc')):
                     if len(fields) != 6:
                         continue
                     mapped = Path(fields[5].removesuffix(' (deleted)'))
-                    if (mapped.name.casefold() in DETECTABLE_DLLS | BACKUP_TARGETS.keys()
+                    if (mapped.name.casefold() in DETECTABLE_DLLS | BACKUP_TARGETS.keys() | {XESS_FG,XESS_BACKUP}
                             and mapped.is_absolute() and mapped.parent.resolve() == folder):
                         return True
         except (OSError, RuntimeError):
@@ -808,6 +935,196 @@ def game_bridge(folder, adapter, action, appid, module=DLL):
         return 'update' if backup_hash else 'ready'
 
 
+def verify_xess_exports(path):
+    """Complete PE64 export signature: named and ordinal-only bindings.
+    Intel 2.1.x exposes 69 named functions; 3.0.2 has 26 noname entries.
+    The original is independently pinned by official SDK hash.
+    """
+    if not dll_digest(path):
+        raise ValueError('XeSS FG DLL missing.')
+    data=path.read_bytes()
+    try:
+        def unpack(fmt, off):
+            return struct.unpack_from('<'+fmt,data,off)
+        pe,=unpack('I',60)
+        if data[pe:pe+4]!=b'PE\0\0': raise ValueError
+        machine,sections=unpack('HH',pe+4)
+        optional_size,characteristics=unpack('HH',pe+20)
+        optional=pe+24
+        if machine!=0x8664 or not characteristics&0x2000 or not 1<=sections<=96 or optional_size<120 or unpack('H',optional)[0]!=0x20b:
+            raise ValueError
+        mappings=[unpack('IIII',optional+optional_size+40*i+8) for i in range(sections)]
+        def locate(rva,size):
+            for _,address,raw_size,raw in mappings:
+                offset=rva-address
+                if 0<=offset and offset+size<=raw_size and raw+offset+size<=len(data):
+                    return raw+offset
+            raise ValueError
+        export_rva,export_size=unpack('II',optional+112)
+        if not export_rva or export_size<40: raise ValueError
+        base,functions,count,func_rva,names_rva,ordinal_rva=unpack('IIIIII',locate(export_rva,40)+16)
+        if base!=1 or (functions,count) not in ((69,69),(57,31)): raise ValueError
+        addresses=unpack(f'{functions}I',locate(func_rva,functions*4))
+        names=unpack(f'{count}I',locate(names_rva,count*4))
+        ordinals=unpack(f'{count}H',locate(ordinal_rva,count*2))
+        if len(set(ordinals))!=count or max(ordinals)>=functions or any(not rva for rva in addresses):
+            raise ValueError
+        result={i+base:None for i in range(functions)}
+        for rva,ordinal in zip(names,ordinals):
+            offset=locate(rva,1)
+            end=data.find(b'\0',offset,offset+160)
+            if end<0: raise ValueError
+            result[base+ordinal]=data[offset:end]
+        if len(set(x for x in result.values() if x))!=count:
+            raise ValueError
+        if not {b'xefgSwapChainSetPresentId',b'xefgSwapChainGetLastPresentStatus',
+                b'xefgSwapChainD3D12GetSwapChainPtr',b'xefgSwapChainDestroy'}<=set(result.values()):
+            raise ValueError
+        return result
+    except (struct.error,ValueError) as error:
+        raise ValueError('XeSS FG DLL export signature is not recognized.') from error
+
+
+def xess_module_at(folder):
+    matches=[]
+    for entry in folder.iterdir():
+        name=entry.name.casefold()
+        if name in {XESS_FG,XESS_BACKUP}:
+            if entry.is_symlink() or not entry.is_file():
+                raise ValueError('XeSS FG module is not a regular file.')
+            matches.append(entry)
+    targets=[p for p in matches if p.name.casefold()==XESS_FG]
+    backups=[p for p in matches if p.name.casefold()==XESS_BACKUP]
+    if len(targets)>1 or len(backups)>1:
+        raise ValueError('Ambiguous XeSS FG DLL capitalization.')
+    if targets: return targets[0]
+    return folder / (backups[0].name[:-len('.claw-original.dll')]+'.dll') if backups else None
+
+
+def find_xess_module(home,appid,path=None,proc=Path('/proc')):
+    ids={key.encode() for key in launch_ids(appid)}
+    loaded=set()
+    for process in islice(steam_processes(proc),4096):
+        if not process_matches(process,ids): continue
+        try:
+            with (process/'maps').open(encoding='utf-8',errors='surrogateescape') as file:
+                for line in file.read(4*1024*1024).splitlines():
+                    fields=line.split(maxsplit=5)
+                    if len(fields)!=6: continue
+                    mapped=Path(fields[5])
+                    if mapped.name.casefold()==XESS_FG and mapped.is_absolute() and mapped.is_file() and not mapped.is_symlink():
+                        loaded.add(mapped.parent.resolve(strict=True)/mapped.name)
+        except (OSError,RuntimeError): continue
+    if len(loaded)>1: raise ValueError('Multiple XeSS FG DLLs loaded; close other instances.')
+    if loaded: return loaded.pop(), True
+    if path:
+        root=path.resolve(strict=True)
+        if root!=path: raise ValueError('Game folder changed. Check again.')
+    else:
+        locations={game.path for game in discover_games(home,appid)}
+        if len(locations)!=1 or None in locations: return None,False
+        root=locations.pop().resolve(strict=True)
+    if root.is_file(): root=root.parent
+    if not root.is_dir() or root==root.parent or home.is_relative_to(root):
+        return None,False
+    found=set()
+    for index,(directory,subdirs,_) in enumerate(os.walk(root)):
+        folder=Path(directory)
+        if index>=512: raise ValueError('XeSS search exceeded safe bound; launch the intended game first.')
+        if len(folder.relative_to(root).parts)>=5: subdirs.clear()
+        else: subdirs[:]=[d for d in subdirs if not d.startswith('.')]
+        module=xess_module_at(folder)
+        if module: found.add(module)
+    if len(found)>1: raise ValueError('Multiple XeSS FG DLLs found; launch the intended game to identify the loaded module.')
+    return (found.pop() if found else None),False
+
+
+def xess_game_bridge(folder, adapter_dir, action, appid, module=XESS_FG):
+    if module.casefold()!=XESS_FG or Path(module).name!=module:
+        raise ValueError('Select a supported XeSS FG DLL.')
+    target=folder/module
+    backup=folder/backup_name(module)
+    real_module=xess_module_at(folder)
+    if real_module and real_module!=target:
+        raise ValueError('XeSS FG DLL changed. Check again.')
+    for entry in folder.iterdir():
+        if entry.name.casefold()==XESS_BACKUP:
+            backup=entry
+    with directory_lock(folder):
+        if action!='status' and game_running(folder,appid):
+            raise GameRunning('Close the game to finish XeSS FG telemetry setup.')
+        adapter_paths={version:adapter_dir/f'libxess_fg_{version}.dll' for version in set(XESS_ORIGINALS.values())}
+        adapters={digest:path for path in adapter_paths.values() if (digest:=dll_digest(path))}
+        active, saved=dll_digest(target),dll_digest(backup)
+        active_proxy=active in adapters or active in PREVIOUS_XESS_PROXIES
+        # A known installed proxy can always be restored from a known SDK
+        # original, even if a future package cannot instrument that SDK.
+        if active_proxy and saved not in XESS_ORIGINALS:
+            raise ValueError('Original Intel XeSS FG DLL missing or unrecognized. Repair the game files.')
+        if active_proxy or active is None:
+            original=backup
+            original_hash=saved
+        else:
+            original=target
+            original_hash=active
+        version=XESS_ORIGINALS.get(original_hash)
+        if not version:
+            raise ValueError('This Intel XeSS FG DLL version is not verified for telemetry; files unchanged.')
+        if action=='disable':
+            if active_proxy or active is None:
+                os.replace(backup,target)
+            return 'ready'
+        adapter=adapter_paths[version]
+        if not dll_digest(adapter):
+            if action=='status' and active_proxy:return 'restore_only'
+            raise ValueError('XeSS telemetry adapter is missing from this installation.')
+        if active_proxy and active==dll_digest(adapter):
+            return 'enabled'
+        # Distinct exact names and ordinals, including SDK3 private nonames.
+        if verify_xess_exports(original)!=verify_xess_exports(adapter):
+            if action=='status' and active_proxy:return 'restore_only'
+            raise ValueError('Incompatible XeSS export signature; files unchanged.')
+        if action=='enable':
+            pending=stage_dll(adapter,target)
+            try:
+                if active and not active_proxy:
+                    if saved and saved!=active:
+                        raise ValueError('A different XeSS backup already exists; files unchanged.')
+                    preserved=stage_dll(target,backup)
+                    try: os.replace(preserved,backup)
+                    finally: preserved.unlink(missing_ok=True)
+                os.replace(pending,target)
+            finally: pending.unlink(missing_ok=True)
+            return 'enabled'
+        return 'update' if saved else 'ready'
+
+
+def xess_command(action,home,adapter_dir,appid,path=None,module=None):
+    try:
+        if action=='check':
+            target,loaded=find_xess_module(home,appid,path)
+        else:
+            if not path or not path.is_absolute(): raise ValueError('Check current game first.')
+            folder=path.resolve(strict=True)
+            if folder!=path or not module or Path(module).name!=module or module.casefold()!=XESS_FG:
+                raise ValueError('XeSS FG game folder changed. Check again.')
+            target,loaded=folder/module,False
+        if not target:
+            return {'state':'unavailable','message':'No XeSS Frame Generation DLL found.'}
+        try:
+            state=xess_game_bridge(target.parent,adapter_dir,'status' if action=='check' else action,appid,target.name)
+            return {'state':state,'folder':str(target.parent),'module':target.name,'loaded':loaded,
+                    'provider':'XeSS FG'}
+        except GameRunning: raise
+        except (OSError,ValueError,RuntimeError) as error:
+            if action!='check': raise
+            return {'state':'unsupported','loaded':loaded,'provider':'XeSS FG','message':str(error)[:240]}
+    except GameRunning as error:
+        return {'state':'waiting','message':str(error)}
+    except (OSError,ValueError,RuntimeError) as error:
+        return {'state':'unavailable','message':str(error)[:240]}
+
+
 @contextmanager
 def directory_lock(folder):
     fd = os.open(folder, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
@@ -820,7 +1137,7 @@ def directory_lock(folder):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('check', 'enable', 'disable', 'external'))
+    parser.add_argument('action', choices=('check', 'enable', 'disable', 'external', 'xess-check', 'xess-enable', 'xess-disable'))
     parser.add_argument('home', type=Path)
     parser.add_argument('adapter', type=Path)
     parser.add_argument('--appid')
@@ -830,6 +1147,9 @@ def main():
     try:
         if not game_id(args.appid):
             raise ValueError('Launch a game from Steam or a Non-Steam shortcut first.')
+        if args.action.startswith('xess-'):
+            print(json.dumps(xess_command(args.action[5:],args.home,args.adapter.parent,args.appid,args.path,args.module)))
+            return
         if args.action == 'external':
             print(json.dumps({'sources': detect_external_framegen(args.home, args.appid)}))
             return

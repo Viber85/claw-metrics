@@ -41,7 +41,8 @@ class GroupedQamTests(unittest.TestCase):
         entry = (SRC / "index.tsx").read_text()
         controller = (SRC / "controller.tsx").read_text()
         self.assertIn("const vm=useClawController();", entry)
-        self.assertEqual(entry.count(" vm={vm}/>"), 6)
+        self.assertEqual(entry.count(" vm={vm}/>"), 7)
+        self.assertIn("<RecentOverlays vm={vm} recent={recent}/>", entry)
         self.assertNotIn("<AccordionCard id=", entry)
         self.assertIn("export type ClawController = ReturnType<typeof useClawController>", controller)
         for common in ("AccordionCard", "GamepadGrid", "ControlGroup"):
@@ -57,8 +58,27 @@ class GroupedQamTests(unittest.TestCase):
         for old in ('<LayoutCard','<MetricsCard','<ColorsAndFontCard'):
             self.assertNotIn(old,entry)
         self.assertNotIn('Classic HUD orientation', SOURCE)
-        self.assertIn('title="My overlays"',SOURCE)
+        self.assertIn('["library","My overlays"]',entry)
+        self.assertIn('data-qam-tab={tab}',entry)
+        self.assertIn('tab==="setup"',entry)
+        self.assertIn('tab==="library"',entry)
         self.assertIn('title="Position"',SOURCE)
+
+    def test_betteroverlay_qam_tabs_preserve_navigation_and_identity(self):
+        entry=(SRC/'index.tsx').read_text()
+        self.assertIn('name: "Claw Metrics"', entry)  # loader/install identity
+        self.assertIn('titleView: <BetterOverlayTitle/>',entry)
+        self.assertIn('>BetterOverlay</span>',entry)
+        self.assertIn('publishTitleVersion(vm.installedVersion)',entry)
+        self.assertIn('BetterOverlayIcon',entry)
+        self.assertIn('stroke="#5e6ad2"',entry)
+        self.assertIn('flow-children="row" className="bo-tabs"',entry)
+        self.assertIn('aria-pressed={tab===id}',entry)
+        self.assertIn('lastQamTab=next',entry)
+        self.assertIn('vm.loadPreset(slot)',SOURCE)
+        self.assertIn('if(vm.ready&&preview)',SOURCE)
+        self.assertIn('aria-label={"Load "+title}',SOURCE)
+        self.assertIn('className="bo-recent-art" aria-hidden="true"',SOURCE)
 
     def test_quick_access_and_fullscreen_sections(self):
         studio=(SRC/'modular/Studio.tsx').read_text()
@@ -134,7 +154,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('withTimeout(getInstalledVersion())', SOURCE)
         self.assertIn('setInstalledVersion(result.version);', SOURCE)
         self.assertIn('installedVersionError', SOURCE)
-        self.assertIn('"Claw Metrics "+installedVersion', SOURCE)
+        self.assertIn('"BetterOverlay "+installedVersion', SOURCE)
         self.assertNotIn('description="Claw Metrics 0.2.4-test.43"', SOURCE)
         self.assertIn('Reading installed package…', SOURCE)
 
@@ -147,7 +167,7 @@ class GroupedQamTests(unittest.TestCase):
             self.assertIn(action, SOURCE, action)
         self.assertIn('font_weight: FontWeight;', SOURCE)
         self.assertIn('styleCategory==="global"', SOURCE)
-        self.assertIn('title="My overlays"', SOURCE)
+        self.assertIn('className="bo-library-heading"><strong>My overlays</strong>', SOURCE)
 
     def test_devlab_latest_controls_present(self):
         for name in ("custom_labels", "RenameMetricModal", "styleLayoutFrom",
@@ -690,7 +710,7 @@ class GroupedQamTests(unittest.TestCase):
         self.assertIn('disabled={connecting}', SOURCE)
         self.assertIn("if(await refresh() || cancelled)return;", SOURCE)
         self.assertIn("connectionAttempt.current", SOURCE)
-        self.assertIn("Do not delete saved Claw Metrics settings.", SOURCE)
+        self.assertIn("Do not delete saved BetterOverlay settings (legacy Claw Metrics folder).", SOURCE)
 
     def test_layout_sliders_fit_panel_and_never_ellipsize_values(self):
         root = pathlib.Path(__file__).resolve().parents[1]

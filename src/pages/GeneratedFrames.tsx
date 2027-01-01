@@ -5,8 +5,8 @@ import { ButtonItem, DropdownItem, Field, PanelSectionRow, Router } from "@decky
 type CurrentGame = { appid: string; name: string };
 type EstimateBasis = "off" | "game" | "output";
 type EstimatePolicy = {basis: EstimateBasis; multiplier: number};
-type ExternalSource = {provider: "mako" | "lsfg-vk"; label: string; status: "active" | "inactive" | "detected"; estimate_mode?: "fixed" | "adaptive" | "partitioned" | "disabled"; estimate_multiplier?: number};
-type FrameGenResult = {
+type ExternalSource = {provider: "mako" | "lsfg-vk" | "xess-sr" | "xess-fg"; label: string; status: "active" | "inactive" | "detected"; estimate_mode?: "fixed" | "adaptive" | "partitioned" | "disabled"; estimate_multiplier?: number; telemetry?: "queued"; ambiguous?: boolean};
+type AdapterState = {
   state?: "ready" | "enabled" | "setup" | "update" | "unavailable" | "waiting" | "checking" | "unsupported" | "restore_only";
   appid?: string;
   name?: string;
@@ -15,8 +15,11 @@ type FrameGenResult = {
   loaded?: boolean;
   pending?: "enable" | "disable" | null;
   message?: string;
+};
+type FrameGenResult = AdapterState & {
   external_sources?: ExternalSource[];
   estimate_policy?: EstimatePolicy;
+  xess?: AdapterState;
 };
 
 const reportGame = callable<[string | null, string], {ok: boolean}>("report_current_framegen_game");
@@ -24,6 +27,9 @@ const getResult = callable<[], FrameGenResult>("get_current_framegen_result");
 const checkGame = callable<[string | null, string], FrameGenResult>("check_current_framegen");
 const applyChange = callable<[boolean, string], FrameGenResult>("change_current_framegen");
 const cancelChange = callable<[], FrameGenResult>("cancel_current_framegen");
+const checkXess = callable<[string], FrameGenResult>("check_current_xess_framegen");
+const changeXess = callable<[boolean, string], FrameGenResult>("change_current_xess_framegen");
+const cancelXess = callable<[], FrameGenResult>("cancel_current_xess_framegen");
 const saveEstimate = callable<[string, EstimateBasis, number], FrameGenResult>("set_external_fg_estimate");
 
 export function currentGame(): CurrentGame | undefined {
@@ -101,7 +107,7 @@ async function ensureOverlayCommand(appid: string, command: string): Promise<boo
 function statusText(result: FrameGenResult) {
   switch (result.state) {
     case "checking":
-      return "Automatically checking the current game for AMD FidelityFX and external frame generation.";
+      return "Automatically checking the current game for AMD FidelityFX, XeSS and external frame generation.";
     case "restore_only":
       return "An earlier telemetry adapter is installed, but this library is not compatible with the new setup checks. Restore the original AMD DLL.";
     case "unsupported":
@@ -109,7 +115,7 @@ function statusText(result: FrameGenResult) {
     case "waiting":
       return result.pending === "disable"
         ? "Close the game to restore the original DLL automatically."
-        : "Close the game. Claw Metrics will then apply the changes automatically.";
+        : "Close the game. BetterOverlay will then apply the changes automatically.";
     case "enabled":
       return "Telemetry adapter installed. Launch the game and turn on FSR Frame Generation. Game FPS and Generated FPS appear only when real frame classifications arrive. Add those metrics in Layout Builder.";
     case "setup":
@@ -125,6 +131,51 @@ function statusText(result: FrameGenResult) {
     default:
       return "Start the game you want to check.";
   }
+}
+
+
+function xessStatusText(xess: AdapterState) {
+  switch (xess.state) {
+    case "ready":
+    case "setup":
+    case "update":
+      return (xess.loaded ? "Compatible XeSS FG DLL loaded. " : "Compatible XeSS FG DLL found. ")
+        + "Installing the optional observer replaces this verified DLL with a forwarding adapter and preserves the original for restoration. Only after the game closes.";
+    case "enabled":
+      return "Observer installed. Restart the game and turn on XeSS Frame Generation. The SDK provides queued Game, Generated and Output FPS counts, not display timings.";
+    case "waiting":
+      return xess.pending === "disable"
+        ? "Close the game to restore the original Intel XeSS FG DLL."
+        : "Close the game to install the optional XeSS FG observer. No files are changed while the game is running.";
+    case "restore_only":
+      return xess.message || "Earlier XeSS telemetry observer installed. Restore the original Intel DLL before continuing.";
+    case "unsupported":
+      return xess.message || "XeSS FG DLL version not verified. Files unchanged.";
+    case "checking":
+      return "Checking the game's XeSS FG library.";
+    default:
+      return xess.message || "XeSS FG compatibility not checked.";
+  }
+}
+
+function externalStatusText(source: ExternalSource) {
+  if (source.provider === "xess-sr")
+    return "Super Resolution library detected. This is upscaling, not frame generation; usage is unverified.";
+  if (source.provider === "xess-fg") {
+    if (source.ambiguous) return "Multiple XeSS FG processes detected. Counts and estimates are unavailable until only one game process remains.";
+    if (source.telemetry === "queued")
+      return source.status === "active"
+        ? "SDK confirms generation. FPS rates are based on queued frames; individual displayed-frame times are unavailable."
+        : source.status === "inactive"
+          ? "SDK confirms frame generation is off. Generated FPS history is unavailable while it is off."
+          : "SDK observer connected; waiting for verified generated counts.";
+    return "XeSS FG library detected. Activation and separate counts are unverified until the optional observer reports. Nominal estimates require explicit opt-in.";
+  }
+  return source.status === "active"
+    ? "Frame generation active. Separate generated FPS and graph measurements are not available for this provider yet."
+    : source.status === "inactive"
+      ? "Renderer running; frame generation is inactive."
+      : "Vulkan layer detected. Activation and separate generated FPS/graph measurements are unverified.";
 }
 
 export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOption?: string}) {
@@ -155,7 +206,7 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
         next => { if (mounted) setResult(next); },
         () => { if (mounted) setResult({state:"unavailable", message:"Could not read Frame Gen status. Reopen this card to refresh."}); },
       );
-    }, result?.state === "waiting" ? 1200 : 2400);
+    }, result?.state === "waiting" || result?.xess?.state === "waiting" ? 1200 : 2400);
     return () => { mounted = false; clearTimeout(timer); };
   }, [ready, result, busy]);
 
@@ -165,7 +216,7 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
     try {
       setResult(await action());
     } catch {
-      setNotice("Claw Metrics could not complete this action. Try again.");
+      setNotice("BetterOverlay could not complete this action. Try again.");
     } finally {
       setBusy(false);
     }
@@ -183,34 +234,78 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
       const next = await applyChange(enabled, id);
       if (enabled && launchOption && (next.state === "waiting" || next.state === "enabled")
           && !await ensureOverlayCommand(id, launchOption)) {
-        setNotice("Check the game's Steam Launch Options for the Claw Metrics command shown in Activation.");
+        setNotice("Check the game's Steam Launch Options for the BetterOverlay command shown in Activation.");
       }
       return next;
     });
   }
 
+  const xess = result?.xess;
   const state = result?.state;
+  const waiting = state === "waiting" || xess?.state === "waiting";
   const canEnable = state === "ready" || state === "setup" || state === "update";
   const canRestore = state === "enabled" || state === "setup" || state === "update" || state === "restore_only";
+  const xessCanEnable = xess?.state === "ready" || xess?.state === "setup" || xess?.state === "update";
+  const xessCanRestore = xess?.state === "enabled" || xess?.state === "setup" || xess?.state === "update" || xess?.state === "restore_only";
+
   const external = result?.external_sources ?? [];
-  const possibleExternal = external.filter(source => source.status !== "inactive");
+  const externalFG = external.filter(source => source.provider !== "xess-sr");
+  const possibleExternal = externalFG.filter(source => source.status !== "inactive");
   const overlapping = possibleExternal.length > 1 || (possibleExternal.length > 0 && state === "enabled");
   const estimate = result?.estimate_policy ?? {basis: "off" as EstimateBasis, multiplier: 2};
   const source = possibleExternal.length === 1 ? possibleExternal[0] : undefined;
   const knownFactor = source?.estimate_mode === "fixed" && (source.estimate_multiplier ?? 0) >= 2
     ? source.estimate_multiplier : undefined;
+  const xeEstimate = source?.provider === "xess-fg";
+  const hasQueued = externalFG.some(s => s.provider === "xess-fg" && s.telemetry === "queued");
+  const multiplier = xeEstimate && estimate.multiplier > 4 ? 2 : estimate.multiplier;
   const canEstimate = !!source && (source.provider === "mako"
     ? source.status === "active" && knownFactor !== undefined
-    : source.estimate_mode !== "disabled");
+    : xeEstimate
+      ? source.status === "detected" && source.telemetry !== "queued" && !source.ambiguous
+      : source.estimate_mode !== "disabled");
   const changeEstimate = (basis: EstimateBasis, multiplier: number) => {
     if (result?.appid && currentGame()?.appid === result.appid)
       void run(() => saveEstimate(result.appid!, basis, multiplier));
   };
 
+  function checkXeGame() {
+    const game = currentGame();
+    if (!game) {
+      setNotice("Start the game you want to check.");
+      return;
+    }
+    void run(async () => {
+      // The backend associates both providers with the current game. Refresh
+      // the general result first when this UI still holds a previous game.
+      if (result?.appid !== game.appid)
+        await checkGame(game.appid, game.name);
+      return checkXess(game.appid);
+    });
+  }
+
+  function changeXe(enabled: boolean) {
+    const id = xess?.appid;
+    if (!id || id !== result?.appid || waiting) return;
+    const running = currentGame();
+    if (running && running.appid !== id) {
+      setNotice("The current game changed. Check its compatibility first.");
+      return;
+    }
+    void run(async () => {
+      const next = await changeXess(enabled, id);
+      if (enabled && launchOption && (next.xess?.state === "waiting" || next.xess?.state === "enabled")
+          && !await ensureOverlayCommand(id, launchOption)) {
+        setNotice("Check the game's Steam Launch Options for the BetterOverlay command shown in Activation.");
+      }
+      return next;
+    });
+  }
+
 
   return <>
     <PanelSectionRow>
-      <ButtonItem layout="below" disabled={!ready || busy || !result || state === "waiting"}
+      <ButtonItem layout="below" disabled={!ready || busy || !result || waiting}
         onClick={() => {
           const game = currentGame();
           void run(() => checkGame(game?.appid ?? null, game?.name ?? ""));
@@ -220,37 +315,46 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
     </PanelSectionRow>
     <PanelSectionRow><Field label={result?.name || "Current game"} description={busy ? "Checking…" : statusText(result || {})}/></PanelSectionRow>
     {external.map(source => <PanelSectionRow key={source.provider + source.label}>
-      <Field label={source.label} description={source.status === "active"
-        ? "Frame generation active. Separate generated FPS and graph measurements are not available for this provider yet."
-        : source.status === "inactive"
-          ? "Renderer running; frame generation is inactive."
-          : "Vulkan layer detected. Activation and separate generated FPS/graph measurements are unverified."}/>
+      <Field label={source.label} description={externalStatusText(source)}/>
     </PanelSectionRow>)}
     {overlapping && <PanelSectionRow><Field label="Multiple potential FG sources" description="More than one frame generation provider may be active. External frame counts are not merged with internal FSR; disable unused providers for clear measurements."/></PanelSectionRow>}
-    {external.length > 0 && <>
+    {externalFG.length > 0 && <>
       {canEstimate
         ? <><PanelSectionRow><DropdownItem label="Estimate external FG" description="Advanced only. Select what the regular FPS counter measures. Derived FPS displays ~."
             selectedOption={estimate.basis} rgOptions={[
               {label:"Off",data:"off"},{label:"Counter = Game FPS",data:"game"},{label:"Counter = Output FPS",data:"output"}]}
-            disabled={busy || !ready} onChange={option=>changeEstimate(option.data as EstimateBasis,estimate.multiplier)}/></PanelSectionRow>
+            disabled={busy || !ready || waiting} onChange={option=>changeEstimate(option.data as EstimateBasis,multiplier)}/></PanelSectionRow>
           {estimate.basis !== "off" && <>
             {knownFactor
               ? <PanelSectionRow><Field label="Configured factor" description={knownFactor+"× · Nominal Fixed estimate; delivered frames may differ."}/></PanelSectionRow>
-              : <PanelSectionRow><DropdownItem label="Fixed FG multiplier" description="Choose the active LSFG profile factor. Loaded does not guarantee frame generation."
-                selectedOption={estimate.multiplier} rgOptions={[2,3,4,5,6,7,8].map(n=>({label:n+"×",data:n}))}
-                disabled={busy || !ready} onChange={option=>changeEstimate(estimate.basis,Number(option.data))}/></PanelSectionRow>}
+              : <PanelSectionRow><DropdownItem label="Fixed FG multiplier" description={xeEstimate?"Select the multiplier actually set in the game's XeSS FG options. Loaded does not guarantee frame generation.":"Choose the active LSFG profile factor. Loaded does not guarantee frame generation."}
+                selectedOption={multiplier} rgOptions={(xeEstimate?[2,3,4]:[2,3,4,5,6,7,8]).map(n=>({label:n+"×",data:n}))}
+                disabled={busy || !ready || waiting} onChange={option=>changeEstimate(estimate.basis,Number(option.data))}/></PanelSectionRow>}
             <PanelSectionRow><Field label="Estimate only" description="Keep internal FSR FG off. Assumes fixed, active generation; skipped frames make estimates inaccurate. Generated frametimes remain unavailable."/></PanelSectionRow>
           </>}
         </>
-        : <PanelSectionRow><Field label="External FG estimates unavailable" description="Use a single active Fixed provider. Adaptive, Partitioned or unverified MAKO factors are not estimated."/></PanelSectionRow>}
-      {!canEstimate && estimate.basis !== "off" && <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>changeEstimate("off",estimate.multiplier)}>Turn off estimates</ButtonItem></PanelSectionRow>}
+        : source?.ambiguous
+          ? <PanelSectionRow><Field label="XeSS FG estimates unavailable" description="More than one XeSS process was detected."/></PanelSectionRow>
+          : hasQueued
+          ? <PanelSectionRow><Field label="XeSS SDK counts" description="Nominal estimates are not used when queued SDK telemetry is verified."/></PanelSectionRow>
+          : <PanelSectionRow><Field label="External FG estimates unavailable" description="Use a single active Fixed provider. Adaptive, Partitioned or unverified MAKO factors are not estimated."/></PanelSectionRow>}
+      {!canEstimate && estimate.basis !== "off" && <PanelSectionRow><ButtonItem disabled={busy || waiting} onClick={()=>changeEstimate("off",multiplier)}>Turn off estimates</ButtonItem></PanelSectionRow>}
     </>}
-    {canEnable && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !launchOption}
+    {canEnable && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !launchOption || !!waiting}
       onClick={() => change(true)}>Enable generated frame metrics</ButtonItem></PanelSectionRow>}
-    {canRestore && <PanelSectionRow><ButtonItem layout="below" disabled={busy}
+    {canRestore && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !!waiting}
       onClick={() => change(false)}>Restore original AMD DLL</ButtonItem></PanelSectionRow>}
     {state === "waiting" && <PanelSectionRow><ButtonItem layout="below" disabled={busy}
       onClick={() => void run(cancelChange)}>Cancel pending change</ButtonItem></PanelSectionRow>}
+    <PanelSectionRow><ButtonItem layout="below" disabled={!ready || busy || !!waiting}
+      onClick={checkXeGame}>Check XeSS FG compatibility</ButtonItem></PanelSectionRow>
+    {xess && <PanelSectionRow><Field label="XeSS FG observer" description={xessStatusText(xess)}/></PanelSectionRow>}
+    {xessCanEnable && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !launchOption || !!waiting}
+      onClick={()=>changeXe(true)}>Install XeSS FG telemetry observer</ButtonItem></PanelSectionRow>}
+    {xessCanRestore && <PanelSectionRow><ButtonItem layout="below" disabled={busy || !!waiting}
+      onClick={()=>changeXe(false)}>Restore original Intel XeSS FG DLL</ButtonItem></PanelSectionRow>}
+    {xess?.state === "waiting" && <PanelSectionRow><ButtonItem layout="below" disabled={busy}
+      onClick={()=>void run(cancelXess)}>Cancel pending XeSS change</ButtonItem></PanelSectionRow>}
     {notice && <PanelSectionRow><Field label="Generated Frames" description={notice}/></PanelSectionRow>}
   </>;
 }
