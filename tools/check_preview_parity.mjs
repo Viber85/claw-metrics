@@ -24,6 +24,7 @@ const indicatorComponent=load('src/modular/MetricIndicator.tsx',name=>{if(name==
 const {previewFontCSS}=load('src/modular/preview-fonts.ts');
 const customComponent=load('src/modular/CustomShape.tsx',name=>{if(name==='./custom-shapes')return custom;if(name==='./GradientPaint')return paint;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};if(name==='react')return {useId:()=>':shape:',useMemo:fn=>fn()};throw Error(name)});
 const appearancePaint=load('src/modular/AppearancePaint.tsx',name=>{if(name==='./gradient-spec')return gradient;if(name==='./GradientPaint')return paint;if(name==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:Symbol.for('react.fragment')};if(name==='react')return {useId:()=>':appearance:',useRef:()=>({current:null}),useLayoutEffect:()=>{},useState:init=>[init,()=>{}]};throw Error(name)});
+let graphId=0;
 const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./fps-font-metrics')return metrics;
  if(name==='./selected-font-assets.generated')return selectedFonts;
@@ -36,9 +37,10 @@ const {ModularHud,initialData}=load('src/modular/Hud.tsx',name=>{
  if(name==='./CustomShape')return customComponent;
  if(name==='./gradient-spec')return gradient;
  if(name==='./AppearancePaint')return appearancePaint;
+ if(name==='./GradientPaint')return paint;
  if(name==='./TextSizeBox')return {TextSizeBox:'text-size'};
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
- if(name==='react')return {useLayoutEffect:()=>{},useRef:()=>({current:null}),useState:init=>[typeof init==='function'?init():init,()=>{}]};
+ if(name==='react')return {useId:()=>':graph-'+(++graphId)+':',useLayoutEffect:()=>{},useRef:()=>({current:null}),useState:init=>[typeof init==='function'?init():init,()=>{}]};
  throw Error(name);
 });
 const escape=v=>String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -57,9 +59,12 @@ function html(node){
  return `<${node.type} ${attrs}>${html(node.props.children)}</${node.type}>`;
 }
 const selectedCSS=[...new Set(cases.filter(c=>c.family&&c.family!=='barlow').map(c=>selectedFonts.extraFontCSS[c.family][c.italic?'italic':'normal']))].join('\n');
+// The pinned native probe TEXT fixture uses 84 FPS. Match the same input
+// here; editor/geometry tests separately exercise 120 and three-digit transitions.
+const parityData={...initialData,fps:84};
 const rendered=cases.map((item,index)=>{
  const settings={enabled:true,sans:true,fontsize:item.size,font_weight:item.weight,font_family:item.family||'barlow',font_italic:!!item.italic,unit_superscript:item.units,custom_labels:item.labels||{},colors:{text:'FFFFFF'},background:{mode:'solid',color:'#446688',stops:[]},opacity:100,rounding:10};
- const hud=html(ModularHud({layout:item.layout,settings,data:initialData,selected:'',onSelect:()=>{},editing:false}));
+ const hud=html(ModularHud({layout:item.layout,settings,data:parityData,selected:'',onSelect:()=>{},editing:false}));
  if(item.viewport){const logical=logicalResolution(item.layout,item.viewport);return `<section class="parity-case" id="case-${index}" style="width:${item.viewport.width}px;height:${item.viewport.height}px"><div style="position:absolute;top:0;left:0;width:${logical.width}px;height:${logical.height}px;transform:scale(${logical.scale});transform-origin:top left;">${hud}</div></section>`;}
  return `<section class="parity-case" id="case-${index}">${hud}</section>`;
 }).join('');
