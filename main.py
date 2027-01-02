@@ -2039,6 +2039,8 @@ class Plugin:
                 self._xess_result={}
             if getattr(self,"_queued_fps_history",None) is not None:
                 self._queued_fps_history.clear()
+            if getattr(self,"_xess_rate_continuity",None) is not None:
+                self._xess_rate_continuity.clear()
             if getattr(self,"_estimated_fps_history",None) is not None:
                 self._estimated_fps_history.clear()
             self._external_fg_sources = []
@@ -2534,11 +2536,13 @@ class Plugin:
                     self._estimated_fps_history.clear()
                 if getattr(self,"_queued_fps_history",None) is not None:
                     self._queued_fps_history.clear()
+                if getattr(self,"_xess_rate_continuity",None) is not None:
+                    self._xess_rate_continuity.clear()
                 return {"active": False}
             # Only Advanced renders nominal external estimates, when the
             # current game's user explicitly selected the counter's basis.
             sources = self._fresh_external_sources(appid)
-            from claw_advanced import apply_xess_queued, QueuedFpsHistory
+            from claw_advanced import apply_xess_queued, QueuedFpsHistory, XeSSRateContinuity
             from framegen_setup import xess_relay_for_pid
             # The Advanced receiver authenticated this sample's PID and app ID.
             # Only trust the same user's bounded launcher-created observer ring.
@@ -2547,11 +2551,18 @@ class Plugin:
                            and isinstance(s.get("session"),list)),None)
             xess=xess_relay_for_pid(sample["source"],user_home().stat().st_uid,
                                     expected_ticks=eligible["ticks"],expected_session=eligible["session"],
-                                    appid=appid) if eligible else None
+                                    appid=appid,allow_transient=True) if eligible else None
+            if getattr(self,"_xess_rate_continuity",None) is None:
+                self._xess_rate_continuity=XeSSRateContinuity()
+            xess=self._xess_rate_continuity.resolve(appid,sample,eligible,xess)
             if xess is not None:
                 sample=apply_xess_queued(sample,xess,sources)
                 if "xess_queued" in sample:
                     sources=[{**entry,"status":xess["status"],"telemetry":"queued"} if entry is eligible else entry for entry in sources]
+                else:
+                    # Internal FSR and another live provider always take
+                    # priority. Never resume stale XeSS values after a conflict.
+                    self._xess_rate_continuity.clear()
             if getattr(self,"_queued_fps_history",None) is None:
                 self._queued_fps_history=QueuedFpsHistory()
             sample=self._queued_fps_history.update(appid,sample)

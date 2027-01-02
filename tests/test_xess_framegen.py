@@ -359,7 +359,8 @@ class XeSSFrameGen(unittest.TestCase):
             with patch.object(main,'framegen_command',return_value={'sources':sources}), \
                  patch.object(plugin,'_xess_action',return_value={'state':'enabled','folder':str(self.root),'module':setup.XESS_FG,'loaded':True}), \
                  patch.object(main,'user_home',return_value=self.root), \
-                 patch.object(setup,'xess_relay_for_pid',side_effect=relay_for_pid):
+                 patch.object(setup,'xess_relay_for_pid',side_effect=relay_for_pid), \
+                 patch.object(adv.time,'time',return_value=NS/1e9) as wall_clock:
                 await plugin._detect_external_framegen(APP,1)
                 result=await plugin.get_current_framegen_result()
                 public=result['external_sources'][0]
@@ -382,9 +383,82 @@ class XeSSFrameGen(unittest.TestCase):
                 result=await plugin.get_current_framegen_result()
                 self.assertEqual(result['external_sources'][0]['diagnostic']['accepted'],1651)
                 result=await plugin.get_advanced_snapshot(APP,revision='0')
+                self.assertEqual(result['sample']['readings']['fps.generated'],'FG 100')
+                self.assertTrue(result['sample']['xess_queued']['held'])
+                self.assertEqual(result['sample']['graphs']['graph.queued_fg'],[100])
+                wall_clock.return_value=NS/1e9+2
+                result=await plugin.get_advanced_snapshot(APP,revision='0')
                 self.assertNotIn('fps.generated',result['sample']['readings'])
                 self.assertNotIn('graph.queued_fg',result['sample']['graphs'])
+                self.assertEqual(result['sample']['readings']['fps.value'],'200')
         asyncio.run(exercise())
+
+    def test_transient_ring_gap_only_for_verified_session_and_running_observer(self):
+        process=self.process()
+        self.rates()
+        diagnostic=self.relay.with_name(self.relay.name+'.diag')
+        values=BLOODKILL_DIAG.copy()
+        diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*values))
+        self.add_mapping(process,diagnostic)
+        source=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]
+        args={'expected_session':source['session'],'expected_ticks':source['ticks'],'appid':APP,'now_ns':NS,'proc':self.proc}
+        fresh=setup.xess_relay_for_pid(42,os.geteuid(),**args,allow_transient=True)
+        self.assertAlmostEqual(fresh['generated'],100)
+        self.relay.write_bytes(bytes(setup.XESS_WIRE_SIZE))
+        self.assertIsNone(setup.xess_relay_for_pid(42,os.geteuid(),**args))
+        waiting={'status':'detected','enabled':True,'waiting':True}
+        self.assertEqual(setup.xess_relay_for_pid(42,os.geteuid(),**args,allow_transient=True),waiting)
+        # Reported disable, hard reset/destroy and incorrect app never allow hold.
+        for change in ({23:0},{16:12},{16:13},{16:2},{16:3},{6:4},{4:3}):
+            changed=values.copy()
+            for index,value in change.items():changed[index]=value
+            diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*changed))
+            self.assertIsNone(setup.xess_relay_for_pid(42,os.geteuid(),**args,allow_transient=True))
+        diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*values))
+        self.assertIsNone(setup.xess_relay_for_pid(42,os.geteuid(),**{**args,'appid':'999'},allow_transient=True))
+        self.assertIsNone(setup.xess_relay_for_pid(42,os.geteuid(),**{**args,'expected_ticks':source['ticks']+1},allow_transient=True))
+        replacement=self.cache/'replacement'
+        replacement.write_bytes(self.relay.read_bytes());replacement.replace(self.relay)
+        self.assertIsNone(setup.xess_relay_for_pid(42,os.geteuid(),**args,allow_transient=True))
+
+    def test_queued_rate_hold_retains_exact_measured_fps_without_new_graph_points(self):
+        observer=adv.XeSSRateContinuity();history=adv.QueuedFpsHistory()
+        key={'pid':42,'ticks':1234,'session':[0,37,42],**FG}
+        raw={'source':42,'identity':'42-1','at':NS/1e9,'readings':{'fps.value':'117'},'graphs':{}}
+        fresh={'status':'active','enabled':True,'at':NS/1e9,'game':58.5,'output':117,'generated':58.5}
+        wait={'status':'detected','enabled':True,'waiting':True}
+        def sample(observed,at,app=APP,src=key,packet=raw):
+            resolved=observer.resolve(app,packet,src,observed,now=at)
+            return history.update(app,adv.apply_xess_queued(packet,resolved,[FG]) if resolved else packet)
+        start=NS/1e9
+        initial=sample(fresh,start+.01)
+        self.assertEqual(initial['readings']['fps.value'],'117')
+        self.assertEqual(initial['graphs']['graph.queued_fg'],[59])
+        for gap in (.2,.6,1.0,1.49):
+            held=sample(wait,start+gap)
+            self.assertTrue(held['xess_queued']['held'])
+            self.assertEqual(held['xess_queued']['at'],start)
+            self.assertEqual(held['readings'],initial['readings'])
+            self.assertEqual(held['graphs']['graph.queued_fg'],[59])
+        expired=sample(wait,start+1.51)
+        self.assertNotIn('fps.generated',expired['readings'])
+        self.assertNotIn('graph.queued_fg',expired['graphs'])
+        self.assertEqual(expired['readings']['fps.value'],'117')
+        self.assertNotIn('fps.generated',adv.estimate_external_framegen(expired,[FG],{'basis':'output','multiplier':2})['readings'])
+        # A new valid window replaces held data and advances the graph once.
+        new={**fresh,'at':start+1.6,'game':60,'output':120,'generated':60}
+        recovered=sample(new,start+1.61)
+        self.assertFalse(recovered['xess_queued'].get('held'))
+        self.assertEqual(recovered['readings']['fps.generated'],'FG 60')
+        self.assertEqual(recovered['graphs']['graph.queued_fg'],[60])
+        for observed,app,src,packet in (
+            (wait,'999',key,raw),(wait,APP,{**key,'ticks':1235},raw),
+            (wait,APP,{**key,'session':[0,37,43]},raw),(wait,APP,key,{**raw,'identity':'42-2'}),
+            (None,APP,key,raw),(wait,APP,None,raw),({**wait,'allow_hold':False},APP,key,raw),
+            ({**fresh,'enabled':False,'status':'inactive','game':60,'output':60,'generated':0},APP,key,raw)):
+            observer.resolve(APP,raw,key,fresh,now=start+.01)
+            check=observer.resolve(app,packet,src,observed,now=start+.2)
+            self.assertFalse(isinstance(check,dict) and check.get('held'))
 
     def test_real_fsr_or_other_provider_never_merged(self):
         active=self.rates()

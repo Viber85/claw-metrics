@@ -538,14 +538,15 @@ def xess_observer_diagnostic(env,uid,expected_session=None):
         if (not stat.S_ISREG(st.st_mode) or st.st_uid!=uid or st.st_size!=XESS_DIAGNOSTIC_SIZE
                 or (expected_session is not None and file_identity(st)!=tuple(expected_session))):
             return {'stage':'invalid-file'}
-        before=os.pread(fd,4,4)
-        data=os.pread(fd,XESS_DIAGNOSTIC_SIZE,0)
-        after=os.pread(fd,4,4)
-        if len(data)!=XESS_DIAGNOSTIC_SIZE or len(before)!=4 or before!=after:
-            return {'stage':'reading'}
-        values=XESS_DIAGNOSTIC.unpack(data)
-        if values[1]%2 or before!=struct.pack('<I',values[1]):
-            return {'stage':'reading'}
+        for _ in range(3):
+            before=os.pread(fd,4,4)
+            data=os.pread(fd,XESS_DIAGNOSTIC_SIZE,0)
+            after=os.pread(fd,4,4)
+            if len(data)!=XESS_DIAGNOSTIC_SIZE or len(before)!=4 or before!=after:continue
+            values=XESS_DIAGNOSTIC.unpack(data)
+            if values[1]%2 or before!=struct.pack('<I',values[1]):continue
+            break
+        else:return {'stage':'reading'}
         if not any(values):return {'stage':'waiting-entrypoint'}
         (magic,_,calls,last_ordinal,original,original_error,relay,relay_error,swapchain_calls,
          swapchain_result,present_id_calls,present_id_result,enable_calls,enable_result,accepted,
@@ -634,7 +635,24 @@ def xess_relay(env, uid, now_ns=None, expected_session=None):
         if fd is not None: os.close(fd)
 
 
-def xess_relay_for_pid(pid, uid, proc=Path('/proc'), now_ns=None, expected_ticks=None, expected_session=None, appid=None):
+# A rejected DXGI/SDK group resets the ring in existing published observers.
+# Treat only known transient reasons in an authenticated live session as a
+# short interruption. A disabled/destroyed/ambiguous observer is not a gap.
+XESS_TRANSIENT_REASONS = frozenset(('baseline','no-new-present','dxgi-count-failed',
+    'sdk-status-failed','count-mismatch','invalid-sdk-status','accepted'))
+
+
+def xess_transient_observation(env,uid):
+    diagnostic=xess_observer_diagnostic(env,uid)
+    if (diagnostic.get('stage')!='observed' or diagnostic.get('original')!='loaded'
+            or diagnostic.get('relay')!='ready' or diagnostic.get('reason') not in XESS_TRANSIENT_REASONS):
+        return False
+    if diagnostic.get('enable_calls',0) and diagnostic.get('enable_result',-1)>=0 and not diagnostic.get('requested_enabled'):
+        return False
+    return True
+
+
+def xess_relay_for_pid(pid, uid, proc=Path('/proc'), now_ns=None, expected_ticks=None, expected_session=None, appid=None, allow_transient=False):
     try:
         if type(pid) is not int or pid<1:return None
         process=proc/str(pid)
@@ -656,7 +674,20 @@ def xess_relay_for_pid(pid, uid, proc=Path('/proc'), now_ns=None, expected_ticks
         elif not any(xess_shared_mapping_matches(process,fields,xess_relay_path(env),uid,XESS_WIRE_SIZE,session) for fields in mapped_fields(process)):
             return None
         result=xess_relay(env,uid,now_ns,expected_session=session)
-        return result if process_ticks(process)==ticks and process.stat().st_uid==uid else None
+        if allow_transient and (result is None or (result.get('enabled') and 'game' not in result)):
+            # An authenticated relay can briefly be empty while the observer
+            # reacquires a verified contiguous window. Do not treat invalid
+            # process/inode identity, observer stop or FG disable as a gap.
+            if xess_transient_observation(env,uid):
+                if result is None:result={'status':'detected','enabled':True,'waiting':True}
+            elif result is not None:
+                # A warm-up sample alone is not permission to retain an earlier
+                # rate across a confirmed reset or unknown diagnostic state.
+                result={**result,'allow_hold':False}
+        if (process_ticks(process)!=ticks or process.stat().st_uid!=uid
+                or xess_session_identity(xess_relay_path(env),uid,XESS_WIRE_SIZE)!=session):
+            return None
+        return result
     except (OSError,ValueError,TypeError):
         return None
 

@@ -233,6 +233,47 @@ class EstimatedFpsHistory:
         return {**sample, "graphs": {**sample.get("graphs", {}),
                   "graph.estimated_fg": [fps for _, fps in self.points]}}
 
+XESS_RATE_HOLD_SECONDS = 1.5
+
+
+class XeSSRateContinuity:
+    """Bounded sample-and-hold of an actual verified SDK rate, not an estimate.
+
+    Rejected groups clear the observer ring and require a complete new rate
+    window. Preserve the last measured rate only while the same authenticated
+    session has a known transient interruption, for at most 1.5 seconds from
+    the original sample timestamp. Never refresh the timestamp during a hold.
+    """
+    def __init__(self):
+        self.clear()
+    def clear(self):
+        self.key=None
+        self.last=None
+    def resolve(self,appid,sample,eligible,observed,now=None):
+        if not eligible or observed is None:
+            self.clear()
+            return observed
+        key=(appid,sample.get('source'),sample.get('identity'),eligible.get('ticks'),tuple(eligible.get('session',())))
+        if key!=self.key:
+            self.clear()
+            self.key=key
+        if not observed.get('enabled') or observed.get('allow_hold') is False:
+            self.last=None
+            return observed
+        now=time.time() if now is None else now
+        stamp=observed.get('at')
+        if all(k in observed for k in ('game','output','generated')):
+            # Store only real fresh rates, never an already-held observation.
+            if type(stamp) in (int,float) and math.isfinite(stamp) and 0<=now-stamp<=XESS_RATE_HOLD_SECONDS and not observed.get('held'):
+                self.last={**observed}
+            else:self.last=None
+            return observed
+        if self.last is not None and 0<=now-self.last['at']<=XESS_RATE_HOLD_SECONDS:
+            return {**self.last,'held':True}
+        self.last=None
+        return observed
+
+
 def apply_xess_queued(sample, observed, sources):
     """Use actual SDK/DXGI corroborated queued groups, not displayed timings.
     Group timestamps only delimit a rate sampling window; generated frametime
@@ -249,14 +290,18 @@ def apply_xess_queued(sample, observed, sources):
         return sample
     # In warm-up, an observed SDK status still blocks a stale nominal estimate.
     if not all(key in observed for key in ("game","output","generated")):
-        return {**sample,"xess_queued":{"at":observed["at"],"enabled":observed["enabled"]}}
+        flags={"enabled":observed["enabled"]}
+        if "at" in observed:flags["at"]=observed["at"]
+        if observed.get("waiting"):flags["waiting"]=True
+        return {**sample,"xess_queued":flags}
     game,output=round(observed["game"]),round(observed["output"])
     generated=max(0,output-game)
     return {**sample,
             "readings":{**readings,"fps.game":f"GAME {game}","fps.generated":f"FG {generated}",
                         "fps.output":f"OUT {output}"},
             "graphs":{**sample.get("graphs",{}),"graph.generated":[],"graph.game":[],"graph.output":[]},
-            "xess_queued":{"at":observed["at"],"enabled":observed["enabled"],"generated_fps":generated}}
+            "xess_queued":{"at":observed["at"],"enabled":observed["enabled"],"generated_fps":generated,
+                           **({"held":True} if observed.get("held") else {})}}
 
 
 class QueuedFpsHistory:
