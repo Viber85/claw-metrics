@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
-import {DialogButton,Focusable,ModalRoot,TextField,showModal} from '@decky/ui';
+import {DialogButton,Focusable,TextField} from '@decky/ui';
 import {FiActivity,FiBattery,FiClock,FiChevronDown,FiCpu,FiHardDrive,FiLayers,FiMonitor,FiSearch,FiZap} from 'react-icons/fi';
 import {themeCSS} from '../ui-theme';
 import {catalog} from './model';
@@ -19,7 +19,9 @@ const samples:Record<string,string>={
  'battery.label':'BATT','battery.value':d.battery+'%','battery.time':'2h 15m','battery.power':d.draw+' W','tdp.label':'TDP','tdp.reading':d.tdp+' W','tdp.value':'TDP '+d.tdp+' W','time.value':'22:15','separator':'Line',
 };
 const readingPickerCSS=`
-.cm-reading-dialog{width:min(960px,calc(100vw - 96px));max-width:100%;max-height:calc(100dvh - 112px);display:flex;flex-direction:column;gap:12px;padding:20px;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;font-size:15px;line-height:1.35;overflow:hidden;text-align:left}
+.cm-reading-screen{position:fixed;inset:0 0 40px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;box-sizing:border-box;padding:8px;overflow:hidden;z-index:10}
+.cm-reading-panel{width:min(1280px,88vw);max-width:100%;min-width:0;min-height:0;max-height:100%;display:flex;flex-direction:column}
+.cm-reading-dialog{width:100%;max-width:100%;max-height:100%;display:flex;flex-direction:column;gap:12px;padding:20px;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;font-size:16px;line-height:1.35;overflow:hidden;text-align:left;background:var(--surface)}
 .cm-reading-dialog *{box-sizing:border-box;min-width:0}
 .cm-reading-head{display:flex;flex-direction:column;gap:4px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .cm-reading-head strong{font-size:22px;font-weight:700}
@@ -31,8 +33,8 @@ const readingPickerCSS=`
 .cm-reading-search input:focus-visible{outline:2px solid var(--focus)}
 .cm-reading-search kbd{font:inherit;font-size:12px;border:1px solid var(--line);padding:4px 8px;border-radius:4px;color:var(--muted)}
 .cm-reading-body{display:flex;gap:20px;min-height:0;flex:1;overflow:hidden}
-.cm-reading-categories,.cm-reading-results{display:flex;flex-direction:column;min-height:0;gap:4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.cm-reading-categories{flex:0 0 min(240px,36%);background:var(--raised);border-radius:4px;padding:8px}
+.cm-reading-categories,.cm-reading-results{display:flex;flex-direction:column;min-height:0;gap:4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
+.cm-reading-categories{flex:0 0 min(296px,36%);background:var(--raised);border-radius:4px;padding:8px}
 .cm-reading-results{flex:1;padding-right:4px}
 .cm-reading-column-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;color:var(--muted)}
 .cm-reading-column-title strong{color:var(--ink);font-size:18px;line-height:1.3}
@@ -55,11 +57,11 @@ const readingPickerCSS=`
 .cm-reading-footer>span{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
 .cm-reading-footer kbd{font:inherit;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;width:22px;height:22px;color:var(--ink)}
 .cm-reading-dialog .cm-reading-choice::before,.cm-reading-dialog .cm-reading-choice::after,.cm-reading-dialog .cm-reading-category::before,.cm-reading-dialog .cm-reading-category::after{display:none!important}
-@media(max-height:600px){.cm-reading-dialog{padding:12px;gap:8px;max-height:calc(100dvh - 64px)}.cm-reading-head{padding-bottom:8px}.cm-reading-head strong{font-size:18px}.cm-reading-head small{display:none}}
-@media(max-width:600px){.cm-reading-dialog{width:calc(100vw - 40px);padding:8px;gap:8px;max-height:calc(100dvh - 64px)}.cm-reading-body{gap:8px;flex-direction:column}.cm-reading-categories{flex:none;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:4px}.cm-reading-dialog .cm-reading-category{width:auto!important;flex:none;white-space:nowrap!important;padding:8px!important}.cm-reading-category small,.cm-reading-categories>small{display:none}.cm-reading-column-title{padding:4px}.cm-reading-dialog .cm-reading-choice{padding:8px!important}.cm-reading-footer>span:first-child{display:none}}
+@media(max-height:600px){.cm-reading-dialog{padding:12px;gap:8px;font-size:15px}.cm-reading-head{padding-bottom:8px}.cm-reading-head strong{font-size:18px}.cm-reading-head small{display:none}}
+@media(max-width:600px){.cm-reading-panel{width:100%}.cm-reading-dialog{padding:8px;gap:8px;font-size:15px}.cm-reading-body{gap:8px;flex-direction:column}.cm-reading-categories{flex:none;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:4px}.cm-reading-dialog .cm-reading-category{width:auto!important;flex:none;white-space:nowrap!important;padding:8px!important}.cm-reading-category small,.cm-reading-categories>small{display:none}.cm-reading-column-title{padding:4px}.cm-reading-dialog .cm-reading-choice{padding:8px!important}.cm-reading-footer>span:first-child{display:none}}
 `;
 
-function ReadingDialog({value,choose,close}:{value:string;choose:(token:string)=>void;close:()=>void}){
+export function ReadingScreen({value,choose,close,topSafeInset=0}:{value:string;choose:(token:string)=>void;close:()=>void;topSafeInset?:number}){
  const initial=readingCategory(value);
  const [category,setCategory]=useState<ReadingCategory>(initial),[query,setQuery]=useState('');
  const root=useRef<HTMLDivElement>(null);
@@ -92,9 +94,12 @@ function ReadingDialog({value,choose,close}:{value:string;choose:(token:string)=
   if(!next)return;
   e.preventDefault();e.stopPropagation();next.focus();if(next.dataset.readingCategory)setCategory(next.dataset.readingCategory as ReadingCategory);
  };
- return <ModalRoot bAllowFullSize bHideCloseIcon bDisableBackgroundDismiss onCancel={close} onEscKeypress={close}>
+ // Native Steam dialogs impose a separate, narrow width even on
+ // bAllowFullSize content. Use the existing full-screen editor route instead,
+ // with the same safe top and bottom areas as the Studio.
+ return <div className="claw-theme cm-reading-screen" style={{paddingTop:Math.max(0,topSafeInset)+8}}>
   <style>{themeCSS}</style><style>{readingPickerCSS}</style>
-  <div ref={root}><Focusable flow-children="column" className="claw-theme cm-reading-dialog" role="dialog" aria-modal="true" aria-label="Reading" onKeyDown={key}
+  <div ref={root} className="cm-reading-panel"><Focusable flow-children="column" className="cm-reading-dialog" role="dialog" aria-modal="true" aria-label="Reading" onKeyDown={key}
    onOptionsActionDescription="Search" onOptionsButton={e=>{e.preventDefault();e.stopPropagation();focusSearch()}}
    onCancelActionDescription="Back" onCancelButton={e=>{e.preventDefault();e.stopPropagation();close()}}>
    <div className="cm-reading-head"><strong>Reading</strong><small>Choose a metric for your overlay</small></div>
@@ -111,17 +116,10 @@ function ReadingDialog({value,choose,close}:{value:string;choose:(token:string)=
    </Focusable>
    <Focusable className="cm-reading-footer" flow-children="row"><span>Selected: {catalog[value]??value}</span><span><kbd>A</kbd> Select</span><DialogButton className="cm-reading-back" onClick={close}><kbd>B</kbd> Back</DialogButton></Focusable>
   </Focusable></div>
- </ModalRoot>
+ </div>
 }
-export function ReadingPicker({value,onChange}:{value:string;onChange:(token:string)=>void}){
- const ref=useRef<HTMLDivElement>(null);
- const open=()=>{
-  const anchor=ref.current?.querySelector<HTMLElement>('button,.DialogButton')??ref.current;
-  if(!anchor)return;
-  const dialog=showModal(<ReadingDialog value={value} close={()=>dialog.Close()} choose={token=>{onChange(token);dialog.Close()}}/>,undefined,{bNeverPopOut:true,bHideActionIcons:true,strTitle:'Reading'});
-  void dialog.ClosedPromise.then(()=>anchor.ownerDocument.defaultView?.setTimeout(()=>{if(anchor.isConnected)anchor.focus()},0));
- };
- return <div ref={ref} className="cm-compact-wrap"><DialogButton className="cm-compact-row cm-compact-select" aria-label="Reading" onClick={open}>
+export function ReadingPicker({value,onOpen}:{value:string;onOpen:()=>void}){
+ return <div className="cm-compact-wrap"><DialogButton className="cm-compact-row cm-compact-select" aria-label="Reading" onClick={onOpen}>
   <span className="cm-compact-label">Reading</span><span className="cm-compact-value">{catalog[value]??value}<FiChevronDown aria-hidden="true"/></span>
  </DialogButton></div>;
 }

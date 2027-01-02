@@ -11,7 +11,7 @@ import {defaults} from './src/controller';
 window.readingGroups=readingGroups;
 window.expected=Object.keys(catalog).filter(t=>!isIcon(t)&&!isIndicator(t)&&!isCustom(t));
 const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[],{free:true})};
-createRoot(document.getElementById('root')).render(<Builder initial={doc} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={doc=>window.applied=doc}/>);
+createRoot(document.getElementById('root')).render(<Builder initial={doc} workspace={Studio} topSafeInset={56} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={doc=>window.applied=doc}/>);
 `},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
  const probe=async()=>{
   const settle=()=>new Promise(r=>setTimeout(r,85)),q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
@@ -30,6 +30,12 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    let modal=q('.cm-reading-dialog');check(modal,'Missing grouped modal');
    let bounds=modal.getBoundingClientRect();check(bounds.left>=0&&bounds.right<=innerWidth+.5&&bounds.top>=0&&bounds.bottom<=innerHeight+.5,'Modal outside viewport '+JSON.stringify(bounds));
    check(all('[data-reading-category]').length===8&&all('[data-reading-token]').length===6,'Initial groups wrong');
+   check(!q('.web-modal')&&q('.cm-reading-screen'),'Picker still uses a constrained native dialog');
+   if(innerWidth>=1000&&innerHeight>=700){
+    check(bounds.width>=innerWidth*.85,'Reading panel too narrow: '+bounds.width);
+    const categoryBox=q('.cm-reading-categories').getBoundingClientRect();
+    check(all('[data-reading-category]').every(e=>e.getBoundingClientRect().top>=categoryBox.top&&e.getBoundingClientRect().bottom<=categoryBox.bottom+.5),'Not all eight categories fit on handheld viewport');
+   }
    check(document.activeElement.dataset.readingToken==='fps.value','Initial reading focus wrong');
    for(const group of groups){
     await click(q('[data-reading-category="'+group.id+'"]'));

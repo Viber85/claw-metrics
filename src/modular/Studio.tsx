@@ -64,7 +64,7 @@ import {fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
 import { gameScenes } from './scene';
 import { studioCSS } from './studio-css';
 import { CompactSelect, CompactNumber, CompactToggle, CompactText } from './CompactControls';
-import {ReadingPicker} from './ReadingPicker';
+import {ReadingPicker,ReadingScreen} from './ReadingPicker';
 import { OpaqueColorPicker, defaultColors, colorRows, type Settings, type ColorKey } from '../controller';
 import type { BuilderStyleStore, BuilderAppearance } from './Builder';
 import { styleSlotIds, styleMetricUpdatesFrom } from '../style-presets';
@@ -199,6 +199,8 @@ export function Studio(p: StudioProps) {
   const { layout, active, settings: s, patchAppearance: look, choose, Inspect, inspect } = p;
   const [panel, set] = useState<Panel>('metrics'),
     [reading, selectReading] = useState('fps.value');
+  const [readingOpen,setReadingOpen]=useState(false);
+  const restoreReadingFocus=useRef(false);
   const [indicatorReading,setIndicatorReading]=useState('indicator.cpu.load');
   const [editSection,setEditSection] = useState<typeof editSections[number]>('Size & position');
   const [overlaySection,setOverlaySection] = useState<typeof globalSections[number]>('Position');
@@ -857,6 +859,13 @@ export function Studio(p: StudioProps) {
         : panel === 'new'
           ? 'Templates'
           : 'Add metric';
+  useLayoutEffect(()=>{
+    if(readingOpen||!restoreReadingFocus.current)return;
+    restoreReadingFocus.current=false;
+    const target=scroll.current?.querySelector<HTMLElement>('[aria-label="Reading"]');
+    target?.focus({preventScroll:true});
+  },[readingOpen]);
+  if(readingOpen)return <ReadingScreen value={reading} topSafeInset={p.topSafeInset} close={()=>setReadingOpen(false)} choose={token=>{selectReading(token);setReadingOpen(false)}}/>;
   if(p.gradientPanel)return p.gradientPanel;
   if(pathEditor)return <ShapePathEditor node={pathEditor.node} creating={pathEditor.creating} snap={snap} grid={grid} topSafeInset={p.topSafeInset} onCancel={()=>setPathEditor(null)} onSave={shape=>{
    if(pathEditor.creating)p.add('metric','custom.shape',{name:'Custom path',shape,width:pathEditor.node.width,height:pathEditor.node.height});
@@ -1067,7 +1076,7 @@ export function Studio(p: StudioProps) {
                   ) : (
                     <>
                       {addSection==='Readings'&&<>
-                      <ReadingPicker value={reading} onChange={selectReading}/>
+                      <ReadingPicker value={reading} onOpen={()=>{restoreReadingFocus.current=true;setReadingOpen(true)}}/>
                       <DialogButton onClick={()=>p.add('metric',reading)}>Add reading</DialogButton>
                       </>}
                       {addSection==='Groups'&&<DialogButton onClick={()=>p.add('group')}>Add group</DialogButton>}
