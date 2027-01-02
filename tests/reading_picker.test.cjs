@@ -37,13 +37,29 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
     check(all('[data-reading-category]').every(e=>e.getBoundingClientRect().top>=categoryBox.top&&e.getBoundingClientRect().bottom<=categoryBox.bottom+.5),'Not all eight categories fit on handheld viewport');
    }
    check(document.activeElement.dataset.readingToken==='fps.value','Initial reading focus wrong');
+   const horizontal=innerWidth<=600;
+   const rail=q('.cm-reading-categories');
+   // On smaller windows, scroll is intentional: verify the actual focused
+   // category becomes fully visible, not just that hidden controls exist.
+   if(innerWidth<1000||innerHeight<700){
+    const first=q('[data-reading-category="fps"]');first.focus();await click(first);
+    const forward=horizontal?'ArrowRight':'ArrowDown',backward=horizontal?'ArrowLeft':'ArrowUp';
+    for(let i=1;i<groups.length;i++){
+     await press(forward);const current=document.activeElement,box=current.getBoundingClientRect(),area=rail.getBoundingClientRect();
+     check(current.dataset.readingCategory===groups[i].id,'Compact focus skipped '+groups[i].id);
+     check(horizontal?(box.left>=area.left-.5&&box.right<=area.right+.5):(box.top>=area.top-.5&&box.bottom<=area.bottom+.5),'Focus clipped in compact category rail: '+groups[i].id);
+    }
+    check(horizontal?rail.scrollLeft>0:rail.scrollTop>0,'Compact category rail did not scroll');
+    for(let i=groups.length-2;i>=0;i--){await press(backward);check(document.activeElement.dataset.readingCategory===groups[i].id,'Reverse compact navigation skipped '+groups[i].id)}
+    const startBox=first.getBoundingClientRect(),railBox=rail.getBoundingClientRect();check(horizontal?(startBox.left>=railBox.left-.5&&startBox.right<=railBox.right+.5):(startBox.top>=railBox.top-.5&&startBox.bottom<=railBox.bottom+.5),'Reverse compact navigation did not reveal first category');
+   }
    for(const group of groups){
     await click(q('[data-reading-category="'+group.id+'"]'));
     check(all('[data-reading-token]').map(b=>b.dataset.readingToken).join(',')===group.readings.map(r=>r.token).join(','),'Category content wrong: '+group.id);
     for(const entry of all('[data-reading-token]'))check(entry.getBoundingClientRect().height>=44,'Touch target below 44px');
    }
    await click(q('[data-reading-category="gpu"]'));check(all('[data-reading-token]').length===8,'GPU readings lost');
-   q('[data-reading-category="gpu"]').focus();await press('ArrowRight');check(document.activeElement.dataset.readingToken==='gpu.label','Keyboard right did not enter category results');await press('ArrowDown');check(document.activeElement.dataset.readingToken==='gpu.load','Keyboard down did not select next result');await press('ArrowLeft');check(document.activeElement.dataset.readingCategory==='gpu','Keyboard left did not return to category');
+   q('[data-reading-category="gpu"]').focus();await press(horizontal?'ArrowDown':'ArrowRight');check(document.activeElement.dataset.readingToken==='gpu.label','Keyboard did not enter category results');await press('ArrowDown');check(document.activeElement.dataset.readingToken==='gpu.load','Keyboard down did not select next result');if(horizontal)await press('ArrowUp');await press(horizontal?'ArrowUp':'ArrowLeft');check(document.activeElement.dataset.readingCategory==='gpu','Keyboard did not return to category');
    // The real Decky callback contract is exercised; native controller focus
    // remains a device validation. The injected browser harness dispatches it.
    q('[data-reading-category="framegen"]').dispatchEvent(new CustomEvent('decky-focus',{bubbles:true,detail:{source:0}}));await settle();

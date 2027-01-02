@@ -65,10 +65,22 @@ export function ReadingScreen({value,choose,close,topSafeInset=0}:{value:string;
  const initial=readingCategory(value);
  const [category,setCategory]=useState<ReadingCategory>(initial),[query,setQuery]=useState('');
  const root=useRef<HTMLDivElement>(null);
+ const [horizontal,setHorizontal]=useState(false);
+ useEffect(()=>{
+  const win=root.current?.ownerDocument.defaultView;if(!win)return;
+  const update=()=>setHorizontal(win.innerWidth<=600);
+  update();win.addEventListener('resize',update);
+  return()=>win.removeEventListener('resize',update);
+ },[]);
+ const reveal=(el:HTMLElement)=>el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});
  const groups=readingGroups(query),active=groups.find(g=>g.id===category&&g.readings.length)||groups.find(g=>g.readings.length);
  useEffect(()=>{
   const list=root.current?.querySelector<HTMLElement>('.cm-reading-results');
   if(list)list.scrollTop=0;
+  // At short heights and narrow widths, the category rail deliberately
+  // scrolls. A visible selected/focused button always follows navigation.
+  const current=root.current?.querySelector<HTMLElement>('[data-reading-category][aria-pressed=true]');
+  if(current)reveal(current);
  },[active?.id,query]);
  const focusSearch=()=>root.current?.querySelector<HTMLInputElement>('input')?.focus();
  const updateQuery=(q:string)=>{setQuery(q.slice(0,100));if(!q.trim())setCategory(initial)};
@@ -87,12 +99,19 @@ export function ReadingScreen({value,choose,close,topSafeInset=0}:{value:string;
   const siblings=Array.from(el.querySelectorAll<HTMLElement>(inCategory?'[data-reading-category]:not([disabled])':'[data-reading-token]'));
   const index=siblings.indexOf(current);
   let next:HTMLElement|undefined;
-  if(e.key==='ArrowDown')next=siblings[index+1];
-  else if(e.key==='ArrowUp')next=siblings[index-1];
-  else if(e.key==='ArrowRight'&&inCategory)next=el.querySelector<HTMLElement>('[data-reading-token][aria-pressed=true]')||el.querySelector<HTMLElement>('[data-reading-token]')||undefined;
-  else if(e.key==='ArrowLeft'&&!inCategory)next=el.querySelector<HTMLElement>('[data-reading-category][aria-pressed=true]')||undefined;
+  const firstReading=()=>el.querySelector<HTMLElement>('[data-reading-token][aria-pressed=true]')||el.querySelector<HTMLElement>('[data-reading-token]')||undefined;
+  const activeCategory=()=>el.querySelector<HTMLElement>('[data-reading-category][aria-pressed=true]')||undefined;
+  if(inCategory){
+   if(e.key===(horizontal?'ArrowRight':'ArrowDown'))next=siblings[index+1];
+   else if(e.key===(horizontal?'ArrowLeft':'ArrowUp'))next=siblings[index-1];
+   else if(e.key===(horizontal?'ArrowDown':'ArrowRight'))next=firstReading();
+  }else{
+   if(e.key==='ArrowDown')next=siblings[index+1];
+   else if(e.key==='ArrowUp')next=siblings[index-1]||(horizontal?activeCategory():undefined);
+   else if(e.key==='ArrowLeft'&&!horizontal)next=activeCategory();
+  }
   if(!next)return;
-  e.preventDefault();e.stopPropagation();next.focus();if(next.dataset.readingCategory)setCategory(next.dataset.readingCategory as ReadingCategory);
+  e.preventDefault();e.stopPropagation();next.focus({preventScroll:true});reveal(next);if(next.dataset.readingCategory)setCategory(next.dataset.readingCategory as ReadingCategory);
  };
  // Native Steam dialogs impose a separate, narrow width even on
  // bAllowFullSize content. Use the existing full-screen editor route instead,
@@ -104,8 +123,8 @@ export function ReadingScreen({value,choose,close,topSafeInset=0}:{value:string;
    onCancelActionDescription="Back" onCancelButton={e=>{e.preventDefault();e.stopPropagation();close()}}>
    <div className="cm-reading-head"><strong>Reading</strong><small>Choose a metric for your overlay</small></div>
    <div className="cm-reading-search"><FiSearch aria-hidden="true"/><TextField aria-label="Search readings" placeholder="Search readings…" value={query} onChange={e=>updateQuery(e.target.value)}/><kbd>Y</kbd></div>
-   <Focusable className="cm-reading-body" flow-children="row">
-    <Focusable className="cm-reading-categories" flow-children="column" aria-label="Reading categories" onGamepadFocus={event=>{const target=(event.target as HTMLElement|null)?.closest?.<HTMLElement>('[data-reading-category]');if(target?.dataset.readingCategory&&!target.hasAttribute('disabled'))setCategory(target.dataset.readingCategory as ReadingCategory)}}>
+   <Focusable className="cm-reading-body" flow-children={horizontal?"column":"row"}>
+    <Focusable className="cm-reading-categories" flow-children={horizontal?"row":"column"} aria-label="Reading categories" onGamepadFocus={event=>{const target=(event.target as HTMLElement|null)?.closest?.<HTMLElement>('[data-reading-category]');if(target?.dataset.readingCategory&&!target.hasAttribute('disabled')){setCategory(target.dataset.readingCategory as ReadingCategory);reveal(target)}}}>
      <small className="cm-reading-column-title">CATEGORIES</small>
      {groups.map(g=>{const Icon=categoryIcons[g.id];return <DialogButton key={g.id} data-reading-category={g.id} aria-label={g.label} aria-pressed={active?.id===g.id} disabled={!g.readings.length} className="cm-reading-category" onClick={()=>setCategory(g.id)}><Icon aria-hidden="true"/><span>{g.label}</span><small>{g.readings.length}</small></DialogButton>})}
     </Focusable>
