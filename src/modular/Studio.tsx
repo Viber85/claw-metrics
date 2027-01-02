@@ -1,6 +1,6 @@
 import {ShapePathEditor} from './ShapePathEditor';
 import {ShapePaint} from './CustomShape';
-import {isCustom,isCustomShape,isCustomText,shapeDefault,shapeNames,creatableShapes,type ShapeKind} from './custom-shapes';
+import {isCustomShape,isCustomText,shapeDefault,shapeNames,creatableShapes,type ShapeKind} from './custom-shapes';
 import {FiSquare,FiType} from 'react-icons/fi';
 import {builtInTemplates} from './templates';
 import {emptyTemplateLibrary,scanTemplates,type TemplateOrientation} from './template-library';
@@ -64,6 +64,7 @@ import {fontFamily,fontItalicLabel,fontWeightNames} from './font-options';
 import { gameScenes } from './scene';
 import { studioCSS } from './studio-css';
 import { CompactSelect, CompactNumber, CompactToggle, CompactText } from './CompactControls';
+import {ReadingPicker} from './ReadingPicker';
 import { OpaqueColorPicker, defaultColors, colorRows, type Settings, type ColorKey } from '../controller';
 import type { BuilderStyleStore, BuilderAppearance } from './Builder';
 import { styleSlotIds, styleMetricUpdatesFrom } from '../style-presets';
@@ -1066,7 +1067,7 @@ export function Studio(p: StudioProps) {
                   ) : (
                     <>
                       {addSection==='Readings'&&<>
-                      <CompactSelect label="Reading" value={reading} options={Object.entries(catalog).filter(([token])=>!isIcon(token)&&!token.startsWith('indicator.')&&!isCustom(token)).map(([data,label])=>({data,label}))} onChange={selectReading}/>
+                      <ReadingPicker value={reading} onChange={selectReading}/>
                       <DialogButton onClick={()=>p.add('metric',reading)}>Add reading</DialogButton>
                       </>}
                       {addSection==='Groups'&&<DialogButton onClick={()=>p.add('group')}>Add group</DialogButton>}

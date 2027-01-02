@@ -27,6 +27,7 @@ export const ConfirmModal=({strTitle,strDescription,strOKButtonText='Apply',strC
   <h2>{strTitle}</h2><p>{strDescription}</p>
   <div className="web-modal-actions">{children}<DialogButton onClick={onOK}>{strOKButtonText}</DialogButton><DialogButton onClick={onCancel}>{strCancelButtonText}</DialogButton></div>
  </section>;
+export const ModalRoot=({children}:any)=><div className="web-custom-modal">{children}</div>;
 export function showModal(element:any){
  const host=document.createElement('div');host.className='web-modal';document.body.append(host);
  const root=createRoot(host);root.render(element);

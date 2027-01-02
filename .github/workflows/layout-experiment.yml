@@ -68,11 +68,12 @@ jobs:
       - name: Audit the redesigned Overlay Studio
         run: |
           scratch="$(mktemp -d)"
-          cp src/modular/Studio.tsx src/modular/CompactControls.tsx src/modular/ResizeEditor.tsx src/modular/MultiTransformEditor.tsx src/modular/ShapePathEditor.tsx src/modular/font-preview.tsx src/modular/SavedOverlayPreview.tsx "$scratch/"
+          cp src/modular/Studio.tsx src/modular/CompactControls.tsx src/modular/ResizeEditor.tsx src/modular/MultiTransformEditor.tsx src/modular/ShapePathEditor.tsx src/modular/font-preview.tsx src/modular/SavedOverlayPreview.tsx src/modular/ReadingPicker.tsx "$scratch/"
           python3 -c 'from pathlib import Path; print(Path("src/modular/studio-css.ts").read_text().split(chr(96), 2)[1])' > "$scratch/studio.css"
           cp src/modular/GradientEditor.tsx src/modular/FreeMigration.tsx src/components/OpaqueColorPicker.tsx "$scratch/"
           python3 -c 'from pathlib import Path; print(Path("src/modular/GradientEditor.tsx").read_text().split("const gradientEditorCSS="+chr(96),1)[1].split(chr(96),1)[0])' > "$scratch/gradient.css"
           python3 -c 'from pathlib import Path; print(Path("src/components/OpaqueColorPicker.tsx").read_text().split("const css="+chr(96),1)[1].split(chr(96),1)[0])' > "$scratch/color-picker.css"
+          python3 -c 'from pathlib import Path; print(Path("src/modular/ReadingPicker.tsx").read_text().split("const readingPickerCSS="+chr(96),1)[1].split(chr(96),1)[0])' > "$scratch/reading-picker.css"
           npx -y unslop-mcp@2.1.2 audit "$scratch" --fail-under 95
       - name: Audit the redesigned BetterOverlay QAM
         run: |
@@ -110,6 +111,9 @@ jobs:
           node tests/fullscreen_editor.test.cjs
           node tests/fullscreen_editor.test.cjs "$(command -v google-chrome)"
           node tests/compact_editor.test.cjs "$(command -v google-chrome)"
+          node tests/reading_picker.test.cjs "$(command -v google-chrome)"
+          CLAW_READING_VIEWPORT=800,500 node tests/reading_picker.test.cjs "$(command -v google-chrome)"
+          CLAW_READING_VIEWPORT=390,844 node tests/reading_picker.test.cjs "$(command -v google-chrome)"
           node tests/free_layout.test.mjs
           node tests/free_only_migration.test.cjs "$(command -v google-chrome)"
           node tests/free_reading_reservation.test.cjs "$(command -v google-chrome)"
