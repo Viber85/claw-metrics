@@ -234,6 +234,78 @@ class XeSSFrameGen(unittest.TestCase):
         self.assertNotIn('diagnostic',ambiguous)
         self.assertIsNone(adv.external_estimate_factor([ambiguous],{'basis':'output','multiplier':2}))
 
+    def btrfs_fixture(self):
+        # Jan 2 screenshot: two rw-s mappings, both on superblock 00:25,
+        # nonexec named PE mappings, one Linux game PID. Simulate the Btrfs
+        # differing stat device using a real file and synthetic procfs.
+        process=self.process(permissions='r--p',mapped=False)
+        self.rates()
+        diagnostic=self.relay.with_name(self.relay.name+'.diag')
+        diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*BLOODKILL_DIAG))
+        fake_root=process/'root'
+        target=fake_root/'var/home/claw/.cache/claw-framegen'
+        target.mkdir(parents=True)
+        for file in (self.relay,diagnostic):
+            os.link(file,target/file.name)
+        mountinfo='20 1 0:37 /home /var/home rw - btrfs /dev/nvme0n1p3 rw,subvol=/home\n'
+        (process/'mountinfo').write_text(mountinfo)
+        # Ensure fixture superblock differs from the stat device in CI.
+        self.assertNotEqual(setup.file_identity(self.relay.stat())[:2],(0,37))
+        rows=[]
+        for file,range_ in ((diagnostic,'03280000-03281000'),(self.relay,'032b0000-032b2000')):
+            rows.append(f'{range_} rw-s 00000000 00:25 {file.stat().st_ino} /var/home/claw/.cache/claw-framegen/{file.name}\n')
+        mappings=process/'maps'
+        pe=mappings.read_text()
+        mappings.write_text(pe+''.join(rows))
+        return process,diagnostic,target,rows,pe,mountinfo
+
+    def test_btrfs_superblock_and_subvolume_ids_use_full_file_identity(self):
+        process,diagnostic,target,rows,pe,mountinfo=self.btrfs_fixture()
+        source=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]
+        self.assertEqual(source['telemetry'],'queued')
+        self.assertEqual(source['status'],'active')
+        self.assertEqual(source['diagnostic']['accepted'],1651)
+        self.assertEqual(source['session'],list(setup.file_identity(self.relay.stat())))
+        result=setup.xess_relay_for_pid(42,os.geteuid(),self.proc,NS)
+        self.assertAlmostEqual(result['generated'],100)
+        self.assertAlmostEqual(setup.xess_relay_for_pid(42,os.geteuid(),self.proc,NS,
+            expected_ticks=source['ticks'],expected_session=source['session'],appid=APP)['output'],200)
+        # Real stat-equivalent magic links (fixture symlinks) supply stronger
+        # proof even when mountinfo is missing. A wrong map_files identity wins
+        # over a valid current path and cannot be bypassed.
+        mapped=process/'map_files';mapped.mkdir()
+        (mapped/'032b0000-032b2000').symlink_to(self.relay)
+        (mapped/'03280000-03281000').symlink_to(diagnostic)
+        (process/'mountinfo').unlink()
+        self.assertEqual(setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]['telemetry'],'queued')
+        (mapped/'032b0000-032b2000').unlink()
+        (mapped/'032b0000-032b2000').symlink_to(diagnostic)
+        (process/'mountinfo').write_text(mountinfo)
+        self.assertNotIn('telemetry',setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1])
+
+    def test_btrfs_rejects_unproven_mount_deleted_private_other_file(self):
+        process,diagnostic,target,rows,pe,mountinfo=self.btrfs_fixture()
+        maps=process/'maps';mounts=process/'mountinfo'
+        for info in (mountinfo.replace('btrfs','ext4'),mountinfo.replace('0:37','0:38'),
+                     mountinfo+'21 20 0:38 / /var/home/claw rw - ext4 /dev/other rw\n',
+                     mountinfo+'21 1 0:38 / /var/home rw - ext4 /dev/other rw\n'):
+            mounts.write_text(info)
+            source=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]
+            self.assertNotIn('telemetry',source)
+            self.assertEqual(source['diagnostic'],{'stage':'unattributed'})
+        mounts.write_text(mountinfo)
+        for altered in (rows[1].replace('rw-s','rw-p'), rows[1].rstrip()+' (deleted)\n',
+                        rows[1].replace('00000000','00001000'), rows[1].replace(self.relay.name,'xess.WRONG000'),
+                        rows[1].replace(str(self.relay.stat().st_ino),str(self.relay.stat().st_ino+1),1)):
+            maps.write_text(pe+rows[0]+altered)
+            self.assertNotIn('telemetry',setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1])
+        maps.write_text(pe+''.join(rows))
+        # Path in game's mount namespace no longer denotes the host relay.
+        alien=target/self.relay.name
+        alien.unlink();alien.write_bytes(self.relay.read_bytes())
+        self.assertIsNone(setup.xess_relay_for_pid(42,os.geteuid(),self.proc,NS))
+        self.assertNotIn('telemetry',setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1])
+
     def test_actual_linux_mmap_without_named_pe_and_pid_reverification(self):
         self.rates()
         # Real /proc and a file-backed shared Python mmap exercise the same

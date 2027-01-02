@@ -1,5 +1,11 @@
 # BetterOverlay
 
+## v0.4.37 — Grouped Reading picker and Btrfs-aware XeSS detection
+
+- Reading picker: eight categories, all 40 readings, global search, illustrative preview values and responsive touch/controller navigation.
+- XeSS observer verification handles Btrfs subvolume versus superblock device identifiers while requiring the mapped process, full session identity and fresh SDK telemetry. No inferred display timings.
+- Existing overlays, launcher and optional observer installations remain compatible. Physical game validation is still required.
+
 ## v0.4.36 — Selective style copying and XeSS detection
 
 - Copy and paste compatible appearance settings across individual elements; select which properties to copy without changing metric identity, placement, size or content.

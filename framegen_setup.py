@@ -25,6 +25,7 @@ SUPPORTED_DLLS = {DLL, COMBINED}
 DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
 BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    '9d4c16785ced38306459262c7fb1a4cf7502daa1fc821f7d961f5224d9fc427a',  # v0.4.36
     'c7c2fca5cb1f4439c8acb3a89247221c9745a471302f5dd9dbdf4050c6aba426',  # v0.4.35
     '08b08c73dc7de83bbccce93fb81fd57d0e8cde62334de843759957fbdeb0abf9',  # v0.4.34
     'daca6693d3c500ea7cb36aaacc30b6d1a2b7e9c55d82dd2cc9d90eac19887836',  # v0.4.33
@@ -332,6 +333,8 @@ XESS_ORIGINALS = {
 # Keep prior *verified, published* observer hashes here on version bumps so
 # users can restore or update without an obsolete installer.
 PREVIOUS_XESS_PROXIES = {
+    'e86c3d74bbf97b619891897aa8bcefb2116faefbaad86ee7fda00c2aabe29dc5',  # v0.4.36 SDK 2.1
+    '233cf3ec8eac88e6580622074b6f1ebaeaff346697e0f9cc917a2f0ed9c071aa',  # v0.4.36 SDK 3.0.2
     '27aa8de2676af4148f4a64e7b2f0c89cfdc2c370057cabb4764216bbc9ee0418',  # v0.4.35 SDK 2.1
     'e26531bf2e526e65d3ca49863c50fc627f6f65cf473461cebfeb32ae20f705f6',  # v0.4.35 SDK 3.0.2
     'd860b7bf02926f0dc940aedea8037957d2923d08446dc533fbb76c2c8fa82535',  # v0.4.34 SDK 2.1
@@ -395,6 +398,86 @@ def shared_mapping_identity(fields):
         return (int(major,16),int(minor,16),int(fields[4]))
     except ValueError:
         return None
+
+
+MAX_XESS_MOUNTINFO_BYTES = 2 * 1024 * 1024
+
+
+def proc_path_unescape(value):
+    # procfs mountinfo encodes whitespace and backslashes as octal escapes.
+    return re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), value)
+
+
+def btrfs_mapping_mount(process, mapped, device):
+    """Confirm the mapping's superblock matches its process's Btrfs mount.
+
+    Linux reports inode->i_sb->s_dev in both maps and mountinfo, whereas
+    btrfs_getattr reports the per-subvolume root->anon_dev in stat(). See
+    Linux fs/proc/task_mmu.c, fs/proc_namespace.c and fs/btrfs/inode.c.
+    An inode number alone is not unique across Btrfs subvolumes.
+    """
+    matches=[]
+    try:
+        with (process/'mountinfo').open(encoding='utf-8',errors='surrogateescape') as file:
+            total=0
+            for line in file:
+                total+=len(line)
+                if total>MAX_XESS_MOUNTINFO_BYTES:return False
+                before, sep, after=line.partition(' - ')
+                fields=before.split()
+                types=after.split()
+                if not sep or len(fields)<6 or not types:continue
+                mount=Path(proc_path_unescape(fields[4]))
+                if not mount.is_absolute() or not mapped.is_relative_to(mount):continue
+                try:
+                    major,minor=map(int,fields[2].split(':'))
+                except ValueError:
+                    return False
+                matches.append((len(mount.parts),types[0],(major,minor)))
+        if not matches:return False
+        deepest=max(item[0] for item in matches)
+        # Multiple stacked mounts at the same path can be ambiguous. Do not
+        # attribute a file through a different or conflicting filesystem.
+        return all(fs=='btrfs' and dev==device for depth,fs,dev in matches if depth==deepest)
+    except (OSError,ValueError):
+        return False
+
+
+def xess_shared_mapping_matches(process,fields,path,uid,size,session):
+    """Bind the writable shared mapping to the exact launcher session file."""
+    identity=shared_mapping_identity(fields)
+    if identity is None or session is None:return False
+    if identity==session:return True
+    # Unequal device IDs are only recoverable if the mapped inode agrees.
+    if identity[2]!=session[2] or path is None:return False
+    raw=fields[5]
+    if not raw.startswith('/') or raw.endswith(' (deleted)'):return False
+    mapped=Path(raw)
+    if mapped.name!=path.name or mapped.parent.name!='claw-framegen' or '..' in mapped.parts:return False
+    try:
+        start,end=map(lambda n:int(n,16),fields[0].split('-'))
+        if end-start<size or int(fields[2],16)!=0:return False
+    except ValueError:
+        return False
+    # If procfs permits dereferencing map_files, this is the mapped file itself,
+    # including the Btrfs subvolume's stat identity. A mismatching result
+    # must never be overridden by a lookup of the current pathname.
+    if re.fullmatch(r'[0-9a-fA-F]+-[0-9a-fA-F]+',fields[0]):
+        try:
+            st=(process/'map_files'/fields[0]).stat()
+            return stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_size==size and file_identity(st)==session
+        except (PermissionError,FileNotFoundError):
+            pass
+        except OSError:
+            return False
+    # Unprivileged map_files dereference is often denied. On Btrfs, prove
+    # the device discrepancy against that process's mountinfo, then compare
+    # the current mapped path *in its mount namespace* to the launcher's
+    # regular file (full device, inode, owner, size). No pathname-only,
+    # inode-only, deleted file, non-Btrfs or MAP_PRIVATE fallback.
+    if not btrfs_mapping_mount(process,mapped,identity[:2]):return False
+    namespaced=process/'root'/str(mapped).lstrip('/')
+    return xess_session_identity(namespaced,uid,size)==session and xess_session_identity(path,uid,size)==session
 
 
 def mapped_fields(process):
@@ -570,7 +653,7 @@ def xess_relay_for_pid(pid, uid, proc=Path('/proc'), now_ns=None, expected_ticks
         # overlay poll rather than re-scanning lengthy Wine maps ten times/sec.
         if expected_session is not None:
             if expected_ticks is None or session!=tuple(expected_session):return None
-        elif not any(shared_mapping_identity(fields)==session for fields in mapped_fields(process)):
+        elif not any(xess_shared_mapping_matches(process,fields,xess_relay_path(env),uid,XESS_WIRE_SIZE,session) for fields in mapped_fields(process)):
             return None
         result=xess_relay(env,uid,now_ns,expected_session=session)
         return result if process_ticks(process)==ticks and process.stat().st_uid==uid else None
@@ -619,7 +702,8 @@ def external_game_processes(appid, proc):
             path=xess_relay_path(env)
             uid=os.geteuid()
             relay=xess_session_identity(path,uid,XESS_WIRE_SIZE)
-            diagnostic=xess_session_identity(path.with_name(path.name+'.diag') if path else None,uid,XESS_DIAGNOSTIC_SIZE)
+            diagnostic_path=path.with_name(path.name+'.diag') if path else None
+            diagnostic=xess_session_identity(diagnostic_path,uid,XESS_DIAGNOSTIC_SIZE)
             owns_relay=owns_diagnostic=False
             for fields in mapped_fields(process):
                 mapped=fields[5].removesuffix(' (deleted)')
@@ -633,10 +717,10 @@ def external_game_processes(appid, proc):
                 # never confirmation of generation by itself.
                 if name.casefold()==XESS_FG:layers.add('xess-fg')
                 if name.casefold() in XESS_SR:layers.add('xess-sr')
-                identity=shared_mapping_identity(fields)
-                if identity is not None:
-                    if identity==relay:owns_relay=True
-                    if identity==diagnostic:owns_diagnostic=True
+                if not owns_relay and xess_shared_mapping_matches(process,fields,path,uid,XESS_WIRE_SIZE,relay):
+                    owns_relay=True
+                if not owns_diagnostic and xess_shared_mapping_matches(process,fields,diagnostic_path,uid,XESS_DIAGNOSTIC_SIZE,diagnostic):
+                    owns_diagnostic=True
             if owns_relay or owns_diagnostic:layers.add('xess-fg')
             if layers and process_ticks(process)==ticks and process.stat().st_uid==uid:
                 yield process,ticks,layers,env,relay if owns_relay else None,diagnostic if owns_diagnostic else None
