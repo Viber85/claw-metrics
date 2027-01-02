@@ -250,9 +250,22 @@ jobs:
               reuse = source_same and recipe_same
           except (subprocess.CalledProcessError,IndexError):
               reuse = False
+          # A packaging-only retry may reuse the same-branch native build
+          # from the previous candidate. Its native sources, build recipe and
+          # runner image must be identical; normal full tests still run.
+          key = os.environ['FRESH_KEY']
+          retry_base = 'ef408f0d1980b09ddba6331bd294879d60a72e58'
+          try:
+              retry_same = subprocess.run(['git','diff','--quiet',retry_base,'--','experiments','tools','.github/native-i686.ini','.github/native-wraps']).returncode == 0
+              retry_recipe = section(subprocess.check_output(['git','show',retry_base+':'+recipe],text=True)) == section(pathlib.Path(recipe).read_text())
+              if retry_same and retry_recipe and os.environ.get('ImageVersion') == '20261129.29.1':
+                  key = 'claw-native-multilib-Linux--a33e5f9a8c61252941066fc809c4088f2669970391a9fa26c6b4eed3b2ede552'
+                  print('Packaging retry: identical native source, recipe and runner image')
+          except (subprocess.CalledProcessError,IndexError):
+              pass
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               print('reuse='+str(reuse).lower(),file=f)
-              print('key='+os.environ['FRESH_KEY'],file=f)
+              print('key='+key,file=f)
           PY
       - name: Restore identical native builds
         id: native-cache
@@ -451,6 +464,28 @@ jobs:
             native64
             native32
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
+      - name: Remove non-runtime OpenGL debug symbols before any launch tests
+        run: |
+          # Keep the debugoptimized GLX code and ABI exactly as built, but
+          # don't ship the DWARF files to the handheld. The raw native cache
+          # retains the unstripped copies. All subsequent tests use the exact
+          # stripped libraries that will be shipped. Never remove fonts or
+          # relax the 30 MiB compatibility assertion.
+          for lib in native64/libMangoHud_opengl.so native64/libMangoHud_shim.so; do
+            test -s "$lib"
+            echo "Before strip: $(stat -c '%s' "$lib") bytes $lib"
+            nm -D --defined-only "$lib" > symbols-before.txt
+            readelf -d "$lib" > dynamic-before.txt
+            if readelf -SW "$lib" | grep '\.debug_' >/dev/null; then
+              strip --strip-debug "$lib"
+            fi
+            nm -D --defined-only "$lib" > symbols-after.txt
+            readelf -d "$lib" > dynamic-after.txt
+            cmp symbols-before.txt symbols-after.txt
+            cmp dynamic-before.txt dynamic-after.txt
+            echo "After strip: $(stat -c '%s' "$lib") bytes $lib"
+          done
+          sha256sum native64/*.so native32/*.so
       - name: Exercise the actual launch command with 32-bit and 64-bit Vulkan
         run: python3 tools/test_vulkan_architectures.py
       - name: Build and verify DX12 frame telemetry bridge
