@@ -1,5 +1,12 @@
 # BetterOverlay
 
+## v0.4.36 — Selective style copying and XeSS detection
+
+- Copy and paste compatible appearance settings across individual elements; select which properties to copy without changing metric identity, placement, size or content.
+- Group style copying supports text appearance in addition to existing background and outline settings.
+- Improved experimental XeSS FG runtime evidence and diagnostics; queued SDK counts are not physical display timing. Real on-device FPS display still needs validation.
+
+
 ## v0.4.35 — Decky identity and editor improvements
 
 The Decky manifest name is now **BetterOverlay**. Existing Claw Metrics installations require a one-time migration: close games, back up `~/.config/ClawMetrics/`, uninstall Claw Metrics in Decky, then use Decky Developer → Install Plugin from URL with the branded ZIP. Do not install both identities simultaneously. Saved presets, overlay JSON files, settings, launch scripts and FG registries use the unchanged legacy configuration directory. Older updaters receive the legacy-identity compatibility ZIP, whose interface offers a migration path to the branded package. Both ZIPs use the identical source and assets, with separately compiled Decky manifest/RPC identities. Subsequent BetterOverlay updates use the branded asset.

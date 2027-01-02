@@ -25,6 +25,7 @@ SUPPORTED_DLLS = {DLL, COMBINED}
 DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
 BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    'c7c2fca5cb1f4439c8acb3a89247221c9745a471302f5dd9dbdf4050c6aba426',  # v0.4.35
     '08b08c73dc7de83bbccce93fb81fd57d0e8cde62334de843759957fbdeb0abf9',  # v0.4.34
     'daca6693d3c500ea7cb36aaacc30b6d1a2b7e9c55d82dd2cc9d90eac19887836',  # v0.4.33
     '250dff78806e1fa4fcdc38e3c9a6d57be9c8717ae31d5eff48f08ee84420e598',  # v0.4.32
@@ -331,6 +332,8 @@ XESS_ORIGINALS = {
 # Keep prior *verified, published* observer hashes here on version bumps so
 # users can restore or update without an obsolete installer.
 PREVIOUS_XESS_PROXIES = {
+    '27aa8de2676af4148f4a64e7b2f0c89cfdc2c370057cabb4764216bbc9ee0418',  # v0.4.35 SDK 2.1
+    'e26531bf2e526e65d3ca49863c50fc627f6f65cf473461cebfeb32ae20f705f6',  # v0.4.35 SDK 3.0.2
     'd860b7bf02926f0dc940aedea8037957d2923d08446dc533fbb76c2c8fa82535',  # v0.4.34 SDK 2.1
     'ed1b66ea9676e5b7162693932bccd858547371384443cde25204f8dfda24d708',  # v0.4.34 SDK 3.0.2
 }
@@ -359,7 +362,87 @@ def xess_relay_path(env):
     return path
 
 
-def xess_observer_diagnostic(env,uid):
+# Linux Wine can map a PE's code into anonymous executable pages while
+# retaining the named file only as a read-only data mapping. The session's
+# observer is stronger evidence: its actual writable, shared mmap of the
+# exact launcher-created relay inode, rather than a path in inherited env.
+MAX_XESS_MAPS_BYTES = 16 * 1024 * 1024
+
+
+def file_identity(st):
+    return (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
+
+
+def xess_session_identity(path,uid,size):
+    try:
+        if path is None:return None
+        st=path.lstat()
+        if stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_size==size:
+            return file_identity(st)
+    except OSError:
+        pass
+    return None
+
+
+def shared_mapping_identity(fields):
+    # Compare device + inode, not path spelling (e.g. /home vs /var/home
+    # or paths rewritten by Proton's mount namespace). MAP_PRIVATE cannot
+    # publish data back to this file.
+    if len(fields)!=6 or len(fields[1])!=4 or fields[1][1]!='w' or fields[1][3]!='s' or fields[4]=='0':
+        return None
+    try:
+        major,minor=fields[3].split(':')
+        return (int(major,16),int(minor,16),int(fields[4]))
+    except ValueError:
+        return None
+
+
+def mapped_fields(process):
+    with (process/'maps').open(encoding='utf-8',errors='surrogateescape') as file:
+        total=0
+        for line in file:
+            total+=len(line)
+            if total>MAX_XESS_MAPS_BYTES:break
+            fields=line.rstrip('\n').split(maxsplit=5)
+            if len(fields)==6 and fields[4]!='0':
+                yield fields
+
+
+def external_game_environment_matches(env,ids):
+    original=env.get(b'UMU_STEAM_GAME_ID')
+    if original and original not in (b'0',b'0x0'):
+        return original in ids
+    return any(env.get(key) in ids for key in
+               (b'SteamAppId',b'SteamGameId',b'STEAM_COMPAT_APP_ID'))
+
+
+def sanitize_xess_diagnostic(value):
+    """Only numeric ABI fields and published state names cross the helper RPC."""
+    if not isinstance(value,dict):return None
+    stage=value.get('stage')
+    if stage in ('missing-environment','invalid-environment','missing-file','invalid-file',
+                 'reading','waiting-entrypoint','unattributed'):
+        return {'stage':stage}
+    if stage!='observed':return None
+    result={'stage':'observed'}
+    for key,states in (('original',XESS_ORIGINAL_STATES),('relay',XESS_RELAY_STATES),
+                       ('reason',XESS_CAPTURE_REASONS)):
+        state=value.get(key)
+        if state not in states:return None
+        result[key]=state
+    signed=('swapchain_result','present_id_result','enable_result','sdk_return','sdk_interpolation','count_result')
+    unsigned=('calls','last_ordinal','original_error','relay_error','swapchain_calls','present_id_calls',
+              'enable_calls','accepted','rejected','delta','sdk_frames','sdk_enabled','requested_enabled')
+    for key in signed+unsigned:
+        number=value.get(key)
+        lo,hi=(-2**31,2**31-1) if key in signed else (0,2**32-1)
+        if type(number) is not int or not lo<=number<=hi:return None
+        result[key]=number
+    if result['last_ordinal']>69:return None
+    return result
+
+
+def xess_observer_diagnostic(env,uid,expected_session=None):
     """Expose bounded adapter activity; never derive FPS from this mapping."""
     path=xess_relay_path(env)
     if not path:
@@ -369,7 +452,8 @@ def xess_observer_diagnostic(env,uid):
     try:
         fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC|os.O_NOFOLLOW)
         st=os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid!=uid or st.st_size!=XESS_DIAGNOSTIC_SIZE:
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid!=uid or st.st_size!=XESS_DIAGNOSTIC_SIZE
+                or (expected_session is not None and file_identity(st)!=tuple(expected_session))):
             return {'stage':'invalid-file'}
         before=os.pread(fd,4,4)
         data=os.pread(fd,XESS_DIAGNOSTIC_SIZE,0)
@@ -407,27 +491,34 @@ def xess_observer_diagnostic(env,uid):
     finally:
         if fd is not None:os.close(fd)
 
-def xess_relay(env, uid, now_ns=None):
+def xess_relay(env, uid, now_ns=None, expected_session=None):
     """Read an observer ring, scoped to a same-user game's launcher env.
     Each record represents ONE accepted app Present group, not a per-frame time.
     """
     path=xess_relay_path(env)
     if not path:return None
-    now_ns = time.time_ns() if now_ns is None else now_ns
     fd = None
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != uid or st.st_size != XESS_WIRE_SIZE:
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid!=uid or st.st_size!=XESS_WIRE_SIZE
+                or (expected_session is not None and file_identity(st)!=tuple(expected_session))):
             return None
-        before = os.pread(fd,4,4)
-        data = os.pread(fd,XESS_WIRE_SIZE,0)
-        after = os.pread(fd,4,4)
-        if len(data)!=XESS_WIRE_SIZE or len(before)!=4 or before!=after:
-            return None
-        magic,guard,last = XESS_WIRE.unpack_from(data)
-        if magic != 0x31474658 or guard % 2 or before != struct.pack('<I',guard) or not last:
-            return None
+        # A writer may update the guard between reads. Retry a bounded number
+        # of times; a torn snapshot must never create a queued FPS reading.
+        for _ in range(3):
+            before=os.pread(fd,4,4)
+            data=os.pread(fd,XESS_WIRE_SIZE,0)
+            after=os.pread(fd,4,4)
+            if len(data)!=XESS_WIRE_SIZE or len(before)!=4 or before!=after:continue
+            magic,guard,last=XESS_WIRE.unpack_from(data)
+            if guard%2 or before!=struct.pack('<I',guard):continue
+            break
+        else:return None
+        if magic!=0x31474658 or not last:return None
+        # Use full wall-clock precision after capturing the buffer, not the
+        # truncated time from before a potentially lengthy /proc scan.
+        now_ns=time.time_ns() if now_ns is None else now_ns
         points=[]
         for seq in range(max(1,last-255),last+1):
             stamp,actual,count,enabled=XESS_EVENT.unpack_from(data,16+((seq-1)%256)*24)
@@ -460,29 +551,29 @@ def xess_relay(env, uid, now_ns=None):
         if fd is not None: os.close(fd)
 
 
-def xess_relay_for_pid(pid, uid, proc=Path('/proc'), now_ns=None, expected_ticks=None):
+def xess_relay_for_pid(pid, uid, proc=Path('/proc'), now_ns=None, expected_ticks=None, expected_session=None, appid=None):
     try:
+        if type(pid) is not int or pid<1:return None
         process=proc/str(pid)
-        if type(pid) is not int or pid<1 or process.stat().st_uid!=uid:
-            return None
+        if process.stat().st_uid!=uid:return None
         ticks=process_ticks(process)
+        if not ticks or (expected_ticks is not None and ticks!=expected_ticks):return None
         with (process/'environ').open('rb') as file:
             env=dict(x.split(b'=',1) for x in file.read(131072).split(b'\0') if b'=' in x)
-        # Runtime helper already verified the exact PID/start identity and
-        # executable module. Skip expensive maps scans on each overlay poll.
-        if expected_ticks is not None:
-            if ticks!=expected_ticks: return None
-        else:
-            with (process/'maps').open(encoding='utf-8',errors='surrogateescape') as file:
-                mapped=False
-                for line in file.read(4*1024*1024).splitlines():
-                    fields=line.split(maxsplit=5)
-                    if len(fields)==6 and 'x' in fields[1] and fields[4]!='0' and Path(fields[5]).name.casefold()==XESS_FG:
-                        mapped=True
-                        break
-            if not mapped: return None
-        result=xess_relay(env,uid,now_ns)
-        return result if ticks and process_ticks(process)==ticks else None
+        if appid is not None and (not game_id(appid) or
+                not external_game_environment_matches(env,{key.encode() for key in launch_ids(appid)})):
+            return None
+        session=xess_session_identity(xess_relay_path(env),uid,XESS_WIRE_SIZE)
+        if session is None:return None
+        # The trusted runtime helper already proved this PID/start identity's
+        # writable shared mapping. Validate the same inode again on every
+        # overlay poll rather than re-scanning lengthy Wine maps ten times/sec.
+        if expected_session is not None:
+            if expected_ticks is None or session!=tuple(expected_session):return None
+        elif not any(shared_mapping_identity(fields)==session for fields in mapped_fields(process)):
+            return None
+        result=xess_relay(env,uid,now_ns,expected_session=session)
+        return result if process_ticks(process)==ticks and process.stat().st_uid==uid else None
     except (OSError,ValueError,TypeError):
         return None
 
@@ -515,12 +606,7 @@ def external_game_processes(appid, proc):
         try:
             with (process / 'environ').open('rb') as file:
                 env = dict(item.split(b'=', 1) for item in file.read(131072).split(b'\0') if b'=' in item)
-            original = env.get(b'UMU_STEAM_GAME_ID')
-            if original and original not in (b'0', b'0x0'):
-                if original not in ids:
-                    continue
-            elif not any(env.get(key) in ids for key in
-                         (b'SteamAppId', b'SteamGameId', b'STEAM_COMPAT_APP_ID')):
+            if not external_game_environment_matches(env,ids):
                 continue
             # MAKO's model host inherits Steam variables; do not identify
             # the interpolation worker or helper apps as the game's renderer.
@@ -529,27 +615,31 @@ def external_game_processes(appid, proc):
             ticks = process_ticks(process)
             if ticks is None:
                 continue
-            layers = set()
-            with (process / 'maps').open(encoding='utf-8', errors='surrogateescape') as file:
-                for line in file.read(4 * 1024 * 1024).splitlines():
-                    fields = line.split(maxsplit=5)
-                    if len(fields) != 6 or 'x' not in fields[1] or fields[4] == '0':
-                        continue
-                    mapped = fields[5].removesuffix(' (deleted)')
-                    if not mapped.startswith('/'):
-                        continue
-                    name = Path(mapped).name
-                    if MAKO_LAYER.fullmatch(name):
-                        layers.add('mako')
-                    if LSFG_LAYER.fullmatch(name):
-                        layers.add('lsfg-vk')
-                    # Presence of a Proton PE module does not prove active FG or SR.
-                    if name.casefold() == XESS_FG:
-                        layers.add('xess-fg')
-                    if name.casefold() in XESS_SR:
-                        layers.add('xess-sr')
-            if layers and process_ticks(process) == ticks and process.stat().st_uid == os.geteuid():
-                yield process, ticks, layers, env
+            layers=set()
+            path=xess_relay_path(env)
+            uid=os.geteuid()
+            relay=xess_session_identity(path,uid,XESS_WIRE_SIZE)
+            diagnostic=xess_session_identity(path.with_name(path.name+'.diag') if path else None,uid,XESS_DIAGNOSTIC_SIZE)
+            owns_relay=owns_diagnostic=False
+            for fields in mapped_fields(process):
+                mapped=fields[5].removesuffix(' (deleted)')
+                if not mapped.startswith('/'):continue
+                name=Path(mapped).name
+                # Preserve native layer detection's executable-file rule.
+                if 'x' in fields[1]:
+                    if MAKO_LAYER.fullmatch(name):layers.add('mako')
+                    if LSFG_LAYER.fullmatch(name):layers.add('lsfg-vk')
+                # A non-executable named PE mapping in Wine is *detection*,
+                # never confirmation of generation by itself.
+                if name.casefold()==XESS_FG:layers.add('xess-fg')
+                if name.casefold() in XESS_SR:layers.add('xess-sr')
+                identity=shared_mapping_identity(fields)
+                if identity is not None:
+                    if identity==relay:owns_relay=True
+                    if identity==diagnostic:owns_diagnostic=True
+            if owns_relay or owns_diagnostic:layers.add('xess-fg')
+            if layers and process_ticks(process)==ticks and process.stat().st_uid==uid:
+                yield process,ticks,layers,env,relay if owns_relay else None,diagnostic if owns_diagnostic else None
         except (OSError, RuntimeError, ValueError):
             continue
 
@@ -721,19 +811,29 @@ def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
     """Separate external activation from measured FPS: no inferred counters."""
     if not game_id(appid):
         return []
+    xess_now_ns=None if now_ms is None else now_ms*1_000_000
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     mako_loaded = lsfg_loaded = False
     contexts = set()
     lsfg_factors = set()
     xess_sr=False
     xess_states=[]
-    for process, ticks, layers, env in islice(external_game_processes(appid, proc), MAX_EXTERNAL_PROCESSES):
+    for process,ticks,layers,env,relay,diag in islice(external_game_processes(appid,proc),MAX_EXTERNAL_PROCESSES):
         if 'xess-sr' in layers:
             xess_sr=True
         if 'xess-fg' in layers:
-            measured=xess_relay(env,os.geteuid(),now_ms*1_000_000)
-            diagnostic=xess_observer_diagnostic(env,os.geteuid())
-            xess_states.append((int(process.name),ticks,measured,diagnostic))
+            measured=xess_relay(env,os.geteuid(),xess_now_ns,expected_session=relay) if relay else None
+            diagnostic=xess_observer_diagnostic(env,os.geteuid(),expected_session=diag)
+            # An inherited env can name another process's (or old) diagnostic.
+            # Do not attribute its observed counters without that process's
+            # exact diagnostic mapping; absence/initialization remains useful.
+            if not diag and diagnostic.get('stage')=='observed':
+                diagnostic={'stage':'unattributed'}
+            try:
+                if process_ticks(process)==ticks and process.stat().st_uid==os.geteuid():
+                    xess_states.append((int(process.name),ticks,measured,diagnostic,relay))
+            except OSError:
+                continue
         if 'mako' in layers:
             mako_loaded = True
             contexts.update(mako_contexts(home, process, ticks, env, now_ms))
@@ -772,10 +872,12 @@ def detect_external_framegen(home, appid, proc=Path('/proc'), now_ms=None):
     if xess_sr:
         sources.append({'provider':'xess-sr','label':'XeSS Super Resolution','status':'detected'})
     if xess_states:
-        verified_states=[v for _,_,v,_ in xess_states if v]
+        verified_states=[v for _,_,v,_,_ in xess_states if v]
         source={'provider':'xess-fg','label':'XeSS Frame Generation','status':'detected'}
         if len(xess_states)==1:
-            source.update(pid=xess_states[0][0],ticks=xess_states[0][1],diagnostic=xess_states[0][3])
+            pid,ticks,_,diagnostic,relay=xess_states[0]
+            source.update(pid=pid,ticks=ticks,diagnostic=diagnostic)
+            if relay is not None:source['session']=list(relay)
             if len(verified_states)==1:
                 source.update(status=verified_states[0]['status'],telemetry='queued')
         elif len(xess_states)>1:
@@ -1076,13 +1178,10 @@ def find_xess_module(home,appid,path=None,proc=Path('/proc')):
     for process in islice(steam_processes(proc),4096):
         if not process_matches(process,ids): continue
         try:
-            with (process/'maps').open(encoding='utf-8',errors='surrogateescape') as file:
-                for line in file.read(4*1024*1024).splitlines():
-                    fields=line.split(maxsplit=5)
-                    if len(fields)!=6: continue
-                    mapped=Path(fields[5])
-                    if mapped.name.casefold()==XESS_FG and mapped.is_absolute() and mapped.is_file() and not mapped.is_symlink():
-                        loaded.add(mapped.parent.resolve(strict=True)/mapped.name)
+            for fields in mapped_fields(process):
+                mapped=Path(fields[5])
+                if mapped.name.casefold()==XESS_FG and mapped.is_absolute() and mapped.is_file() and not mapped.is_symlink():
+                    loaded.add(mapped.parent.resolve(strict=True)/mapped.name)
         except (OSError,RuntimeError): continue
     if len(loaded)>1: raise ValueError('Multiple XeSS FG DLLs loaded; close other instances.')
     if loaded: return loaded.pop(), True

@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import claw_advanced as adv
 import framegen_setup as setup
@@ -21,6 +21,10 @@ APP='314159'
 NS=1_800_000_000_000_000_000
 FG={'provider':'xess-fg','label':'XeSS Frame Generation','status':'detected'}
 SR={'provider':'xess-sr','label':'XeSS Super Resolution','status':'detected'}
+# The actual Jan 2 BLOODKILL / Proton diagnostic from the handheld: the
+# observer was alive, loaded the original and accepted 1651 queued groups,
+# but no executable named PE mapping was visible to v0.4.35 discovery.
+BLOODKILL_DIAG=[826558296,56340,22097,0,1,0,1,0,1,0,3034,0,1,0,1651,654,7,0,0,0,0,0,0,1]
 
 
 def export_map(version):
@@ -77,15 +81,24 @@ class XeSSFrameGen(unittest.TestCase):
         self.cache=self.root/'claw-framegen';self.cache.mkdir()
         self.relay=self.cache/'xess.ABC12345'
         self.env={b'CLAW_XESS_FILE':os.fsencode(self.relay)}
+        self.relay.write_bytes(bytes(setup.XESS_WIRE_SIZE))
 
-    def process(self,pid=42,app=APP,libs=(setup.XESS_FG,),relay=True):
+    def add_mapping(self,process,path,permission='rw-s'):
+        st=path.stat()
+        major,minor,ino=setup.file_identity(st)
+        with (process/'maps').open('a') as file:
+            file.write(f'9000-a000 {permission} 0000 {major:02x}:{minor:02x} {ino} {path}\n')
+
+    def process(self,pid=42,app=APP,libs=(setup.XESS_FG,),relay=True,mapped=None,permissions='r-xp'):
         p=self.proc/str(pid);p.mkdir(exist_ok=True)
         (p/'stat').write_text(f'{pid} (game) S '+('0 '*18)+'1234 0')
         (p/'comm').write_text('game\n')
         env=[b'SteamAppId='+app.encode()]
         if relay:env.append(b'CLAW_XESS_FILE='+os.fsencode(self.relay))
         (p/'environ').write_bytes(b'\0'.join(env))
-        (p/'maps').write_text(''.join(f'1000-2000 r-xp 0000 01:01 1 /games/{n}\n' for n in libs))
+        (p/'maps').write_text(''.join(f'1000-2000 {permissions} 0000 01:01 1 /games/{n}\n' for n in libs))
+        if (mapped if mapped is not None else relay):
+            self.add_mapping(p,self.relay)
         return p
 
     def rates(self,count=2,enabled=1):
@@ -143,7 +156,7 @@ class XeSSFrameGen(unittest.TestCase):
         self.assertIsNone(adv.external_estimate_factor([src],{'basis':'output','multiplier':2}))
 
     def test_observer_diagnostic_is_bounded_and_never_telemetry(self):
-        self.process()
+        process=self.process()
         diagnostic=self.relay.with_name(self.relay.name+'.diag')
         self.assertEqual(setup.xess_observer_diagnostic({},os.geteuid()),{'stage':'missing-environment'})
         self.assertEqual(setup.xess_observer_diagnostic({b'CLAW_XESS_FILE':b'/tmp/evil'},os.geteuid()),{'stage':'invalid-environment'})
@@ -154,6 +167,7 @@ class XeSSFrameGen(unittest.TestCase):
         # exported APIs were reached but no frame metrics may be synthesized.
         values=[setup.XESS_DIAGNOSTIC_MAGIC,2,8,31,3,126,0,0,2,0xfffffc18,4,0xfffffc18,1,0xfffffc18,0,0,15,0,0,0,0,0,0,1]
         diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*values))
+        self.add_mapping(process,diagnostic)
         result=setup.xess_observer_diagnostic(self.env,os.geteuid())
         self.assertEqual(result['stage'],'observed')
         self.assertEqual(result['original'],'load-failed')
@@ -171,6 +185,134 @@ class XeSSFrameGen(unittest.TestCase):
         self.assertEqual(setup.xess_observer_diagnostic(self.env,os.geteuid()),{'stage':'invalid-file'})
         diagnostic.unlink();outside=self.root/'outside';outside.write_bytes(bytes(96));diagnostic.symlink_to(outside)
         self.assertEqual(setup.xess_observer_diagnostic(self.env,os.geteuid()),{'stage':'invalid-file'})
+
+    def test_bloodkill_nonexec_pe_and_exact_session_mappings(self):
+        process=self.process(libs=(setup.XESS_FG,),permissions='r--p',mapped=False)
+        self.rates()
+        diagnostic=self.relay.with_name(self.relay.name+'.diag')
+        diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*BLOODKILL_DIAG))
+        # DLL mapping alone is only detection; same inherited environment and
+        # a fresh file cannot attribute another process's queued counts.
+        source=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]
+        self.assertEqual(source['status'],'detected')
+        self.assertEqual(source['diagnostic'],{'stage':'unattributed'})
+        self.assertNotIn('telemetry',source)
+        self.assertIsNone(setup.xess_relay_for_pid(42,os.geteuid(),self.proc,NS))
+        self.add_mapping(process,diagnostic)
+        # Diag-only attribution makes all actual Jan 2 values visible, even
+        # when the rate relay isn't readable/mapped. No counts inferred.
+        source=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]
+        self.assertEqual(source['diagnostic']['accepted'],1651)
+        self.assertEqual(source['diagnostic']['rejected'],654)
+        self.assertEqual(source['diagnostic']['original'],'loaded')
+        self.assertEqual(source['diagnostic']['relay'],'ready')
+        self.assertEqual(source['diagnostic']['reason'],'no-new-present')
+        self.assertNotIn('telemetry',source)
+        # Linux MAP_PRIVATE cannot send writes back to the mapped relay.
+        self.add_mapping(process,self.relay,'rw-p')
+        self.assertNotIn('telemetry',setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1])
+        self.add_mapping(process,self.relay)
+        sources=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)
+        source=sources[-1]
+        self.assertEqual(source['status'],'active')
+        self.assertEqual(source['telemetry'],'queued')
+        self.assertEqual(source['session'],list(setup.file_identity(self.relay.stat())))
+        # Even if Wine has no file-named XeSS PE mapping at all, its exact
+        # shared observer mappings still establish live process ownership.
+        maps=process/'maps'
+        maps.write_text(''.join(line for line in maps.read_text().splitlines(True) if setup.XESS_FG not in line))
+        self.assertEqual(setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000),sources)
+        self.assertEqual(setup.detect_external_framegen(self.root,'999',self.proc,NS//1_000_000),[])
+        # Duplicate writer candidates must refuse both queued data and nominal
+        # estimates; mere descendants sharing env without mappings are ignored.
+        self.process(pid=43,libs=(),mapped=False)
+        self.assertEqual(setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000),sources)
+        self.process(pid=43,libs=(),mapped=True)
+        ambiguous=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)[-1]
+        self.assertTrue(ambiguous['ambiguous'])
+        self.assertNotIn('session',ambiguous)
+        self.assertNotIn('diagnostic',ambiguous)
+        self.assertIsNone(adv.external_estimate_factor([ambiguous],{'basis':'output','multiplier':2}))
+
+    def test_actual_linux_mmap_without_named_pe_and_pid_reverification(self):
+        self.rates()
+        # Real /proc and a file-backed shared Python mmap exercise the same
+        # kernel evidence that a Wine MapViewOfFile provides, no PE path.
+        probe="import mmap,os,sys; f=open(os.environ['CLAW_XESS_FILE'],'r+b'); m=mmap.mmap(f.fileno(),0,access=mmap.ACCESS_WRITE); print('mapped',flush=True); sys.stdin.buffer.read(1)"
+        env={**os.environ,'SteamAppId':APP,'SteamGameId':APP,'STEAM_COMPAT_APP_ID':APP,
+             'UMU_STEAM_GAME_ID':'0','CLAW_XESS_FILE':str(self.relay)}
+        child=subprocess.Popen([sys.executable,'-c',probe],env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(child.stdout.readline(),b'mapped\n')
+            sources=setup.detect_external_framegen(self.root,APP,Path('/proc'),NS//1_000_000)
+            src=next(s for s in sources if s['provider']=='xess-fg')
+            self.assertEqual(src['pid'],child.pid)
+            self.assertEqual(src['telemetry'],'queued')
+            args={'expected_ticks':src['ticks'],'expected_session':src['session'],'appid':APP,'now_ns':NS}
+            result=setup.xess_relay_for_pid(child.pid,os.geteuid(),**args)
+            self.assertAlmostEqual(result['generated'],100)
+            self.assertIsNone(setup.xess_relay_for_pid(child.pid,os.geteuid(),**{**args,'appid':'999'}))
+            self.assertIsNone(setup.xess_relay_for_pid(child.pid,os.geteuid(),**{**args,'expected_ticks':src['ticks']+1}))
+            # Same path replaced with a fresh valid file is not the mapped
+            # inode that the helper authenticated.
+            replacement=self.cache/'replacement'
+            replacement.write_bytes(self.relay.read_bytes())
+            replacement.replace(self.relay)
+            self.assertIsNone(setup.xess_relay_for_pid(child.pid,os.geteuid(),**args))
+        finally:
+            child.communicate(input=b'x',timeout=5)
+        self.assertIsNone(setup.xess_relay_for_pid(child.pid,os.geteuid(),**args))
+
+    def test_bloodkill_rpc_diagnostic_and_advanced_queue(self):
+        process=self.process(libs=(),mapped=True)
+        self.rates()
+        diagnostic=self.relay.with_name(self.relay.name+'.diag')
+        diagnostic.write_bytes(setup.XESS_DIAGNOSTIC.pack(*BLOODKILL_DIAG))
+        self.add_mapping(process,diagnostic)
+        sources=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)
+        trusted=sources[-1]
+        trusted['diagnostic']['private_path']='/do/not/disclose'
+        plugin=main.Plugin()
+        plugin._external_fg_game=APP
+        plugin._external_fg_generation=1
+        plugin._framegen_context_game=APP
+        plugin._framegen_result={'appid':APP,'state':'unavailable'}
+        plugin._current_settings={'enabled':True,'renderer_mode':'advanced','modular_enabled':True}
+        plugin._advanced_receiver=Mock()
+        plugin._advanced_receiver.sample.return_value={'source':42,'identity':'42-1','at':NS/1e9,'readings':{'fps.value':'200'},'graphs':{}}
+        read=setup.xess_relay_for_pid
+        def relay_for_pid(pid,uid,**kw):
+            return read(pid,uid,proc=self.proc,now_ns=NS,**kw)
+        async def exercise():
+            with patch.object(main,'framegen_command',return_value={'sources':sources}), \
+                 patch.object(plugin,'_xess_action',return_value={'state':'enabled','folder':str(self.root),'module':setup.XESS_FG,'loaded':True}), \
+                 patch.object(main,'user_home',return_value=self.root), \
+                 patch.object(setup,'xess_relay_for_pid',side_effect=relay_for_pid):
+                await plugin._detect_external_framegen(APP,1)
+                result=await plugin.get_current_framegen_result()
+                public=result['external_sources'][0]
+                self.assertEqual(public['diagnostic']['accepted'],1651)
+                self.assertEqual(public['diagnostic']['reason'],'no-new-present')
+                self.assertNotIn('private_path',public['diagnostic'])
+                for field in ('pid','ticks','session'): self.assertNotIn(field,public)
+                result=await plugin.get_advanced_snapshot(APP,revision='0')
+                self.assertTrue(result['active'])
+                self.assertEqual(result['sample']['readings']['fps.generated'],'FG 100')
+                self.assertEqual(result['sample']['graphs']['graph.queued_fg'],[100])
+                self.assertEqual(result['sample']['graphs']['graph.generated'],[])
+                # Missing/stale rate data does not turn diagnostic counters
+                # into FPS; still forward diagnostic on the next helper poll.
+                self.relay.write_bytes(bytes(setup.XESS_WIRE_SIZE))
+                next_sources=setup.detect_external_framegen(self.root,APP,self.proc,NS//1_000_000)
+                self.assertNotIn('telemetry',next_sources[0])
+                with patch.object(main,'framegen_command',return_value={'sources':next_sources}):
+                    await plugin._detect_external_framegen(APP,1)
+                result=await plugin.get_current_framegen_result()
+                self.assertEqual(result['external_sources'][0]['diagnostic']['accepted'],1651)
+                result=await plugin.get_advanced_snapshot(APP,revision='0')
+                self.assertNotIn('fps.generated',result['sample']['readings'])
+                self.assertNotIn('graph.queued_fg',result['sample']['graphs'])
+        asyncio.run(exercise())
 
     def test_real_fsr_or_other_provider_never_merged(self):
         active=self.rates()

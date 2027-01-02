@@ -5,10 +5,13 @@ import {createRoot} from 'react-dom/client';
 import {Builder} from './src/modular/Builder';
 import {Studio} from './src/modular/Studio';
 import {group,metric} from './src/modular/model';
+import {gradientDefault} from './src/modular/gradient-spec';
+const gradient=gradientDefault('#22CC55','#2244AA'),ink={color:'#112233',width:1.75};
 import {defaults} from './src/controller';
-const a=group('CPU',[metric('cpu.load',{freeX:10,positionLocked:true})],{free:true,freeX:20,freeY:90,background:'#112233',opacity:65,cornerRadius:5,backgroundSkew:12,outline:true,outlineColor:'#abcdef',outlineWidth:3,outlineOpacity:75,fontWeight:'semibold'}),b=group('GPU',[metric('gpu.load')],{free:true,freeX:160,freeY:20,background:'#445566',opacity:30,cornerRadius:14}),c=group('RAM',[metric('ram.value')],{free:true,freeX:100,freeY:180,background:'#667788',opacity:90}),locked=group('Battery',[metric('battery.value')],{free:true,freeX:300,freeY:260,positionLocked:true,background:'#223344',opacity:25});
-window.ids={a:a.id,b:b.id,c:c.id,locked:locked.id,child:a.children[0].id};
-const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[a,b,c,locked],{free:true})};
+const a=group('CPU',[metric('cpu.load',{freeX:10,positionLocked:true,color:'#22CC55',fillGradient:gradient,textOutline:ink,fontFamily:'archivo',fontStyle:'italic'})],{free:true,freeX:20,freeY:90,background:'#112233',opacity:65,cornerRadius:5,backgroundSkew:12,outline:true,outlineColor:'#abcdef',outlineWidth:3,outlineOpacity:75,fontWeight:'semibold'}),b=group('GPU',[metric('gpu.load',{color:'#AB5511'})],{free:true,freeX:160,freeY:20,background:'#445566',opacity:30,cornerRadius:14}),c=group('RAM',[metric('ram.value')],{free:true,freeX:100,freeY:180,background:'#667788',opacity:90}),locked=group('Battery',[metric('battery.value')],{free:true,freeX:300,freeY:260,positionLocked:true,background:'#223344',opacity:25});
+const custom=metric('custom.text',{name:'Standalone text',freeX:425,freeY:120,width:160,height:44,color:'#DDAAFF',customText:{content:'TEST TEXT',size:24,spacing:0,alignment:'left',opacity:90}}),graph=metric('graph',{name:'Target graph',freeX:420,freeY:170,width:150,height:22});
+window.ids={a:a.id,b:b.id,c:c.id,locked:locked.id,child:a.children[0].id,gpu:b.children[0].id,custom:custom.id,graph:graph.id};
+const doc={schema:'claw-modular-layout',version:1,anchor:'top-left',x:10,y:15,root:group('Overlay',[a,b,c,locked,custom,graph],{free:true})};
 createRoot(document.getElementById('root')).render(<Builder initial={doc} workspace={Studio} settings={{...defaults,fontsize:20,font_weight:'bold'}} onApply={doc=>window.applied=doc}/>);
 `},write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/^@decky\//},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='@decky/ui'?"export * from './devlab/decky-ui';export const GamepadButton={DIR_LEFT:1,DIR_RIGHT:2,DIR_UP:3,DIR_DOWN:4};export const ButtonItem=({children,...p})=><button {...p}>{children}</button>,Field=({label})=><div>{label}</div>,PanelSectionRow=({children})=><div>{children}</div>,Router={},Navigation={};":"export const callable=()=>async()=>({}),openFilePicker=()=>{},FileSelectionType={};",loader:'tsx',resolveDir:process.cwd()}))}}]});
  const probe=async()=>{
@@ -21,7 +24,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
   try{
    for(let i=0;i<60&&!q('.cm-tabs');i++)await settle();
    await document.fonts.ready;await settle();
-   const {a,b,c,locked,child}=window.ids;
+   const {a,b,c,locked,child,gpu,custom,graph}=window.ids;
    const checkbox=name=>q('[aria-label="Select group '+name+'"]');
    const field=name=>q('[aria-label="Paste '+name+'"]');
    const button=text=>buttons().find(b=>b.textContent.trim()===text);
@@ -59,13 +62,32 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
    check(get(saved,a).children[0].id===child&&get(saved,a).opacity===65,'Source modified');
    await click('Undo');check(bg(b)===initial[1]&&bg(c)===initial[2]&&bg(locked)===initial[3],'One undo did not restore all targets');
    await click('Redo');check(bg(b).endsWith('0.65)'),'Redo failed');
-   await click('Paste style');await click('Select all');q('.cm-style-detail-toggle').click();await settle();check(document.querySelectorAll('.cm-style-paste-fields [aria-checked=true]').length===10&&field('Background gradient').getAttribute('aria-checked')==='true','Select all missed style fields');
+   await click('Paste style');field('Child text color').click();await settle();
+   check(getComputedStyle(node(gpu)).color==='rgb(34, 204, 85)','Child font color did not preview');
+   await click('Cancel');check(getComputedStyle(node(gpu)).color==='rgb(171, 85, 17)','Cancel changed child font color');
+   await click('Paste style');await click('Select all');q('.cm-style-detail-toggle').click();await settle();check(document.querySelectorAll('.cm-style-paste-fields [aria-checked=true]').length===14&&field('Background gradient').getAttribute('aria-checked')==='true','Select all missed style fields');
    await click('Apply to 3 groups');await click('Apply layout');
    saved=window.applied.root;check(get(saved,b).background==='#112233'&&get(saved,b).cornerRadius===5&&get(saved,b).backgroundSkew===12&&get(saved,b).outlineWidth===3&&get(saved,b).outlineOpacity===75&&get(saved,b).fontWeight==='semibold','All style paste failed');
    check(get(saved,b).freeY===20&&get(saved,b).children[0].token==='gpu.load','All style paste copied geometry/data');
+   check(get(saved,gpu).color==='#22CC55'&&get(saved,gpu).fillGradient&&get(saved,gpu).textOutline.color==='#112233'&&get(saved,gpu).fontFamily==='archivo','Group child font color / gradient / outline / font not saved');
    q('[aria-label="Clear copied style"]').click();await settle();
    check(!q('.cm-style-clipboard')&&checkbox('Battery').disabled,'Clear clipboard did not restore normal align selection');
-   document.body.dataset.result='PASS 22px visual / 44px touch, clipboard, single and multi-target, preview/cancel, selective and full paste, one undo, locked groups';
+   const expand=q('[aria-label="Expand CPU"]');if(expand){expand.click();await settle()}
+   await click('CPU load');await click('Edit');await click('Style');await click('Copy style');
+   const target=q('[aria-label="Select element Standalone text"]'),incompatible=q('[aria-label="Select element Target graph"]');
+   check(target&&!target.disabled&&incompatible&&incompatible.disabled,'Compatibility of individual targets not enforced');
+   check(q('[aria-label="Select element CPU load"]').disabled,'Source individual should be disabled');
+   target.click();await settle();await click('Paste style');
+   check(button('Apply to 1 element').disabled,'Individual paste must require explicit fields');
+   for(const name of ['Text color','Text gradient','Text outline','Font family','Font style']){field(name).click();await settle()}
+   check(getComputedStyle(node(custom)).color==='rgb(34, 204, 85)','Individual color preview failed');
+   await click('Apply to 1 element');await click('Apply layout');
+   saved=window.applied.root;const pasted=get(saved,custom);
+   check(pasted.color==='#22CC55'&&pasted.fillGradient&&pasted.textOutline.color==='#112233'&&pasted.fontFamily==='archivo'&&pasted.fontStyle==='italic','Individual paste not saved');
+   check(pasted.customText.content==='TEST TEXT'&&pasted.customText.opacity===90&&pasted.freeX===425&&pasted.width===160,'Individual paste changed content or geometry');
+   check(!get(saved,graph).fillGradient,'Incompatible graph modified');
+   await click('Undo');check(getComputedStyle(node(custom)).color==='rgb(221, 170, 255)','Individual undo failed');
+   document.body.dataset.result='PASS individual and group color / gradient / glyph outlines, 22px visual / 44px touch, clipboard, single and multi-target, preview/cancel, selective and full paste, one undo, locked groups';
 
   }catch(e){document.body.dataset.result='FAIL '+e.message}
  };
@@ -75,7 +97,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} worksp
  if(process.env.CLAW_STYLE_COPY_FIXTURE){fs.copyFileSync(html,process.env.CLAW_STYLE_COPY_FIXTURE)}
  try{
   const browser=process.argv[2];assert.ok(browser,'Pass actual Chromium executable');
-  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size=1280,800','--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
+  const dom=execFileSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-timer-throttling','--window-size='+(process.env.CLAW_STYLE_VIEWPORT||'1280,800'),'--virtual-time-budget=15000','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+html],{encoding:'utf8',maxBuffer:12000000,timeout:60000,stdio:['ignore','pipe','pipe']});
   const result=dom.match(/data-result="([^"]+)"/)?.[1];assert.ok(result?.startsWith('PASS'),result||'Group style browser test did not finish');console.log(result);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(err=>{console.error(err);process.exit(1)});

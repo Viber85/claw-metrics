@@ -1993,7 +1993,7 @@ class Plugin:
         appid = result.get("appid")
         sources = self._fresh_external_sources(appid)
         if sources:
-            result["external_sources"] = [{k:v for k,v in entry.items() if k not in ("pid","ticks")} for entry in sources]
+            result["external_sources"] = [{k:v for k,v in entry.items() if k not in ("pid","ticks","session")} for entry in sources]
             policy = estimate_policy(self._external_estimate_policies().get(appid))
             available = {s["provider"] for s in sources if s["provider"]!="xess-sr" and s.get("status") in ("active","detected")}
             if policy.get("provider") and available != {policy["provider"]}:
@@ -2084,12 +2084,25 @@ class Plugin:
             if len(matching) != 1:
                 continue
             source = matching[0]
-            if entry["provider"]=="xess-fg" and source.get("telemetry")=="queued":
-                entry["telemetry"]="queued"
             if entry["provider"]=="xess-fg":
-                if source.get("ambiguous") is True:entry["ambiguous"]=True
-                if type(source.get("pid")) is int and source["pid"]>0 and type(source.get("ticks")) is int and source["ticks"]>0:
-                    entry.update(pid=source["pid"],ticks=source["ticks"])
+                from framegen_setup import sanitize_xess_diagnostic
+                if source.get("ambiguous") is True:
+                    entry["ambiguous"]=True
+                else:
+                    if type(source.get("pid")) is int and source["pid"]>0 and type(source.get("ticks")) is int and source["ticks"]>0:
+                        entry.update(pid=source["pid"],ticks=source["ticks"])
+                        session=source.get("session")
+                        if (isinstance(session,list) and len(session)==3 and
+                                all(type(v) is int and 0<=v<2**64 for v in session) and session[2]>0):
+                            entry["session"]=session
+                    diagnostic=sanitize_xess_diagnostic(source.get("diagnostic"))
+                    if diagnostic is not None:entry["diagnostic"]=diagnostic
+                if "session" in entry and source.get("telemetry")=="queued":
+                    entry["telemetry"]="queued"
+                else:
+                    # A loaded DLL or historical diagnostic never proves a
+                    # live queued rate; fail closed on incomplete helper data.
+                    entry["status"]="detected"
             mode, factor = source.get("estimate_mode"), source.get("estimate_multiplier")
             if mode in ("fixed", "adaptive", "partitioned", "disabled"):
                 entry["estimate_mode"] = mode
@@ -2530,11 +2543,15 @@ class Plugin:
             # The Advanced receiver authenticated this sample's PID and app ID.
             # Only trust the same user's bounded launcher-created observer ring.
             eligible=next((s for s in sources if s.get("provider")=="xess-fg" and not s.get("ambiguous")
-                           and s.get("pid")==sample["source"] and type(s.get("ticks")) is int),None)
+                           and s.get("pid")==sample["source"] and type(s.get("ticks")) is int
+                           and isinstance(s.get("session"),list)),None)
             xess=xess_relay_for_pid(sample["source"],user_home().stat().st_uid,
-                                    expected_ticks=eligible["ticks"]) if eligible else None
+                                    expected_ticks=eligible["ticks"],expected_session=eligible["session"],
+                                    appid=appid) if eligible else None
             if xess is not None:
                 sample=apply_xess_queued(sample,xess,sources)
+                if "xess_queued" in sample:
+                    sources=[{**entry,"status":xess["status"],"telemetry":"queued"} if entry is eligible else entry for entry in sources]
             if getattr(self,"_queued_fps_history",None) is None:
                 self._queued_fps_history=QueuedFpsHistory()
             sample=self._queued_fps_history.update(appid,sample)

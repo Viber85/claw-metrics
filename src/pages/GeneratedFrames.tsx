@@ -6,7 +6,7 @@ type CurrentGame = { appid: string; name: string };
 type EstimateBasis = "off" | "game" | "output";
 type EstimatePolicy = {basis: EstimateBasis; multiplier: number};
 type XeSSDiagnostic = {
-  stage: "missing-environment" | "invalid-environment" | "missing-file" | "invalid-file" | "reading" | "waiting-entrypoint" | "observed";
+  stage: "missing-environment" | "invalid-environment" | "missing-file" | "invalid-file" | "reading" | "waiting-entrypoint" | "unattributed" | "observed";
   calls?: number; last_ordinal?: number; original?: string; original_error?: number;
   relay?: string; relay_error?: number; swapchain_calls?: number; swapchain_result?: number;
   present_id_calls?: number; present_id_result?: number; enable_calls?: number; enable_result?: number;
@@ -175,6 +175,7 @@ function diagnosticStateText(diagnostic: XeSSDiagnostic) {
     case "missing-file": return "Diagnostic relay was not created. Update the observer and restart the game.";
     case "invalid-file": return "Diagnostic relay failed validation; no counts inferred.";
     case "reading": return "Reading observer activity; updates automatically.";
+    case "unattributed": return "Observer diagnostic exists, but its process could not be verified. No counts inferred.";
     case "waiting-entrypoint": return "The relay exists, but no XeSS observer export has reported activity. Enable XeSS FG in the game and enter gameplay.";
     default: return `Original DLL: ${diagnostic.original} (${diagnostic.original_error}) · Relay: ${diagnostic.relay} (${diagnostic.relay_error}). Win32 status codes.`;
   }
@@ -288,7 +289,11 @@ export function GeneratedFrames({ready, launchOption}: {ready: boolean; launchOp
     ? source.estimate_multiplier : undefined;
   const xeEstimate = source?.provider === "xess-fg";
   const hasQueued = externalFG.some(s => s.provider === "xess-fg" && s.telemetry === "queued");
-  const xeDiagnostic=xessCanRestore?externalFG.find(s=>s.provider==="xess-fg"&&!s.ambiguous)?.diagnostic:undefined;
+  const sourceDiagnostic=externalFG.find(s=>s.provider==="xess-fg"&&!s.ambiguous)?.diagnostic;
+  // A live, attributed observer can report before the compatibility scan
+  // resolves. Show it independently of the install/restore button state.
+  const xeDiagnostic=xessCanRestore || sourceDiagnostic?.stage==="observed" || sourceDiagnostic?.stage==="reading" || sourceDiagnostic?.stage==="unattributed"
+    ? sourceDiagnostic : undefined;
   const multiplier = xeEstimate && estimate.multiplier > 4 ? 2 : estimate.multiplier;
   const canEstimate = !!source && (source.provider === "mako"
     ? source.status === "active" && knownFactor !== undefined
