@@ -1,5 +1,11 @@
 # BetterOverlay
 
+## v0.4.39 — Five font families and wider Reading picker
+
+- Add Chakra Petch, Kanit, Red Hat Display, Atkinson Hyperlegible Next and Urbanist, each with four genuine weights in normal and italic (40 new faces). Use them globally or per text element; the same offline font assets power the editor, Advanced and native renderers.
+- Reading opens in a wider, full-screen editor workspace with readable categories, larger targets, search, responsive scroll and keyboard/controller focus. Existing overlay settings, stored designs and native IDs remain compatible.
+- Physical device testing remains necessary. Restart any running game before testing the rebuilt native renderer.
+
 ## v0.4.38 — XeSS queued FPS continuity
 
 - Retain the last verified XeSS queued rate for up to 1.5 seconds during a known transient interruption of the same authenticated session; the measurement timestamp does not advance and no graph points are invented.

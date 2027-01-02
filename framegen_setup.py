@@ -25,6 +25,7 @@ SUPPORTED_DLLS = {DLL, COMBINED}
 DETECTABLE_DLLS = SUPPORTED_DLLS | {UPSCALER}
 BACKUP_TARGETS = {BACKUP: DLL, COMBINED_BACKUP: COMBINED}
 PREVIOUS_PROXIES = {
+    'acfa83fa60184e34692d1916deefec5440c59f5284ed2b8ac38d26a5aaa629c9',  # v0.4.38
     '9118433637cdbf218c98b85b379e163b218e4da7ccc1d117c80f4558f893d486',  # v0.4.37
     '9d4c16785ced38306459262c7fb1a4cf7502daa1fc821f7d961f5224d9fc427a',  # v0.4.36
     'c7c2fca5cb1f4439c8acb3a89247221c9745a471302f5dd9dbdf4050c6aba426',  # v0.4.35
@@ -334,6 +335,8 @@ XESS_ORIGINALS = {
 # Keep prior *verified, published* observer hashes here on version bumps so
 # users can restore or update without an obsolete installer.
 PREVIOUS_XESS_PROXIES = {
+    '7f22539718f12afe8ba70db38304bb27d5fbe35188686a79b578e85bac9836d2',  # v0.4.38 SDK 2.1
+    'c70febeea7c32e4a8498981d41a461f9b57dd324428e271dee5fddb36fa42068',  # v0.4.38 SDK 3.0.2
     '539c7e0d2aa198b9ac165f0f02acdffa8b0d72799ccc1a6ab0855b4095ec8c21',  # v0.4.37 SDK 2.1
     '72d6939b5a2c6652dee1ff861a379d101c4f198780fe0adb66f522f7eaecd2ac',  # v0.4.37 SDK 3.0.2
     'e86c3d74bbf97b619891897aa8bcefb2116faefbaad86ee7fda00c2aabe29dc5',  # v0.4.36 SDK 2.1
