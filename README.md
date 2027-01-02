@@ -1,5 +1,11 @@
 # BetterOverlay
 
+## v0.4.38 — XeSS queued FPS continuity
+
+- Retain the last verified XeSS queued rate for up to 1.5 seconds during a known transient interruption of the same authenticated session; the measurement timestamp does not advance and no graph points are invented.
+- Stop holding immediately on FG disable, session/identity change, failed attribution or a competing provider. The ordinary FPS counter is unchanged. Existing observer installations remain supported.
+- Physical device testing remains necessary.
+
 ## v0.4.37 — Grouped Reading picker and Btrfs-aware XeSS detection
 
 - Reading picker: eight categories, all 40 readings, global search, illustrative preview values and responsive touch/controller navigation.

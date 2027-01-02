@@ -1,7 +1,7 @@
-name: Build BetterOverlay v0.4.37 ZIP
+name: Build BetterOverlay v0.4.38 ZIP
 on:
   push:
-    branches: [test/preflight-0437, test/editor-046]
+    branches: [test/preflight-0438, test/editor-046]
   workflow_dispatch:
 
 permissions:
@@ -10,12 +10,12 @@ permissions:
 
 # Multiple rapid pushes must not race to overwrite the same release candidate.
 concurrency:
-  group: claw-metrics-v0.4.37-${{ github.ref }}
+  group: claw-metrics-v0.4.38-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   layout-experiment:
-    if: github.ref == 'refs/heads/test/preflight-0437'
+    if: github.ref == 'refs/heads/test/preflight-0438'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -234,7 +234,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, subprocess
-          base = 'e13e897ef677fd5c4ed6b7b91b3cba0119567a65'
+          base = '981d8c57eef16e1082f12ad3cc4f731ffc6b3466'
           recipe = '.github/workflows/layout-experiment.yml'
           def section(text):
               return text.split(chr(10)+'      - name: Build isolated MangoHud 0.8.1',1)[1].split(chr(10)+'      - name: Save verified native builds',1)[0].replace(" && steps.native-key.outputs.reuse != 'true'",'')
@@ -263,11 +263,11 @@ jobs:
             native64
             native32
           key: ${{ steps.native-key.outputs.key }}
-      - name: Reuse exact native libraries from successful v0.4.36
+      - name: Reuse exact native libraries from successful v0.4.37
         if: steps.native-key.outputs.reuse == 'true'
         run: |
-          curl -fsSL --retry 3 'https://github.com/Viber85/claw-metrics/releases/download/v0.4.36/BetterOverlay-v0.4.36.zip' -o previous-native.zip
-          echo 'ae9a12d04f41a40a56713e973ed8c22d0b44ae1cf38c27dbf642f4eded277c61  previous-native.zip' | sha256sum -c
+          curl -fsSL --retry 3 'https://github.com/Viber85/claw-metrics/releases/download/v0.4.37/BetterOverlay-v0.4.37.zip' -o previous-native.zip
+          echo '609d7094ea67b3b6fe348abc233c0aff80225888020eb2518324d92d6d976733  previous-native.zip' | sha256sum -c
           python3 - <<'PY_NATIVE'
           from pathlib import Path
           import hashlib, json, zipfile
@@ -279,7 +279,7 @@ jobs:
           }
           with zipfile.ZipFile('previous-native.zip') as z:
               assert z.testzip() is None
-              assert json.loads(z.read('ClawMetrics/package.json'))['version'] == '0.4.36'
+              assert json.loads(z.read('ClawMetrics/package.json'))['version'] == '0.4.37'
               for p, digest in expected.items():
                   data = z.read('ClawMetrics/'+p)
                   assert data[:5] == bytes([127,69,76,70,1 if p.startswith('native32') else 2])
@@ -573,7 +573,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, json, zipfile, sys
           root=pathlib.Path('artifact')
-          archive=pathlib.Path('BetterOverlay-v0.4.37.zip')
+          archive=pathlib.Path('BetterOverlay-v0.4.38.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as out:
               for f in sorted(root.rglob('*')):
                   if f.is_file():
@@ -603,7 +603,7 @@ jobs:
                           assert hashlib.sha256(blob).hexdigest()==face['sha256']
                           assert blob[:4] in (bytes([0,1,0,0]),b'OTTO')
               package=json.loads(z.read('ClawMetrics/package.json'))
-              assert package['version'] == '0.4.37', package['version']
+              assert package['version'] == '0.4.38', package['version']
               assert json.loads(z.read('ClawMetrics/plugin.json'))['name'] == 'BetterOverlay', 'Decky manifest not renamed'
               assert b'BetterOverlay' in z.read('ClawMetrics/dist/index.js'), 'New user-visible branding missing'
               for brand_file in ('BetterOverlay-03C.svg','BetterOverlay-03C-Logo.svg'):
@@ -621,7 +621,7 @@ jobs:
           assert archive.stat().st_size < 64 * 1024 * 1024, 'ZIP exceeds updater discovery limit'
           # Preserve legacy updater safety with a separate legacy identity ZIP.
           # Both archives carry the same source; manifest identity and its compiled binding differ.
-          legacy=pathlib.Path('ClawMetrics-v0.4.37.zip')
+          legacy=pathlib.Path('ClawMetrics-v0.4.38.zip')
           with zipfile.ZipFile(archive) as source,zipfile.ZipFile(legacy,'w',zipfile.ZIP_DEFLATED) as out:
               for info in source.infolist():
                   raw=source.read(info.filename)
@@ -641,14 +641,14 @@ jobs:
           assert legacy.stat().st_size < 30*1024*1024, 'ZIP exceeds v0.4.13 discovery limit'
           import subprocess, hashlib
           import updates
-          tag='v0.4.37'
+          tag='v0.4.38'
           def asset(p,tag):
               return {'name':p.name,'browser_download_url':f'https://github.com/Viber85/claw-metrics/releases/download/{tag}/{p.name}','digest':'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size}
           metadata={'tag_name':tag,'draft':False,'assets':[asset(archive,tag),asset(legacy,tag)]}
           current=updates.latest_compatible_release([metadata],install_name='BetterOverlay')
-          assert current['version']=='0.4.37' and current['asset_url'].endswith(archive.name)
+          assert current['version']=='0.4.38' and current['asset_url'].endswith(archive.name)
           legacy_current=updates.latest_compatible_release([metadata],install_name='Claw Metrics')
-          assert legacy_current['version']=='0.4.37' and legacy_current['asset_url'].endswith(legacy.name)
+          assert legacy_current['version']=='0.4.38' and legacy_current['asset_url'].endswith(legacy.name)
           for commit in ('f446527daeb3897480205917b13e479a48fb29c7','758b5c085a27f9e0a40146374cc6cbe4d77de3d9','44e5abccb56374fcab07560b1efaafc71746a77f'):
               legacy_updates={}
               exec(subprocess.check_output(['git','show',commit+':updates.py'],text=True),legacy_updates)
@@ -659,19 +659,19 @@ jobs:
       - name: Exercise both ZIPs through the pinned Decky installer contract
         run: |
           curl -fsSL --retry 3 'https://raw.githubusercontent.com/SteamDeckHomebrew/decky-loader/545d74165458e75274fc199b61c894d53d6ca62f/backend/decky_loader/browser.py' -o decky-installer-pinned.py
-          python3 tools/check_decky_rename_contract.py decky-installer-pinned.py ClawMetrics-v0.4.37.zip BetterOverlay-v0.4.37.zip
+          python3 tools/check_decky_rename_contract.py decky-installer-pinned.py ClawMetrics-v0.4.38.zip BetterOverlay-v0.4.38.zip
       - name: Record tested candidate identity and digest
         run: |
-          sha256sum BetterOverlay-v0.4.37.zip ClawMetrics-v0.4.37.zip > BetterOverlay-v0.4.37.sha256
+          sha256sum BetterOverlay-v0.4.38.zip ClawMetrics-v0.4.38.zip > BetterOverlay-v0.4.38.sha256
           printf '%s\n' "$GITHUB_SHA" > candidate-sha.txt
           printf '%s\n' "$GITHUB_RUN_ID" > candidate-run.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BetterOverlay-v0.4.37
+          name: BetterOverlay-v0.4.38
           path: |
-            BetterOverlay-v0.4.37.zip
-            ClawMetrics-v0.4.37.zip
-            BetterOverlay-v0.4.37.sha256
+            BetterOverlay-v0.4.38.zip
+            ClawMetrics-v0.4.38.zip
+            BetterOverlay-v0.4.38.sha256
             candidate-sha.txt
             candidate-run.txt
           if-no-files-found: error
@@ -686,23 +686,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          candidate=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/layout-experiment.yml/runs" -f branch=test/preflight-0437 -f head_sha="$GITHUB_SHA" -f status=success -f event=push | jq -r --arg sha "$GITHUB_SHA" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success" and .head_branch == "test/preflight-0437" and .event == "push")) | first | .id // empty')
+          candidate=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/layout-experiment.yml/runs" -f branch=test/preflight-0438 -f head_sha="$GITHUB_SHA" -f status=success -f event=push | jq -r --arg sha "$GITHUB_SHA" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success" and .head_branch == "test/preflight-0438" and .event == "push")) | first | .id // empty')
           test -n "$candidate"
-          gh run download "$candidate" --repo "$GITHUB_REPOSITORY" --name BetterOverlay-v0.4.37
+          gh run download "$candidate" --repo "$GITHUB_REPOSITORY" --name BetterOverlay-v0.4.38
           test "$(cat candidate-sha.txt)" = "$GITHUB_SHA"
           test "$(cat candidate-run.txt)" = "$candidate"
-          sha256sum -c BetterOverlay-v0.4.37.sha256
+          sha256sum -c BetterOverlay-v0.4.38.sha256
           python3 - <<'PY'
           import json, pathlib, zipfile
-          archive=pathlib.Path('BetterOverlay-v0.4.37.zip')
+          archive=pathlib.Path('BetterOverlay-v0.4.38.zip')
           assert 0 < archive.stat().st_size < 64*1024*1024
           with zipfile.ZipFile(archive) as z:
               assert z.testzip() is None
-              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.37'
+              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.38'
               assert json.loads(z.read('ClawMetrics/plugin.json'))['name']=='BetterOverlay'
-          with zipfile.ZipFile('ClawMetrics-v0.4.37.zip') as z:
+          with zipfile.ZipFile('ClawMetrics-v0.4.38.zip') as z:
               assert z.testzip() is None
-              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.37'
+              assert json.loads(z.read('ClawMetrics/package.json'))['version']=='0.4.38'
               assert json.loads(z.read('ClawMetrics/plugin.json'))['name']=='Claw Metrics'
           PY
       - name: Publish the exact tested BetterOverlay package
@@ -710,16 +710,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.txt <<'EOF'
-          BetterOverlay v0.4.37: grouped Reading picker with eight categories, global search and sample values, and Btrfs-aware verification of the XeSS FG observer shared memory. Existing overlays, templates, settings, launcher and frame generation registries remain under ~/.config/ClawMetrics/.
+          BetterOverlay v0.4.38: bounded continuity for previously verified XeSS queued FPS during transient observer resets; no fabricated graph points or changes to the ordinary FPS counter. Existing overlays, templates, settings, launcher and frame generation registries remain under ~/.config/ClawMetrics/.
 
           ONE-TIME MIGRATION from v0.4.34 and earlier: close the game; back up ~/.config/ClawMetrics/ for safety, uninstall Claw Metrics in Decky, then install this BetterOverlay ZIP using Decky Developer → Install Plugin from URL. Do not install both identities side by side. Future updates from BetterOverlay use the new identity. The legacy ClawMetrics ZIP is a compatibility build for old updaters; it preserves the legacy Decky listing and guides the user through the one-time migration to the branded ZIP. The packages contain the same code and assets, separately built with the corresponding Decky manifest/RPC identity. XeSS real-world AMD/Proton telemetry must still be confirmed on-device; SDK queue counts are not measured display times.
           EOF
-          gh release create v0.4.37 BetterOverlay-v0.4.37.zip ClawMetrics-v0.4.37.zip \
+          gh release create v0.4.38 BetterOverlay-v0.4.38.zip ClawMetrics-v0.4.38.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "BetterOverlay v0.4.37 – Reading categories and XeSS detection" \
+            --title "BetterOverlay v0.4.38 – XeSS queued FPS continuity" \
             --notes-file release-notes.txt
-          cp ClawMetrics-v0.4.37.zip ClawMetrics-v0.2.4-test.167.zip
-          gh release create v0.2.4-test.167 ClawMetrics-v0.2.4-test.167.zip \
+          cp ClawMetrics-v0.4.38.zip ClawMetrics-v0.2.4-test.168.zip
+          gh release create v0.2.4-test.168 ClawMetrics-v0.2.4-test.168.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "BetterOverlay v0.4.37 – Legacy install identity only" \
+            --title "BetterOverlay v0.4.38 – Legacy install identity only" \
             --notes-file release-notes.txt
