@@ -19,6 +19,11 @@ FAMILIES={
     "quantico":("Quantico",None),
     "baijamjuree":("Bai Jamjuree",None),
     "sciencegothic":("Science Gothic",80),
+    "chakrapetch":("Chakra Petch",None),
+    "kanit":("Kanit",None),
+    "redhatdisplay":("Red Hat Display",None),
+    "atkinsonhyperlegiblenext":("Atkinson Hyperlegible Next",None),
+    "urbanist":("Urbanist",None),
 }
 WEIGHTS={"light":300,"regular":400,"semibold":600,"bold":700}
 

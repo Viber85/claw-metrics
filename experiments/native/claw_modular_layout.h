@@ -43,12 +43,18 @@ inline std::string indicator_source(const std::string& token){
     return !source.empty()&&allowed.find(" "+source+" ")!=std::string::npos?source:std::string{};
 }
 inline bool is_indicator(const std::string& token){return !indicator_source(token).empty();}
+// Keep all historic schema and atlas variant IDs stable when appending fonts.
+constexpr int font_family_count=14;
+constexpr int font_variant_count=28;
+constexpr int font_variant(int family,bool italic){
+    return family<=9?family+((family!=1&&italic)?9:0):family+(italic?14:9);
+}
 struct Node {
     std::string id,token;
     bool group=true,visible=true,free=false;
     float free_x=0,free_y=0;
     int font_weight=0; // 0 inherits the group/plugin; 1..4 are bundled faces.
-    int font_family=0; // 0 inherits plugin; 1..9 are bundled families.
+    int font_family=0; // 0 inherits plugin; 1..14 are bundled families.
     int font_style=0; // 0 inherits, 1 normal, 2 italic.
     int icon_rotation=0;
     bool icon_flip_x=false,icon_flip_y=false;
@@ -106,7 +112,7 @@ inline Result layout(const std::vector<Node>& nodes, size_t root, Size screen,
            (n.align!=Align::Start&&n.align!=Align::Center&&n.align!=Align::End)||
            (n.self_align!=SelfAlign::Auto&&n.self_align!=SelfAlign::Start&&n.self_align!=SelfAlign::Center&&n.self_align!=SelfAlign::End)||
            (n.free&&!n.group)||!range(n.free_x,-2000,2000)||!range(n.free_y,-2000,2000)||
-           (n.font_weight<0||n.font_weight>4)||(n.font_family<0||n.font_family>9)||(n.font_style<0||n.font_style>2)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
+           (n.font_weight<0||n.font_weight>4)||(n.font_family<0||n.font_family>font_family_count)||(n.font_style<0||n.font_style>2)||!range(n.overlay_padding_x,0,160)||!range(n.overlay_padding_y,0,160)||
            (n.icon_rotation!=0&&n.icon_rotation!=90&&n.icon_rotation!=180&&n.icon_rotation!=270)||
            ((n.icon_rotation||n.icon_flip_x||n.icon_flip_y)&&(n.group||(!is_icon(n.token)&&n.token!="battery.time")))||
            !range(n.min_width,0,240)||

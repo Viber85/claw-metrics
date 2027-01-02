@@ -18,7 +18,7 @@ TOKENS.update(INDICATOR_TOKENS)
 CUSTOM_TOKENS = {'custom.shape', 'custom.text'}
 TOKENS.update(CUSTOM_TOKENS)
 ICON_TOKENS = {token for token in TOKENS if token.startswith('icon.')}
-FONT_FAMILIES = ('barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic')
+FONT_FAMILIES = ('barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic','chakrapetch','kanit','redhatdisplay','atkinsonhyperlegiblenext','urbanist')
 PADDING_SIDES = ('paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom')
 ANCHORS = ('top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right', 'center-left', 'center-right')
 

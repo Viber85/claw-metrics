@@ -186,7 +186,7 @@ console.log(JSON.stringify(resizeElement(doc,doc.root.id,{x:2,y:2})));"""
                 doc=dict(schema='claw-modular-layout',version=1,anchor='top-left',x=16,y=16,root=node('barlow-overlay',[fps]))
                 target=output/f'barlow-fps-{size}-{weight.lower()}'
                 cases.append(dict(layout=doc,size=size,units=units,weight=weight.lower(),boxes=native()))
-        # Test all eight selected families and both actual orientations, using
+        # Test all thirteen selected families and both actual orientations, using
         # the same static bytes that the game loads and the browser WOFF2 derives from.
         selected_dir=pathlib.Path(args.font_dir)/'selected'
         selected_manifest=selected_dir/'manifest.json'
@@ -235,6 +235,19 @@ console.log(JSON.stringify(resizeElement(doc,doc.root.id,{x:2,y:2})));"""
             subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),'18','1','mixed',str(selected_dir)],check=True)
             cases.append(dict(layout=doc,size=18,units=True,weight='regular',boxes=json.loads(target.with_suffix('.json').read_text())['boxes']))
             raster(target.with_suffix('.json'))
+            # Every newly appended family has independent regular, italic and
+            # weight routing. This also exercises its non-overlapping native
+            # atlas variant indices alongside font transport and preview geometry.
+            for family in ('chakrapetch','kanit','redhatdisplay','atkinsonhyperlegiblenext','urbanist'):
+                mixed_doc=copy.deepcopy(doc)
+                twins=mixed_doc['root']['children'][2]
+                twins['children'][0].update(fontFamily=family,fontStyle='normal')
+                twins['children'][1].update(fontFamily=family,fontStyle='italic')
+                mixed_doc['root']['children'][-1].update(fontFamily=family,fontStyle='italic')
+                transport.write_text(schema.encode_native(mixed_doc))
+                target=output/('mixed-selected-'+family)
+                subprocess.run([str(probe),str(pathlib.Path(args.font_dir)/'BarlowSemiCondensed-Regular.ttf'),str(transport),str(snapshot),str(target),'18','1','mixed',str(selected_dir)],check=True)
+                cases.append(dict(layout=mixed_doc,size=18,units=True,weight='regular',boxes=json.loads(target.with_suffix('.json').read_text())['boxes']))
             # Render the exact new built-in designs, not mock coordinates.
             # Importing controller is unnecessary for this geometry test;
             # only its default background object is substituted.

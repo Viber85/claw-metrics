@@ -68,7 +68,7 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    await click('Undo');await click('Apply layout');
    check(findDoc(window.applied.root,window.ids.frame).freeY===before.freeY,'Undo did not restore offset');
    await click('Overlay');await click('Typography');await click('Font family');await document.fonts.ready;await settle();
-   for(const [slug,name] of [['tomorrow','ClawFont-tomorrow-normal'],['victormono','ClawFont-victormono-normal'],['barlow','ClawPreviewBarlow']]){const sample=q('[data-font-specimen='+slug+']');check(sample&&getComputedStyle(sample).fontFamily.includes(name)&&document.fonts.check('400 24px '+name),'Menu specimen missing '+slug)}
+   for(const [slug,name] of [['tomorrow','ClawFont-tomorrow-normal'],['victormono','ClawFont-victormono-normal'],['barlow','ClawPreviewBarlow'],['chakrapetch','ClawFont-chakrapetch-normal'],['kanit','ClawFont-kanit-normal'],['redhatdisplay','ClawFont-redhatdisplay-normal'],['atkinsonhyperlegiblenext','ClawFont-atkinsonhyperlegiblenext-normal'],['urbanist','ClawFont-urbanist-normal']]){const sample=q('[data-font-specimen='+slug+']');check(sample&&getComputedStyle(sample).fontFamily.includes(name)&&document.fonts.check('400 24px '+name),'Menu specimen missing '+slug)}
    check(parseFloat(getComputedStyle(q('[data-font-specimen=tomorrow]')).fontSize)===24,'Font menu specimen not enlarged');
    await click('Tomorrow');await document.fonts.ready;await settle();
    check(getComputedStyle(q('.modular-hud')).fontFamily.includes('ClawFont-tomorrow-normal'),'Selected family missing from real preview');
@@ -90,6 +90,9 @@ createRoot(document.getElementById('root')).render(<Builder initial={doc} prefer
    await click('Font style');await click('Italic');await document.fonts.ready;await settle();check(getComputedStyle(findNode(window.ids.frame)).fontFamily.includes('ClawFont-victormono-italic'),'Independent italic cut missing');
    await click('Font style');await click('Use global style');
    await click('Font family');await click('Use global font');await settle();check(getComputedStyle(findNode(window.ids.frame)).fontFamily.includes('ClawFont-tomorrow-italic'),'Reset did not inherit');
+   await click('Font family');await click('Atkinson Hyperlegible Next');await document.fonts.ready;await settle();
+   check(getComputedStyle(findNode(window.ids.frame)).fontFamily.includes('ClawFont-atkinsonhyperlegiblenext-italic'),'New italic font not loaded');
+   await click('Apply layout');check(findDoc(window.applied.root,window.ids.frame).fontFamily==='atkinsonhyperlegiblenext','New font choice not saved');
    await click('New');await click('Blank overlay');await settle();await click('Apply layout');
    check(window.applied.root.free&&window.applied.root.children.length===0,'Blank overlay not Free by default');
    document.body.dataset.result='PASS Free defaults, compact rows, single press, hold +/−, release/cancel, Y exact, undo';

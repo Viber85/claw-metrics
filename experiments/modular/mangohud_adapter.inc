@@ -1,4 +1,4 @@
-extern std::array<std::array<ImFont*,5>,19> claw_metric_families;
+extern claw_modular::FamilyFaces claw_metric_families;
 // Included at the end of hud_elements.cpp: reuses its actual fonts/colors/sensors.
 bool ClawTryModular() {
     const char* filename=std::getenv("CLAW_MODULAR_LAYOUT_FILE");
@@ -179,8 +179,9 @@ bool ClawTryModular() {
         const float output_scale=claw_modular::resolution_scale({size.x,size.y},active->reference,active->auto_scale);
         const ImU32 root_fill=styles[0].fill;styles[0].fill=0;
         int base_family=1;
-        const char* families[]={"","barlow","anybody","georama","archivo","tomorrow","victormono","quantico","baijamjuree","sciencegothic"};
-        for(int i=2;i<=9;++i)if(p.font_file.find(std::string("ClawFont-")+families[i]+"-")!=std::string::npos){base_family=i;break;}
+        const char* families[]={"","barlow","anybody","georama","archivo","tomorrow","victormono","quantico","baijamjuree","sciencegothic","chakrapetch","kanit","redhatdisplay","atkinsonhyperlegiblenext","urbanist"};
+        static_assert(sizeof(families)/sizeof(*families)==claw_modular::font_family_count+1);
+        for(int i=2;i<=claw_modular::font_family_count;++i)if(p.font_file.find(std::string("ClawFont-")+families[i]+"-")!=std::string::npos){base_family=i;break;}
         const bool base_italic=base_family!=1&&p.font_file.find("-italic-")!=std::string::npos;
         auto frame=claw_modular::prepare(active->nodes,styles,readings,graph,0,{size.x/output_scale,size.y/output_scale},active->anchor,active->x,active->y,p.font_size*p.font_scale,p.claw_unit_superscript,{nullptr,claw_metric_light,claw_metric_regular,claw_metric_semibold,claw_bold_fps_font},p.font_file.find("ClawFont-")!=std::string::npos,claw_metric_families,p.font_file==p.claw_light_font_file?1:p.font_file==p.claw_semibold_font_file?3:p.font_file==p.claw_bold_font_file?4:2,base_family,base_italic);
         claw_modular::scale_frame(frame,output_scale,{size.x,size.y});

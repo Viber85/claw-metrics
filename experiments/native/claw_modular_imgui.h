@@ -33,7 +33,7 @@ struct Style {
     std::array<ImU32,2> indicator_threshold_colors{};
 };
 using FontFaces=std::array<ImFont*,5>; // 0 is automatic.
-using FamilyFaces=std::array<FontFaces,19>; // index 0 inherits global.
+using FamilyFaces=std::array<FontFaces,font_variant_count+1>; // index 0 inherits global.
 struct Frame {
     std::vector<Node> nodes;
     std::vector<Style> styles;
@@ -139,8 +139,8 @@ inline Frame prepare(std::vector<Node> nodes,std::vector<Style> styles,
                     if(n.font_family||n.font_style){
                         const int f=n.font_family?n.font_family:base_family;
                         const bool italic=f!=1&&(n.font_style?n.font_style==2:base_italic);
-                        const int variant=f+(italic?9:0);
-                        if(variant>0&&variant<19&&w>0&&w<=4&&families[variant][w])return families[variant][w];
+                        const int variant=font_variant(f,italic);
+                        if(variant>0&&variant<=font_variant_count&&w>0&&w<=4&&families[variant][w])return families[variant][w];
                     }
                     return weight&&faces[weight]?faces[weight]:original;
                 };

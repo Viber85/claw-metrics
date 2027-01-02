@@ -9,7 +9,7 @@ export function styleLayoutFrom(value:any){
   if(key==='modular_layout'){if(v&&v.schema==='claw-modular-layout'&&v.version===1)result[key]=JSON.parse(JSON.stringify(v));else if(v===null)result[key]=null}
   else if(key==='modular_enabled'){if(typeof v==='boolean')result[key]=v}
   else if(key==='background'){if(v&&typeof v==='object'&&['solid','linear','radial'].includes(v.mode)&&Array.isArray(v.stops))result[key]=JSON.parse(JSON.stringify(v))}
-  else if(key==='font_family'){result[key]=['barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic'].includes(v)?v:'barlow'}
+  else if(key==='font_family'){result[key]=['barlow','anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic','chakrapetch','kanit','redhatdisplay','atkinsonhyperlegiblenext','urbanist'].includes(v)?v:'barlow'}
   else if(key==='font_italic'){result[key]=result.font_family!=='barlow'&&v===true}
   else if(key==='sans'||key==='inline_metrics'||key==='center_horizontal'||key==='unit_superscript'){if(typeof v==='boolean')result[key]=v}
   else if(key==='hud_position'){if(['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right','center-left','center-right'].includes(v))result[key]=v}

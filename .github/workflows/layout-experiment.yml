@@ -55,7 +55,7 @@ jobs:
           (target / "OFL.txt").write_bytes(license_text)
           print("Four font weights and OFL license bundled successfully")
           PY
-      - name: Generate the eight licensed selected font families
+      - name: Generate the thirteen licensed selected font families
         run: |
           python3 -m pip install fonttools==4.61.1 brotli==1.1.0
           python3 tools/build_font_pack.py
@@ -592,7 +592,7 @@ jobs:
                   library=z.read(f'ClawMetrics/native{bits}/libMangoHud.so')
                   assert library[:5] == b'\x7fELF' + bytes([elf]), bits
               manifest=json.loads(z.read('ClawMetrics/assets/fonts/selected/manifest.json'))
-              assert len(manifest['families']) == 8
+              assert set(manifest['families']) == {'anybody','georama','archivo','tomorrow','victormono','quantico','baijamjuree','sciencegothic','chakrapetch','kanit','redhatdisplay','atkinsonhyperlegiblenext','urbanist'}
               import hashlib
               for family,entry in manifest['families'].items():
                   assert 'ClawMetrics/assets/fonts/selected/'+family+'-OFL.txt' in z.namelist()

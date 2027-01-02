@@ -51,7 +51,14 @@ METRICS = {
 }
 TOKEN_SLOTS = ["fps.label","fps.value","fps.ms","cpu.label","cpu.load","cpu.temp","cpu.clock","cpu.power","gpu.label","gpu.load","gpu.temp","gpu.clock","gpu.power","gpu.junction","gpu.fan","gpu.voltage","ram.label","ram.value","vram.label","vram.value","vram.temp","vram.clock","battery.label","battery.value","battery.time","battery.power","time.value","tdp.value","fps.average","fps.low1","ram.game","ram.swap","tdp.label","fps.game","fps.generated","fps.output"]
 FONT_WEIGHTS = ("inherit", "light", "regular", "semibold", "bold")
-FONT_FAMILIES = ("barlow", "anybody", "georama", "archivo", "tomorrow", "victormono", "quantico", "baijamjuree", "sciencegothic")
+FONT_FAMILIES = ("barlow", "anybody", "georama", "archivo", "tomorrow", "victormono", "quantico", "baijamjuree", "sciencegothic", "chakrapetch", "kanit", "redhatdisplay", "atkinsonhyperlegiblenext", "urbanist")
+def native_font_variant(family, italic):
+    # V0.4.38 used variants 1..18. Append the new cuts without renumbering
+    # either old normal or old italic atlas IDs.
+    index = FONT_FAMILIES.index(family) + 1
+    italic = bool(italic and index != 1)
+    return index + (9 if italic else 0) if index <= 9 else index + (14 if italic else 9)
+
 FONT_DIGITS = {name: str(index) for index, name in enumerate(FONT_WEIGHTS)}
 
 
@@ -1761,7 +1768,7 @@ def mango_config(settings, native_spacing=False, show_framegen=False):
                 for index,w in enumerate(FONT_WEIGHTS[1:], 1):
                     path = paths[w]
                     if any(c in path for c in ("|", "\r", "\n")): continue
-                    entries.extend((str((FONT_FAMILIES.index(family)+1+(9 if italic else 0))*5+index),path))
+                    entries.extend((str(native_font_variant(family,italic)*5+index),path))
         if entries:
             lines.append("claw_metric_font_files=" + "|".join(entries))
     if d["sans"]:

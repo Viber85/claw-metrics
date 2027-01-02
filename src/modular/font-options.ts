@@ -8,6 +8,11 @@ export const fontOptions=[
  {data:'quantico',label:'Quantico'},
  {data:'baijamjuree',label:'Bai Jamjuree'},
  {data:'sciencegothic',label:'Science Gothic'},
+ {data:'chakrapetch',label:'Chakra Petch'},
+ {data:'kanit',label:'Kanit'},
+ {data:'redhatdisplay',label:'Red Hat Display'},
+ {data:'atkinsonhyperlegiblenext',label:'Atkinson Hyperlegible Next'},
+ {data:'urbanist',label:'Urbanist'},
 ] as const;
 export type FontFamily=typeof fontOptions[number]['data'];
 export const fontChoices=fontOptions.map(o=>({...o}));

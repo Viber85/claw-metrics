@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory() as directory:
             if node['kind']=='metric' and node['token']=='cpu.load': node['fontFamily']='victormono'
             if node['kind']=='metric' and node['token']=='fps.ms': node.update(fontFamily='victormono',fontStyle='italic')
             if node['kind']=='metric' and node['token']=='gpu.load': node.update(fontFamily='victormono',fontStyle='normal')
+            if node['kind']=='metric' and node['token']=='gpu.temp': node.update(fontFamily='urbanist',fontStyle='italic')
             for child in node['children']:mixed(child)
         mixed(docs['graph-focus']['root'])
 
@@ -123,6 +124,7 @@ with tempfile.TemporaryDirectory() as directory:
     if (ROOT/'assets/fonts/selected/manifest.json').is_file():
         assert re.search(r'CLAW_METRIC_FACE token=fps.ms family=6 face=.*victormono-italic',log)
         assert re.search(r'CLAW_METRIC_FACE token=gpu.load family=6 face=.*victormono-normal',log)
+        assert re.search(r'CLAW_METRIC_FACE token=gpu.temp family=14 face=.*urbanist-italic',log)
     assert {int(m[0]) for m in matches}==expected_counts,matches
     for count,key,fps,vertices,outside,frame in matches:
         assert float(fps)>0 and int(vertices)>100 and outside=='0',matches

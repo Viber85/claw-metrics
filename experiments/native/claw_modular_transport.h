@@ -101,7 +101,7 @@ inline Document decode(const std::string& bytes){
         }
         if(version>=11&&(!(input>>style.background_skew)||!range(style.background_skew,-20,20)||((i==0||!n.group)&&style.background_skew!=0)))
             throw std::invalid_argument("Invalid group background skew");
-        if(version>=12&&(!(input>>n.font_family)||n.font_family<0||n.font_family>9||(n.font_family&&(n.group||is_graph(n.token)||is_icon(n.token)||is_indicator(n.token)||n.token=="separator"))))
+        if(version>=12&&(!(input>>n.font_family)||n.font_family<0||n.font_family>font_family_count||(n.font_family&&(n.group||is_graph(n.token)||is_icon(n.token)||is_indicator(n.token)||n.token=="separator"))))
             throw std::invalid_argument("Invalid metric font family");
         if(version>=13&&(!(input>>n.font_style)||n.font_style<0||n.font_style>2||(n.font_style&&(n.group||is_graph(n.token)||is_icon(n.token)||is_indicator(n.token)||n.token=="separator"))))
             throw std::invalid_argument("Invalid metric font style");
